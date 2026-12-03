@@ -25,7 +25,7 @@ All state lives on the **Brief Me connector**. The user's sources are read throu
    - `prep`: a meeting or deadline that needs preparation
    - `fyi`: real news worth knowing, no action
    Write with `upsert_loops` using stable `dedupe_key`s (`gmail:<threadId>`, `slack:<channel>:<thread_ts>`, `cal:<eventId>`, `asana:<taskId>`), to-do phrasing for `title`, and a `source_url` whenever the connector gives one. Merge the same topic across tools into one loop. Close loops with `close_loops` when you see evidence: the user replied, the task moved, the meeting passed.
-4. **Judge every new item**: `now` (can't wait until the next brief), `today`, `later`, handled, or noise. The profile wins. When it's silent, call `find_similar_calls` and follow how the user graded similar calls. Receipts, promotions, newsletters, automated notices and FYIs are never `now`.
+4. **Sort, then judge.** First pass every new item through `classify_items` (id = its dedupe_key, text = sender, subject and first lines). Trust confident `noise`. Read every item with `escalate: true` yourself. Then judge each one: `now` (can't wait until the next brief), `today`, `later`, handled, or noise. The profile wins over the first pass. Finish with `record_final_calls` listing your bucket for every item you classified. When it's silent, call `find_similar_calls` and follow how the user graded similar calls. Receipts, promotions, newsletters, automated notices and FYIs are never `now`.
 5. **Interrupt calls.** If the user is in a mode (focus, away, offline, vacation) and an item is `now`, call `notify` with one sentence: who, what, why it can't wait. In shadow mode the server logs it as a would-interrupt for the user to grade, which is expected. Never call `notify` for the same item twice.
 6. **Draft, never send.** For `you_owe` replies where the answer is clear from context, create a draft in the user's own Gmail (reply in-thread) in their voice, then `log_event` type `draft`. Never send anything.
 7. **Handle the rest quietly.** Only take actions the profile allows (for example archiving promotions or labeling receipts). `log_event` type `handled` for each, batched ("Archived 11 promotions in kevin@…").
@@ -34,6 +34,7 @@ All state lives on the **Brief Me connector**. The user's sources are read throu
    - `body_md`: `## Needs you` (3–5 to-dos with who and why), `## Waiting on others` (only what's slipping), `## Handled` (one line per category), `## Today` (meetings that need prep).
    - `spoken_text`: the same brief as natural spoken sentences, no lists or URLs, under 2 minutes.
    - `stats` and `loop_ids_shown`.
+   - **Audio:** if you have an ElevenLabs connector, generate speech from `spoken_text` with it and pass the result as `audio_url` (or call `attach_audio` afterwards with the URL or base64 MP3). If you don't, the server voices it when it has its own key.
 
 Always pass `model` (which model you are) on `log_event` and `notify`, so runs can be compared across models.
 

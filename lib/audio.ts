@@ -18,3 +18,31 @@ export async function synthesize(briefId: string, text: string): Promise<boolean
   await sql()`update briefs set audio_mp3 = ${audio} where id = ${briefId}`;
   return true;
 }
+
+/**
+ * Store audio that Claude made elsewhere (for example with the ElevenLabs connector).
+ * Base64 is stored as-is. A URL is downloaded and stored so expiring links keep working;
+ * if the download fails, the URL itself is kept.
+ */
+export async function attachAudio(briefId: string, opts: { audio_url?: string; audio_base64?: string }) {
+  if (opts.audio_base64) {
+    const bytes = Buffer.from(opts.audio_base64.replace(/^data:audio\/[a-z0-9.+-]+;base64,/, ""), "base64");
+    await sql()`update briefs set audio_mp3 = ${bytes} where id = ${briefId}`;
+    return { stored: "bytes", size: bytes.length };
+  }
+  if (opts.audio_url) {
+    try {
+      const res = await fetch(opts.audio_url);
+      if (res.ok) {
+        const bytes = Buffer.from(await res.arrayBuffer());
+        if (bytes.length > 1000) {
+          await sql()`update briefs set audio_mp3 = ${bytes}, audio_url = ${opts.audio_url} where id = ${briefId}`;
+          return { stored: "bytes", size: bytes.length };
+        }
+      }
+    } catch {}
+    await sql()`update briefs set audio_url = ${opts.audio_url} where id = ${briefId}`;
+    return { stored: "url" };
+  }
+  return { stored: "nothing" };
+}

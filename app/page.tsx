@@ -1,5 +1,5 @@
 import { Nav } from "./nav";
-import { closeLoop } from "./actions";
+import { closeLoop, makeAudio } from "./actions";
 import { getProfile, RANK, sql, USER_ID, type Brief, type Loop } from "@/lib/db";
 import { renderMarkdown } from "@/lib/md";
 
@@ -13,7 +13,7 @@ export default async function Today() {
   const db = sql();
   const profile = await getProfile();
   const [brief] = await db<Brief[]>`
-    select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null) as has_audio, stats, created_at
+    select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
     from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
   const loops = await db<Loop[]>`select * from loops where user_id = ${USER_ID} and status in ('open','waiting') limit 200`;
   const onYou = loops.filter((l) => l.status === "open" && l.kind !== "they_owe" && l.kind !== "fyi").sort((a, b) => RANK[a.urgency] - RANK[b.urgency]);
@@ -29,7 +29,16 @@ export default async function Today() {
         <>
           <h1>{brief.headline ?? "Your brief"}</h1>
           <p className="sub">{fmt(brief.created_at)}{profile.last_run_at ? ` · last checked ${fmt(profile.last_run_at)}` : ""}</p>
-          {brief.has_audio ? <audio controls preload="none" src={`/audio/${brief.id}`} /> : null}
+          {brief.has_audio ? (
+            <audio controls preload="none" src={`/audio/${brief.id}`} style={{ width: "100%" }} />
+          ) : brief.spoken_text && process.env.ELEVENLABS_API_KEY ? (
+            <form action={makeAudio}>
+              <input type="hidden" name="id" value={brief.id} />
+              <button className="primary" type="submit">▶ Make the audio brief</button>
+            </form>
+          ) : brief.spoken_text ? (
+            <p className="fine">Audio turns on once your ElevenLabs key is added in Vercel.</p>
+          ) : null}
         </>
       ) : (
         <>

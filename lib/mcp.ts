@@ -2,7 +2,8 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { activeMode, getProfile, RANK, sql, USER_ID, type Loop } from "./db";
 import { pushToPhone } from "./notify";
-import { synthesize } from "./audio";
+import { synthesize, attachAudio } from "./audio";
+import { classifyItems, DECISION_MODEL, BUCKETS } from "./classify";
 
 const json = (data: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
@@ -221,9 +222,10 @@ export function registerTools(server: McpServer) {
           .partial()
           .default({}),
         loop_ids_shown: z.array(z.string().uuid()).default([]),
+        audio_url: z.string().url().optional().describe("If you generated the spoken brief yourself (e.g. with the ElevenLabs connector), its audio URL"),
       },
     },
-    async ({ kind, headline, body_md, spoken_text, stats, loop_ids_shown }) => {
+    async ({ kind, headline, body_md, spoken_text, stats, loop_ids_shown, audio_url }) => {
       const db = sql();
       const [row] = await db<{ id: string }[]>`
         insert into briefs (user_id, kind, headline, body_md, spoken_text, stats)
@@ -232,13 +234,38 @@ export function registerTools(server: McpServer) {
       let audio = false;
       let audio_error: string | undefined;
       try {
-        audio = await synthesize(row.id, spoken_text);
+        if (audio_url) audio = (await attachAudio(row.id, { audio_url })).stored !== "nothing";
+        else audio = await synthesize(row.id, spoken_text);
       } catch (e) {
         audio_error = (e as Error).message;
       }
       if (loop_ids_shown.length) await db`select bump_briefs_seen(${loop_ids_shown}::uuid[])`;
       await db`update profiles set last_run_at = now() where user_id = ${USER_ID}`;
-      return json({ brief_id: row.id, url: `${base()}/`, audio, audio_error });
+      return json({
+        brief_id: row.id, url: `${base()}/`, audio, audio_error,
+        next: audio ? undefined : "No server-side voice is set up. If you have an ElevenLabs connector, generate speech from spoken_text and call attach_audio with this brief_id.",
+      });
+    }
+  );
+
+  server.registerTool(
+    "attach_audio",
+    {
+      title: "Attach the spoken brief",
+      description:
+        "Attach audio you generated for a brief (for example with the ElevenLabs connector's text-to-speech on the brief's spoken_text). Pass an audio URL or base64 MP3. Defaults to the latest brief.",
+      inputSchema: {
+        brief_id: z.string().uuid().optional(),
+        audio_url: z.string().url().optional(),
+        audio_base64: z.string().optional(),
+      },
+    },
+    async ({ brief_id, audio_url, audio_base64 }) => {
+      const db = sql();
+      const id = brief_id ?? (await db<{ id: string }[]>`select id from briefs where user_id = ${USER_ID} order by created_at desc limit 1`)[0]?.id;
+      if (!id) return json({ ok: false, why: "no brief yet" });
+      const r = await attachAudio(id, { audio_url, audio_base64 });
+      return json({ ok: r.stored !== "nothing", brief_id: id, ...r, play: `${base()}/audio/${id}` });
     }
   );
 
@@ -269,6 +296,51 @@ export function registerTools(server: McpServer) {
       const statuses = include_waiting ? ["open", "waiting"] : ["open"];
       const rows = await sql()<Loop[]>`select * from loops where user_id = ${USER_ID} and status = any(${statuses}) limit 200`;
       return json({ loops: [...rows].sort((a, b) => RANK[a.urgency] - RANK[b.urgency]) });
+    }
+  );
+  server.registerTool(
+    "classify_items",
+    {
+      title: "First-pass sort (fast model)",
+      description:
+        "Sort new items cheaply before judging them yourself. Pass each item as id (e.g. the dedupe_key) plus text (sender, subject, first lines). Returns a bucket (now/today/later/fyi/noise) with calibrated confidence and escalate=true when you should look closely. Trust confident noise; read every escalated item yourself. Then call record_final_calls with your own buckets so models can be compared.",
+      inputSchema: {
+        items: z.array(z.object({ id: z.string(), text: z.string().min(1) })).min(1).max(60),
+      },
+      annotations: { readOnlyHint: false },
+    },
+    async ({ items }) => {
+      const p = await getProfile();
+      const results = await classifyItems(items, p.judgment_md);
+      const db = sql();
+      for (const r of results) {
+        const text = items.find((i) => i.id === r.id)?.text.slice(0, 200) ?? null;
+        await db`insert into classifications (user_id, item_id, summary, model, bucket, confidence, probabilities, person_waiting, has_deadline, escalate, cost_usd, error)
+                 values (${USER_ID}, ${r.id}, ${text}, ${DECISION_MODEL}, ${r.bucket}, ${r.confidence}, ${r.probabilities ? db.json(r.probabilities) : null},
+                         ${r.person_waiting}, ${r.has_deadline}, ${r.escalate}, ${r.cost_usd}, ${r.error ?? null})
+                 on conflict (user_id, item_id, model) do update set bucket = excluded.bucket, confidence = excluded.confidence,
+                   probabilities = excluded.probabilities, person_waiting = excluded.person_waiting, has_deadline = excluded.has_deadline,
+                   escalate = excluded.escalate, cost_usd = excluded.cost_usd, error = excluded.error, created_at = now()`;
+      }
+      return json({ model: DECISION_MODEL, results });
+    }
+  );
+
+  server.registerTool(
+    "record_final_calls",
+    {
+      title: "Record your final calls",
+      description: "After judging items, record your final bucket for each item you passed to classify_items, so first-pass agreement can be measured.",
+      inputSchema: {
+        calls: z.array(z.object({ id: z.string(), bucket: z.enum(BUCKETS.map((b) => b.value) as [string, ...string[]]), model: z.string().optional() })).max(100),
+      },
+    },
+    async ({ calls }) => {
+      const db = sql();
+      for (const c of calls) {
+        await db`update classifications set final_bucket = ${c.bucket}, final_by = ${c.model ?? "claude"} where user_id = ${USER_ID} and item_id = ${c.id}`;
+      }
+      return json({ recorded: calls.length });
     }
   );
 }

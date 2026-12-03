@@ -49,3 +49,13 @@ export async function saveProfile(formData: FormData) {
   revalidatePath("/settings");
   revalidatePath("/");
 }
+
+export async function makeAudio(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const [b] = await sql()<{ spoken_text: string | null }[]>`select spoken_text from briefs where id = ${id} and user_id = ${USER_ID}`;
+  if (b?.spoken_text) {
+    const { synthesize } = await import("@/lib/audio");
+    await synthesize(id, b.spoken_text);
+  }
+  revalidatePath("/");
+}

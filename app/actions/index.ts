@@ -1,17 +1,8 @@
 "use server";
 
-import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
-import { COOKIE, keyMatches } from "@/lib/auth";
-
-export async function login(formData: FormData) {
-  const key = String(formData.get("key") ?? "");
-  if (!keyMatches(key)) redirect("/login?error=1");
-  (await cookies()).set(COOKIE, key, { httpOnly: true, secure: true, sameSite: "lax", maxAge: 60 * 60 * 24 * 180, path: "/" });
-  redirect("/");
-}
 
 export async function gradeEvent(formData: FormData) {
   const id = String(formData.get("id"));

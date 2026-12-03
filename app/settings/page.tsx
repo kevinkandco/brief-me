@@ -7,6 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function Settings() {
   const profile = await getProfile();
   const host = process.env.PUBLIC_BASE_URL ?? "";
+  const connectorUrl = `${host}/k/${process.env.BRIEFME_KEY ?? ""}/mcp`;
   return (
     <main className="shell">
       <Nav on="settings" profile={profile} />
@@ -23,8 +24,9 @@ export default async function Settings() {
 
       <div className="label">Connect to Claude</div>
       <p className="fine">
-        In Claude, add a custom connector with the URL <code>{host}/k/&lt;your key&gt;/mcp</code>, then install the Brief Me skill and schedule it.
-        The key is the same one you use to sign in here.
+        In Claude, go to Settings, Connectors, Add custom connector, and paste this URL. Then install the Brief Me skill and schedule it.
+      </p>
+      <p className="fine"><code style={{ wordBreak: "break-all", userSelect: "all" }}>{connectorUrl}</code>
       </p>
     </main>
   );

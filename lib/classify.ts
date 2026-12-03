@@ -57,7 +57,9 @@ export async function classifyOne(item: ItemInput, profile: string, auth: string
         model,
         input: `USER PROFILE\n${profile.slice(0, 6000)}\n\nITEM\n${item.text.slice(0, 20000)}`,
         questions: QUESTIONS,
-        providerOptions: { gateway: { zeroDataRetention: true } },
+        // Jev's only provider already has zero data retention and no training. Enforcing it at the
+        // gateway needs a paid Vercel plan, so it is opt-in (DECISION_ZDR=1).
+        ...(process.env.DECISION_ZDR === "1" ? { providerOptions: { gateway: { zeroDataRetention: true } } } : {}),
       }),
     });
     if (!res.ok) return { ...base, error: `${res.status} ${(await res.text()).slice(0, 200)}` };

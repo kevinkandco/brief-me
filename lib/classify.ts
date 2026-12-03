@@ -47,14 +47,14 @@ async function authHeader() {
 
 type Answer = { type: string; name: string; choice?: string; confidence?: number; probabilities?: Record<string, number>; probability?: number };
 
-export async function classifyOne(item: ItemInput, profile: string, auth: string): Promise<Classification> {
+export async function classifyOne(item: ItemInput, profile: string, auth: string, model = DECISION_MODEL): Promise<Classification> {
   const base: Classification = { id: item.id, bucket: null, confidence: null, probabilities: null, person_waiting: null, has_deadline: null, escalate: true, cost_usd: null };
   try {
     const res = await fetch(GATEWAY, {
       method: "POST",
       headers: { Authorization: auth, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: DECISION_MODEL,
+        model,
         input: `USER PROFILE\n${profile.slice(0, 6000)}\n\nITEM\n${item.text.slice(0, 20000)}`,
         questions: QUESTIONS,
         providerOptions: { gateway: { zeroDataRetention: true } },
@@ -81,12 +81,12 @@ export async function classifyOne(item: ItemInput, profile: string, auth: string
   }
 }
 
-export async function classifyItems(items: ItemInput[], profile: string): Promise<Classification[]> {
+export async function classifyItems(items: ItemInput[], profile: string, model = DECISION_MODEL): Promise<Classification[]> {
   const auth = await authHeader();
   const out: Classification[] = [];
   // Small batches keep us well inside gateway rate limits.
   for (let i = 0; i < items.length; i += 8) {
-    out.push(...(await Promise.all(items.slice(i, i + 8).map((it) => classifyOne(it, profile, auth)))));
+    out.push(...(await Promise.all(items.slice(i, i + 8).map((it) => classifyOne(it, profile, auth, model)))));
   }
   return out;
 }

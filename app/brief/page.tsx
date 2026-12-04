@@ -160,23 +160,16 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       <section className="lb">
         <div className="b-label">Needs you <span className="n">{items.length}</span></div>
-        <p className="b-digest">{items.length} on you · {peopleWaiting.length} waiting · {resolved.length} resolved{since && changes.length ? ` — ${[nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(" and ") || "nothing new"} since your last briefing` : ""}</p>
+        <p className="b-digest">{items.length} on you · {peopleWaiting.length + agents.length} waiting · {resolved.length} resolved{since && changes.length ? ` — ${[nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(" and ") || "nothing new"} since your last briefing` : ""}</p>
         {items.length ? (
           <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={marked} />
         ) : <p className="hint">You&apos;re clear.</p>}
       </section>
 
-      {agents.length ? (
+      {peopleWaiting.length || agents.length ? (
         <section className="lb">
-          <div className="b-label">Claude is working on <span className="n">{agents.length}</span></div>
-          <p className="b-digest">Your Claude sessions, kept current every check. Open one to see where it stands, reply to it, or clear it.</p>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={agents} />
-        </section>
-      ) : null}
-
-      {peopleWaiting.length ? (
-        <section className="lb">
-          <div className="b-label">Waiting on others <span className="n">{peopleWaiting.length}</span></div>
+          <div className="b-label">Waiting on others <span className="n">{peopleWaiting.length + agents.length}</span></div>
+          {agents.length ? <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={agents} /> : null}
           <ul className="lb-list">
             {peopleWaiting.map((w) => {
               const ch = changeOf(w.first, w.last, since);

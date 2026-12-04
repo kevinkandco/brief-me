@@ -72,7 +72,9 @@ export type Profile = {
   cooldown_minutes: number;
   last_notified_at: Date | null;
   last_run_at: Date | null;
+  brief_schedule?: BriefSchedule | null;
 };
+export type BriefSchedule = { mode: "set" | "calendar"; morning: string; evening: string | null; weekends: boolean };
 
 export async function getProfile(): Promise<Profile> {
   const [p] = await sql()<Profile[]>`select * from profiles where user_id = ${USER_ID}`;

@@ -3,6 +3,7 @@ import { Nav } from "../nav";
 import { reportMissed, setMode } from "../actions";
 import { activeMode, getProfile } from "@/lib/db";
 import { learningStats } from "@/lib/triage";
+import { slackStatusReady } from "@/lib/slackstatus";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 100)}%`
 export default async function Away() {
   const profile = await getProfile();
   const mode = activeMode(profile);
+  const slackReady = slackStatusReady();
   const s = await learningStats();
   const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
   const tomorrow = day(1);
@@ -49,7 +51,7 @@ export default async function Away() {
           <div className="only-off fm-when"><span>Back online at</span><input type="time" name="until_time" defaultValue="08:00" /></div>
           <div className="only-vac fm-when"><span>Back on</span><input type="date" name="until_date" min={tomorrow} defaultValue={nextMonday} /></div>
           <button type="submit" className="primary">Start</button>
-          <p className="fm-note">I&apos;ll hold everything that can wait and brief you when you&apos;re back. Slack status sync is next.</p>
+          <p className="fm-note">I&apos;ll hold everything that can wait and brief you when you&apos;re back.{slackReady ? " Your Slack status and Do Not Disturb follow along." : ""}</p>
         </form>
       )}
 

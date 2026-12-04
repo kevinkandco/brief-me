@@ -1,5 +1,5 @@
 import { Nav } from "../nav";
-import { forget, saveProfile, teach, testAlert } from "../actions";
+import { forget, saveProfile, saveSchedule, teach, testAlert } from "../actions";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
 import { Alerts } from "../alerts";
 import { getProfile } from "@/lib/db";
@@ -17,6 +17,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const profile = await getProfile();
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
   const lessons = await getLessons();
+  const sched = profile.brief_schedule ?? { mode: "set", morning: "06:45", evening: null, weekends: false };
+  const t12 = (h: string) => { const [a, b] = h.split(":").map(Number); return `${a % 12 || 12}${b ? `:${String(b).padStart(2, "0")}` : ""} ${a < 12 ? "AM" : "PM"}`; };
   const host = process.env.PUBLIC_BASE_URL || "https://brief-me-beige.vercel.app";
   const connectorUrl = `${host}/k/${process.env.BRIEFME_KEY ?? ""}/mcp`;
   return (
@@ -58,6 +60,19 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </form>
       </details>
 
+      <details className="brief" style={{ marginTop: 10 }}>
+        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Brief schedule</span>{sched.mode === "calendar" ? "Before your first meeting" : `Mornings at ${t12(sched.morning)}`}{sched.evening ? ` · evenings at ${t12(sched.evening)}` : ""}{sched.weekends ? " · weekends too" : " · weekdays"}</summary>
+        <form action={saveSchedule} className="sched">
+          <label className="opt"><input type="radio" name="mode" value="set" defaultChecked={sched.mode !== "calendar"} /><span><b>At set times</b><small>Same time every day.</small></span></label>
+          <label className="opt"><input type="radio" name="mode" value="calendar" defaultChecked={sched.mode === "calendar"} /><span><b>Fit my calendar</b><small>About 45 minutes before your first meeting, between 6 and 9 AM. On days with no meetings, at your morning time.</small></span></label>
+          <div className="row"><label>Morning brief <input type="time" name="morning" defaultValue={sched.morning} /></label></div>
+          <div className="row"><label><input type="checkbox" name="evening_on" defaultChecked={!!sched.evening} /> Evening wrap-up at</label> <input type="time" name="evening" defaultValue={sched.evening ?? "17:30"} aria-label="Evening brief time" /></div>
+          <div className="row"><label><input type="checkbox" name="weekends" defaultChecked={sched.weekends} /> Weekends too</label></div>
+          <p className="fine">I check in hourly, so a brief lands up to an hour before the time you pick, never after. Coming back from Focus or Offline always gets you a welcome-back brief.</p>
+          <button className="primary" type="submit">Save schedule</button>
+        </form>
+      </details>
+
       <details className="brief" style={{ marginTop: 10 }} open={!!alert}>
         <summary><span className="eyebrow" style={{ marginRight: 10 }}>Alerts</span>{devices ? `On for ${devices} ${devices === 1 ? "device" : "devices"}` : "Buzz my phone when something can't wait"}</summary>
         {devices === null ? <p>One database update is still needed before alerts can be saved.</p> : null}
@@ -79,6 +94,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               : "Waiting on the Google setup in Vercel (GOOGLE_CLIENT_ID). The hourly check-in keeps running meanwhile."}
         </p>
         {process.env.GOOGLE_CLIENT_ID ? <p style={{ paddingBottom: 14 }}>{gmail ? <a className="btn" href="/api/google/connect?add=1">Add another Gmail account</a> : <a className="btn primary" href="/api/google/connect">Connect Gmail</a>}</p> : null}
+        <p className="fine" style={{ paddingBottom: 14 }}>Slack status: {process.env.SLACK_USER_TOKEN ? "✓ follows Focus, Offline and Vacation (status + Do Not Disturb)." : "to have your Slack status and Do Not Disturb follow your modes, add a Slack user token (scopes users.profile:write, dnd:write) as SLACK_USER_TOKEN in Vercel."}</p>
         <p className="fine" style={{ paddingBottom: 14 }}>Slack: {process.env.SLACK_SIGNING_SECRET ? "listening for DMs and mentions." : "waiting on the Slack app setup (SLACK_SIGNING_SECRET)."}</p>
         {tools.map((t) => <p key={t.tool} className="fine" style={{ paddingBottom: 14 }}>{t.ok ? "✓ " : ""}{t.line}</p>)}
       </details>

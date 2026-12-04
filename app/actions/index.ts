@@ -70,6 +70,31 @@ export async function grade(eventId: string, value: "right" | "wrong") {
   return r;
 }
 
+/** Grade an interrupt from its card: worth it, or could have waited (with an optional reason that becomes a lesson). */
+export async function gradeInterrupt(eventId: string, value: "right" | "wrong", note?: string | null) {
+  const r = await gradeCall(eventId, value, note ?? null, "app");
+  revalidatePath("/");
+  revalidatePath("/triage");
+  revalidatePath("/away");
+  return r;
+}
+
+/** When briefs arrive: set times, or adapted to the first meeting of the day. */
+export async function saveSchedule(formData: FormData) {
+  const hhmm = (v: FormDataEntryValue | null, d: string | null) => { const s = String(v ?? ""); return /^\d{2}:\d{2}$/.test(s) ? s : d; };
+  const mode = formData.get("mode") === "calendar" ? "calendar" : "set";
+  const schedule = {
+    mode,
+    morning: hhmm(formData.get("morning"), "06:45"),
+    evening: formData.get("evening_on") ? hhmm(formData.get("evening"), "17:30") : null,
+    weekends: !!formData.get("weekends"),
+  };
+  const db = sql();
+  await db`update profiles set brief_schedule = ${db.json(schedule)} where user_id = ${USER_ID}`;
+  revalidatePath("/settings");
+  revalidatePath("/");
+}
+
 export async function teach(formData: FormData) {
   const rule = String(formData.get("rule") ?? "").trim();
   if (rule.length >= 3) await addLesson(rule, String(formData.get("kind") || "other"), "user");
@@ -110,7 +135,8 @@ export async function extendMode(formData: FormData) {
   const minutes = Math.max(5, Number(formData.get("minutes") ?? 15) || 15);
   const db = sql();
   await db`update away_sessions set planned_until = greatest(coalesce(planned_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID} and ended_at is null`;
-  await db`update profiles set mode_until = greatest(coalesce(mode_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID}`;
+  const [p] = await db<{ mode: string | null; mode_until: Date | null }[]>`update profiles set mode_until = greatest(coalesce(mode_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID} returning mode, mode_until`;
+  if (p?.mode) { const { slackGoQuiet } = await import("@/lib/slackstatus"); await slackGoQuiet(p.mode, p.mode_until).catch(() => null); }
   revalidatePath("/");
 }
 
@@ -134,12 +160,16 @@ export async function setMode(formData: FormData) {
     const until = untilFrom(untilRaw) ?? (minutes > 0 ? new Date(Date.now() + minutes * 60_000) : null);
     await sql()`update profiles set mode = ${mode}, mode_until = ${until} where user_id = ${USER_ID}`;
     await startAway(mode, until);
+    const { slackGoQuiet } = await import("@/lib/slackstatus");
+    await slackGoQuiet(mode, until).catch(() => null);
   } else {
     const db = sql();
     const [sess] = await db<{ started_at: Date }[]>`select started_at from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
     const since = sess?.started_at ?? new Date(Date.now() - 3600_000);
     await db`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
     await endAway();
+    const { slackBack } = await import("@/lib/slackstatus");
+    await slackBack().catch(() => null);
     // Anything new, updated or resolved while away? Then a fresh brief is waiting; otherwise straight back to calm.
     const [c] = await db<{ n: number }[]>`
       select count(*)::int as n from loops where user_id = ${USER_ID}

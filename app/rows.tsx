@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { grade, triage } from "./actions";
 
 export type RowItem = {
@@ -15,8 +15,10 @@ const prov = (it: RowItem) => [it.counterparty?.replace(/^Claude: /, ""), SRC[it
 const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
-export function Rows({ items, focus }: { items: RowItem[]; focus?: string }) {
+export function Rows({ items, focus, triage: startTriage }: { items: RowItem[]; focus?: string; triage?: boolean }) {
   const [gone, setGone] = useState<Record<string, string>>({});
+  const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
+  const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const [open, setOpen] = useState<string | null>(focus ?? null);
   const [later, setLater] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -31,11 +33,88 @@ export function Rows({ items, focus }: { items: RowItem[]; focus?: string }) {
   };
 
   const live = items.filter((i) => !gone[i.id]);
+  const queue = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
+  const cur = queue[0];
+  const skip = () => { if (cur) { setOrder((o) => [...o.filter((x) => x !== cur.id), cur.id]); setLater(null); } };
+
+  useEffect(() => {
+    if (!oneByOne || !cur) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === "Escape") setTriage(false);
+      else if (e.key === "e" || e.key === "d") act(cur, cur.draft_text ? "approve_draft" : "done");
+      else if (e.key === "l") setLater((v) => (v ? null : cur.id));
+      else if (e.key === "n") act(cur, "not_important");
+      else if (e.key === "s" || e.key === "ArrowRight" || e.key === "j") skip();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (oneByOne) {
+    const doneN = Object.keys(gone).length;
+    const total = doneN + live.length;
+    return (
+      <div className="triage" role="dialog" aria-label="Triage">
+        <div className="tri-top">
+          <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done`}</span>
+          <button className="tri-x" onClick={() => setTriage(false)}>Exit</button>
+        </div>
+        <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? "on" : ""} />)}</div>
+        {cur ? (
+          <div className="tri-card" key={cur.id}>
+            <div className="prov">{prov(cur)}</div>
+            <h2>{cur.title}</h2>
+            <span className={`when ${cur.urgency === "now" || cur.due ? "now" : ""}`}>{when(cur)}</span>
+            {cur.context && (cur.context.did || cur.context.needs) ? (
+              <dl className="stands">
+                {cur.context.did ? <><dt>Did</dt><dd>{cur.context.did}</dd></> : null}
+                {cur.context.decided ? <><dt>Decided</dt><dd>{cur.context.decided}</dd></> : null}
+                {cur.context.needs ? <><dt>Needs you</dt><dd>{cur.context.needs}</dd></> : null}
+                {cur.context.next ? <><dt>Next</dt><dd>{cur.context.next}</dd></> : null}
+              </dl>
+            ) : (
+              <>
+                {cur.summary ? <p>{cur.summary}</p> : null}
+                {cur.why ? <p className="why">{cur.why}</p> : null}
+              </>
+            )}
+            {cur.draft_text ? <div className="draft"><div className="h">Draft · in your Gmail</div><pre>{cur.draft_text}</pre></div> : null}
+            {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">Open in {SRC[cur.source ?? ""] ?? "source"} ↗</a> : null}
+            <div className="tri-btns">
+              <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>
+              <button onClick={() => setLater(later === cur.id ? null : cur.id)}>Later</button>
+              <button onClick={() => act(cur, "not_important")}>Not for me</button>
+            </div>
+            {later === cur.id ? (
+              <div className="tri-btns">
+                <button onClick={() => act(cur, "snooze", "tonight")}>Tonight</button>
+                <button onClick={() => act(cur, "snooze", "tomorrow")}>Tomorrow</button>
+                <button onClick={() => act(cur, "snooze", "next_week")}>Monday</button>
+              </div>
+            ) : null}
+            {queue.length > 1 ? <button className="tri-skip" onClick={skip}>Skip for now</button> : null}
+            <div className="tri-keys">E done · L later · N not for me · S skip · Esc exit</div>
+          </div>
+        ) : (
+          <div className="tri-card tri-end">
+            <h2>All clear.</h2>
+            <p>You went through {doneN}. Every call taught me something.</p>
+            <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>
+          </div>
+        )}
+        {toast ? <div className="toast" role="status">{toast}</div> : null}
+      </div>
+    );
+  }
+
   if (!live.length) {
     return <p className="sub" style={{ marginTop: 8 }}>{items.length ? `All clear. ${Object.keys(gone).length} done.` : "Nothing needs you. Go do something else."}</p>;
   }
 
   return (
+    <>
+    {live.length > 1 ? <button className="tri-go" onClick={() => setTriage(true)}>Triage one by one →</button> : null}
     <ul className="rows needs">
       {live.map((it) => {
         const isOpen = open === it.id;
@@ -88,6 +167,7 @@ export function Rows({ items, focus }: { items: RowItem[]; focus?: string }) {
       })}
       {toast ? <div className="toast" role="status">{toast}</div> : null}
     </ul>
+    </>
   );
 }
 

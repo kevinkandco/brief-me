@@ -23,8 +23,8 @@ const greet = () => {
   return `${h < 12 ? "Morning" : h < 18 ? "Afternoon" : "Evening"} briefing · ${day}`;
 };
 
-export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
-  const { item: focus } = await searchParams;
+export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string }> }) {
+  const { item: focus, triage } = await searchParams;
   const db = sql();
   const profile = await getProfile();
   const [brief] = await db<Brief[]>`
@@ -98,7 +98,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       {away?.live ? null : (
         <>
           <div className="label">Needs you <span className="n">{items.length}</span></div>
-          <Rows items={items} focus={focus} />
+          <Rows items={items} focus={focus} triage={triage !== undefined} />
           <Calls calls={rowCalls} />
         </>
       )}

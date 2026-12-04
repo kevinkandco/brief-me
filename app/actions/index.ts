@@ -25,7 +25,8 @@ export async function saveDraft(loopId: string, text: string) {
 export async function draftReply(loopId: string) {
   try {
     const r = await writeReply(loopId);
-    if (r.ok || r.error !== "no key") return r;
+    if (r.ok || r.error === "Claude wouldn't draft this one") return r;
+    console.error("writeReply", r.error);
   } catch (e) {
     console.error("writeReply", e);
   }

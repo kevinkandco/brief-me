@@ -7,7 +7,20 @@ import { getItem } from "./triage";
  * draft_save=pending and the next check-in puts it in Gmail or Slack drafts in the right thread.
  */
 
-export const canWriteNow = () => !!process.env.ANTHROPIC_API_KEY;
+import { getVercelOidcToken } from "@vercel/oidc";
+
+/**
+ * Instant drafts need a way to reach Claude from the app. On Vercel that is always true:
+ * AI Gateway accepts the deployment's own OIDC token, so no key has to be added.
+ * A direct ANTHROPIC_API_KEY or an AI_GATEWAY_API_KEY wins when one is set.
+ */
+export const canWriteNow = () => !!(process.env.ANTHROPIC_API_KEY || process.env.AI_GATEWAY_API_KEY || process.env.VERCEL);
+
+async function claude(): Promise<{ client: Anthropic; model: string }> {
+  if (process.env.ANTHROPIC_API_KEY) return { client: new Anthropic(), model: "claude-opus-5-5" };
+  const apiKey = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
+  return { client: new Anthropic({ apiKey, baseURL: "https://ai-gateway.vercel.sh" }), model: "anthropic/claude-opus-5.5" };
+}
 
 export async function saveReply(loopId: string, text: string) {
   const body = text.trim();
@@ -44,9 +57,9 @@ export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: 
     Object.keys(ctx).length ? `Notes: ${JSON.stringify(ctx)}` : "",
   ].filter(Boolean).join("\n");
 
-  const client = new Anthropic();
+  const { client, model } = await claude();
   const msg = await client.messages.create({
-    model: "claude-opus-5-5",
+    model,
     max_tokens: 1200,
     system:
       "You draft replies for Kevin, a founder, in his voice: short, warm, direct, no filler, no sign-off flourishes. " +
@@ -57,5 +70,15 @@ export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: 
   });
   if (msg.stop_reason === "refusal") return { ok: false, error: "Claude wouldn't draft this one" };
   const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
-  return text ? { ok: true, text } : { ok: false, error: "Empty draft" };
+  if (!text) return { ok: false, error: "Empty draft" };
+  // Written now, so the check-in doesn't need to write it again.
+  await sql()`update loops set context = coalesce(context, '{}'::jsonb) - 'draft_request' where id = ${loopId} and user_id = ${USER_ID}`;
+  return { ok: true, text };
+}
+
+/** Tiny round trip to prove the app can reach Claude (used by /api/claude-check). */
+export async function pingClaude() {
+  const { client, model } = await claude();
+  const m = await client.messages.create({ model, max_tokens: 8, messages: [{ role: "user", content: "Reply with just: ok" }] });
+  return { model, text: m.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim() };
 }

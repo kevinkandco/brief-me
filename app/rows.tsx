@@ -15,6 +15,8 @@ export type RowItem = {
   days?: number;
   /** How many connected sources arrived since the last brief. */
   newLinked?: number;
+  /** Everything else open with the same person, for the person chip's hover card. */
+  person?: { email?: string; open: string[]; waiting: string[]; last?: string };
   context: { change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
@@ -170,17 +172,67 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
 }
 
 const initials = (n: string) => n.replace(/^Claude: /, "").replace(/[<"].*$/, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
-/** Entity chips: who, what it's about, where it lives, how it moved. Quiet until you look at them. */
+/** A chip with a hover card (tap on phones), like Lovable's EntityChip. */
+function Chip({ cls, icon, label, children }: { cls: string; icon: string; label: string; children: React.ReactNode }) {
+  return (
+    <span className="hc">
+      <button type="button" className={`ent ${cls}`} onClick={(e) => e.stopPropagation()}><i>{icon}</i><span className="l">{label}</span></button>
+      <span className="hc-card" role="tooltip">{children}</span>
+    </span>
+  );
+}
+const H = ({ t }: { t: string }) => <span className="hc-h">{t}</span>;
+const shortAgo = (iso?: string) => {
+  if (!iso) return "";
+  const h = (Date.now() - new Date(iso).getTime()) / 3600_000;
+  return h < 1 ? "just now" : h < 24 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`;
+};
+
+/** Entity chips: who, what it's about, where it lives, how it moved. Hover (or tap) for the details. */
 function Chips({ it }: { it: RowItem }) {
-  const who = it.counterparty?.replace(/^Claude: /, "").replace(/\s*<[^>]+>/, "").trim();
+  const raw = it.counterparty?.replace(/^Claude: /, "") ?? "";
+  const who = raw.replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim();
+  const email = it.person?.email ?? raw.match(/<([^>]+)>/)?.[1];
   const isAgent = it.source === "claude";
-  const srcs = [it.source, ...(it.linked ?? []).map((l) => l.source)].filter(Boolean) as string[];
-  const uniq = [...new Set(srcs)];
+  const c = it.context;
+  const src = SRC[it.source ?? ""] ?? it.source;
+  const others = (it.person?.open ?? []).filter((t) => t !== it.title);
   return (
     <div className="ents">
-      {who ? <span className={`ent ${isAgent ? "agent" : "person"}`}><i>{isAgent ? "✳" : initials(who)}</i>{isAgent ? `Claude · ${who}` : who}</span> : null}
-      {it.context?.topic ? <span className="ent topic"><i>#</i>{it.context.topic}</span> : null}
-      {uniq.length ? <span className="ent src">{uniq.map((u) => SRC[u] ?? u).join(" + ")}{it.linked?.length ? ` · ${it.linked.length + 1} sources` : ""}</span> : null}
+      {who && isAgent ? (
+        <Chip cls="agent" icon="✳" label={`Claude · ${who}`}>
+          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>Claude session{c?.last_active ? ` · active ${shortAgo(c.last_active)}` : ""}</small></span></span>
+          {c?.did ? <><H t="Did" /><span className="hc-p">{c.did}</span></> : null}
+          {c?.needs ? <><H t="Needs you" /><span className="hc-p strong">{c.needs}</span></> : null}
+          {c?.next ? <><H t="Next" /><span className="hc-p">{c.next}</span></> : null}
+          {it.source_url ? <a className="hc-open" href={it.source_url} target="_blank" rel="noreferrer">Open session ↗</a> : null}
+        </Chip>
+      ) : who ? (
+        <Chip cls="person" icon={initials(who)} label={who}>
+          <span className="hc-top"><i className="av">{initials(who)}</i><span><b>{who}</b>{email ? <small>{email}</small> : null}</span></span>
+          {others.length ? <><H t="Also open with them" /><span className="hc-list">{others.slice(0, 3).map((t) => <span key={t}>{t}</span>)}</span></> : null}
+          {it.person?.waiting.length ? <><H t="You're waiting on them for" /><span className="hc-list">{it.person.waiting.slice(0, 2).map((t) => <span key={t}>{t}</span>)}</span></> : null}
+          {it.summary ? <><H t="Recent context" /><span className="hc-p">{it.summary}</span></> : null}
+          {it.person?.last || it.last ? <span className="hc-foot">Last heard from {shortAgo(it.person?.last ?? it.last)}</span> : null}
+        </Chip>
+      ) : null}
+      {c?.topic ? (
+        <Chip cls="topic" icon="#" label={c.topic}>
+          <span className="hc-top"><span><b>{c.topic}</b><small>{(it.linked?.length ?? 0) + 1} item{it.linked?.length ? "s" : ""} on this</small></span></span>
+          <span className="hc-list">
+            <span>{src ? <em>{src}</em> : null}{it.title}</span>
+            {(it.linked ?? []).map((l) => <span key={l.id}><em>{SRC[l.source ?? ""] ?? l.source}</em>{l.title}</span>)}
+          </span>
+        </Chip>
+      ) : null}
+      {src ? (
+        <Chip cls="src" icon="↗" label={`${src}${it.linked?.length ? ` · ${it.linked.length + 1} sources` : ""}`}>
+          <span className="hc-top"><span><b>{src}</b><small>{it.first ? `Started ${shortAgo(it.first)}` : ""}{it.last ? ` · last activity ${shortAgo(it.last)}` : ""}</small></span></span>
+          {it.summary || it.why ? <span className="hc-p quote">{it.summary || it.why}</span> : null}
+          {it.source_url ? <a className="hc-open" href={it.source_url} target="_blank" rel="noreferrer">Open in {src} ↗</a> : null}
+          {(it.linked ?? []).map((l) => l.source_url ? <a key={l.id} className="hc-open" href={l.source_url} target="_blank" rel="noreferrer">Open in {SRC[l.source ?? ""] ?? l.source} ↗</a> : null)}
+        </Chip>
+      ) : null}
       {it.newLinked ? <em className="badge new">+{it.newLinked} new</em> : null}
       <span className="mv">{it.badge === "rolled" ? `Rolled over ${it.days ?? 1}d` : it.note ?? it.age}</span>
     </div>

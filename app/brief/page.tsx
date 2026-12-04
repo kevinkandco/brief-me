@@ -105,7 +105,21 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     return { ...it, ch, badge, days, change, newLinked,
       note: ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day(it.first)}` : it.age };
   });
-  const marked = decorate(items);
+  // Who's who: everything open with each person, for the person chips' hover cards.
+  const key = (c: string | null) => (c ?? "").replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim().toLowerCase();
+  const people = new Map<string, { email?: string; open: string[]; waiting: string[]; last?: string }>();
+  const bump = (c: string | null, title: string, lastIso: string | undefined, waiting = false) => {
+    const k = key(c); if (!k || c?.startsWith("Claude")) return;
+    const p = people.get(k) ?? { open: [], waiting: [] };
+    p.email ??= c?.match(/<([^>]+)>/)?.[1];
+    (waiting ? p.waiting : p.open).push(title);
+    if (lastIso && (!p.last || lastIso > p.last)) p.last = lastIso;
+    people.set(k, p);
+  };
+  items.forEach((i) => bump(i.counterparty, i.title, i.last));
+  waitingRows.forEach((w) => bump(w.who, w.what, w.last, true));
+  const withPeople = <T extends { counterparty: string | null }>(list: T[]) => list.map((i) => ({ ...i, person: people.get(key(i.counterparty)) }));
+  const marked = withPeople(decorate(items));
   const agents = decorate(agentMoving);
   const everything = [...marked, ...agents];
   const nNew = everything.filter((m) => m.ch === "new").length, nUpd = everything.filter((m) => m.ch === "updated").length;

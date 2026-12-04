@@ -575,3 +575,32 @@ html[data-theme=dark] .g-ext button{background:rgba(255,255,255,.06)}
 .fm:has(input[value=offline]:checked) .only-timed,.fm:has(input[value=vacation]:checked) .only-timed{display:none}
 .fm:has(input[value=offline]:checked) .only-off{display:flex}
 .fm:has(input[value=vacation]:checked) .only-vac{display:flex}
+
+/* chip hover cards (Lovable EntityChip) */
+.hc{position:relative;display:inline-flex}
+.ents button.ent{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:5px;font-size:11.5px;line-height:1;color:var(--mute);padding:3px 8px 3px 3px;border-radius:6px;background:rgba(0,0,0,.035);border:1px solid rgba(0,0,0,.05);white-space:nowrap;cursor:pointer;transition:background .15s,color .15s,border-color .15s}
+html[data-theme=dark] .ents button.ent{background:rgba(255,255,255,.04);border-color:rgba(255,255,255,.05)}
+.ents button.ent:hover,.hc:focus-within button.ent{background:rgba(0,0,0,.06);border-color:rgba(0,0,0,.1);color:var(--ink)}
+html[data-theme=dark] .ents button.ent:hover,html[data-theme=dark] .hc:focus-within button.ent{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.1)}
+.ents button.ent .l{max-width:160px;overflow:hidden;text-overflow:ellipsis}
+.ents button.ent.src{padding-left:6px;font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.ents button.ent.src i{background:transparent;color:var(--faint);width:auto}
+.hc-card{position:absolute;left:0;bottom:calc(100% + 8px);z-index:30;width:288px;display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:12px;background:#fff;border:1px solid rgba(0,0,0,.07);box-shadow:0 8px 30px -6px rgba(0,0,0,.18);text-align:left;white-space:normal;opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .15s .0s,transform .15s,visibility 0s .15s;pointer-events:none}
+html[data-theme=dark] .hc-card{background:#1C1E21;border-color:rgba(255,255,255,.08);box-shadow:0 8px 30px -6px rgba(0,0,0,.55)}
+.hc:hover .hc-card,.hc:focus-within .hc-card{opacity:1;visibility:visible;transform:none;pointer-events:auto;transition:opacity .15s .2s,transform .15s .2s,visibility 0s .2s}
+.hc-top{display:flex;align-items:center;gap:10px;margin-bottom:2px}
+.hc-top b{display:block;font-size:13px;font-weight:600;color:var(--ink);line-height:1.3}
+.hc-top small{display:block;font-size:11px;color:var(--faint);line-height:1.4}
+.hc-top .av{font-style:normal;display:grid;place-items:center;flex:0 0 28px;height:28px;border-radius:50%;background:var(--mint);color:var(--green);font:600 10px/1 Inter,sans-serif}
+.hc-top .av.agent{background:rgba(217,119,87,.15);color:#d97757;font-size:13px}
+.hc-h{font:500 9px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin-top:6px}
+.hc-p{font-size:12px;line-height:1.55;color:var(--sub)}
+.hc-p.strong{color:var(--ink);font-weight:500}
+.hc-p.quote{font-style:italic;color:var(--mute);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.hc-list{display:flex;flex-direction:column;gap:4px}
+.hc-list span{font-size:12px;line-height:1.45;color:var(--sub)}
+.hc-list em{font:500 9px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;font-style:normal;color:var(--faint);margin-right:6px}
+.hc-foot{font:400 10px/1.4 var(--mono);letter-spacing:.06em;color:var(--faint);margin-top:6px}
+.hc-open{font-size:11px;color:var(--mute);text-decoration:none;margin-top:4px}
+.hc-open:hover{color:var(--ink)}
+@media (max-width:520px){.hc-card{width:min(288px,calc(100vw - 48px))}}

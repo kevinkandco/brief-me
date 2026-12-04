@@ -50,7 +50,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <div className="eyebrow">{greet()}{name ? `, ${name}` : ""}</div>
       <h1>{headline}</h1>
       <p className="sub">
-        {brief?.headline && brief.headline !== headline ? `${brief.headline} ` : ""}
+        {handled.length ? `I handled ${handled.length} without you. ` : ""}
         {profile.last_run_at ? `Last checked ${new Date(profile.last_run_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}.` : ""}
       </p>
 

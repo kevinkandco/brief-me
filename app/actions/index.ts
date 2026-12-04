@@ -170,3 +170,18 @@ export async function subscribePush(sub: { endpoint: string; keys?: Record<strin
     return { ok: false, why: "setup" };
   }
 }
+
+export async function ask(question: string) {
+  const { askBrief } = await import("@/lib/ask");
+  return askBrief(question);
+}
+
+/** Light, dark, or follow the system. Stored in a cookie so the server renders the right theme. */
+export async function setTheme(formData: FormData) {
+  const { cookies } = await import("next/headers");
+  const v = String(formData.get("theme") ?? "");
+  const jar = await cookies();
+  if (v === "light" || v === "dark") jar.set("bm_theme", v, { maxAge: 60 * 60 * 24 * 365, path: "/", sameSite: "lax" });
+  else jar.delete("bm_theme");
+  revalidatePath("/", "layout");
+}

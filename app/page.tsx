@@ -15,6 +15,7 @@ import { awayState, fmtTime, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import { renderMarkdown } from "@/lib/md";
+import { Ask } from "./ask";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,11 @@ const greet = () => {
   const day = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: TZ }).replace(",", " ·");
   return `${h < 12 ? "Morning" : h < 18 ? "Afternoon" : "Evening"} briefing · ${day}`;
 };
+const partOfDay = () => {
+  const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
+  return h < 12 ? "morning" : h < 18 ? "afternoon" : "evening";
+};
+const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
 
 export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string; peek?: string }> }) {
   const { item: focus, triage, peek: peekParam } = await searchParams;
@@ -89,6 +95,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const finished = await db<{ title: string; counterparty: string | null; did: string | null }[]>`
     select title, counterparty, context->>'did' as did from loops where user_id = ${USER_ID} and source = 'claude' and status = 'closed' and closed_at > now() - interval '36 hours'
     order by closed_at desc limit 4`;
+  const closedRecent = await db<{ id: string; title: string; closed_reason: string | null; source_url: string | null; counterparty: string | null }[]>`
+    select id, title, closed_reason, source_url, counterparty from loops where user_id = ${USER_ID} and status = 'closed'
+    and coalesce(source, '') <> 'claude' and closed_at > now() - interval '36 hours' order by closed_at desc limit 12`;
   const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
   const needN = items.length;
   const headline = needN
@@ -111,43 +120,56 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
             <form action={setMode}><input type="hidden" name="mode" value="" /><button className="primary" type="submit">I&apos;m back</button></form>
           </div>
         </div>
+      ) : needN === 0 ? (
+        <div className="calmhome">
+          <span className="dot" />
+          <h1>Good {partOfDay()}, {profile.display_name?.split(" ")[0] ?? "Kevin"}.</h1>
+          <p className="sub">You&apos;re caught up for now.</p>
+          <p className="watch">Next check at {fmtTime(beat.next)} · Watching for anything urgent</p>
+          {waiting[0] ? (
+            <a className="nextup" href={waiting[0].source_url ?? "#waiting"} target={waiting[0].source_url ? "_blank" : undefined} rel="noreferrer">
+              <span className="ic">↗</span>
+              <span><span className="t">{waiting[0].title}</span><span className="s">Waiting on {waiting[0].counterparty ?? "someone"} · {ago(waiting[0].first_seen_at)}</span></span>
+              <span className="arr">›</span>
+            </a>
+          ) : null}
+        </div>
       ) : (
-        <>
-          <h1>{headline}</h1>
-          <p className="sub">{handled.length ? `I handled ${handled.length} without you.` : "I'm keeping watch."}</p>
-        </>
+        <div className="home-h">
+          <h1>Good {partOfDay()}, {profile.display_name?.split(" ")[0] ?? "Kevin"}.</h1>
+          <p className="sub">{headline.replace(/\.$/, "")}{handled.length ? `, and I handled ${handled.length} without you.` : "."}</p>
+        </div>
       )}
-      <Freshness last={beat.last ? beat.last.toISOString() : null} next={beat.next.toISOString()} late={beat.late} />
+      {!away?.live ? <Ask suggestions={needN ? ["What should I do first?", "What can wait?", "Catch me up now"] : ["What should I focus on?", "Catch me up now", "What changed since this morning?"]} /> : null}
+      {needN || beat.late || away?.live ? <Freshness last={beat.last ? beat.last.toISOString() : null} next={beat.next.toISOString()} late={beat.late} /> : null}
       {brief && !away?.live ? (
-        brief.has_audio || process.env.ELEVENLABS_API_KEY ? (
-          <Player
-            madeAt={new Date(brief.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}
-            src={brief.has_audio ? `/audio/${brief.id}` : null}
-            n={fresh.n}
-          />
-        ) : brief.spoken_text ? (
-          <div style={{ marginTop: 14 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
-        ) : null
+        <details className="reopen-wrap">
+          <summary className="reopen">{brief.kind === "evening" ? "Evening" : "Latest"} brief · {new Date(brief.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })} · <b>Reopen</b>{fresh.n ? ` · ${fresh.n} new since` : ""}</summary>
+          {brief.has_audio || process.env.ELEVENLABS_API_KEY ? (
+            <Player
+              madeAt={new Date(brief.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}
+              src={brief.has_audio ? `/audio/${brief.id}` : null}
+              n={fresh.n}
+            />
+          ) : brief.spoken_text ? (
+            <div style={{ marginTop: 14 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
+          ) : null}
+          <div className="brief" dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.body_md) }} />
+        </details>
       ) : null}
       {vapidKey ? <Alerts compact vapidKey={vapidKey} /> : null}
 
       {away && !away.live ? (
-        <>
-          <div className="label">While you were away · {fmtTime(away.session.started_at)} to {fmtTime(away.end)}</div>
-          <div className="receipt" style={{ marginTop: 0 }}>
-            <div className="r"><b>{away.watched}</b>things watched</div>
-            <div className="r"><b className="g">{away.interrupts}</b>{away.interrupts === 1 ? "interruption" : "interruptions"}{away.notified[0] ? `: ${away.notified[0].summary}` : ""}</div>
-            <div className="r"><b>{away.held}</b>held for you, below</div>
-            <div className="r"><b>{away.handled}</b>filed quietly</div>
-          </div>
-          {trust ? <p className="meta-line" style={{ marginTop: 10 }}>{trust.hours}h offline this month · {trust.accuracy == null ? "no graded interrupts yet" : `${Math.round(trust.accuracy * 100)}% interrupts right`} · {trust.missed} {trust.missed === 1 ? "miss" : "misses"} reported</p> : null}
-        </>
+        <p className="awayline">
+          Away {fmtTime(away.session.started_at)}–{fmtTime(away.end)} · {away.watched} watched · {plural(away.interrupts, "interruption")}{away.notified[0] ? ` (${away.notified[0].summary})` : ""} · {away.handled} filed quietly
+          {trust ? <><br /><span className="meta-line">{trust.hours}h offline this month · {trust.accuracy == null ? "no graded interrupts yet" : `${Math.round(trust.accuracy * 100)}% interrupts right`} · {plural(trust.missed, "miss", "misses")} reported</span></> : null}
+        </p>
       ) : null}
 
       {away?.live && !peek ? null : (
         <>
           {peek ? <p className="peekbar">Peeking. You&apos;re still offline, and nothing here will buzz you.</p> : null}
-          <div className="label">Needs you <span className="n">{items.length}</span></div>
+          {items.length ? <div className="label">Needs you <span className="n">{items.length}</span></div> : null}
           <Rows items={items} focus={focus} triage={triage !== undefined} canWrite={canWriteNow()} canSend={!!(await gmailConnected().catch(() => null))} />
           <Calls calls={rowCalls} />
 
@@ -156,7 +178,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
 
       {waiting.length + agentMoving.length ? (
         <>
-          <div className="label">Waiting on others <span className="n">{waiting.length + agentMoving.length}</span></div>
+          <div className="label" id="waiting">Waiting on others <span className="n">{waiting.length + agentMoving.length}</span></div>
           <ul className="rows">
             {[...waiting.map((w) => ({ id: w.id, who: w.counterparty, title: w.title, age: ago(w.first_seen_at), url: w.source_url })),
               ...agentMoving.map((m) => ({ id: m.id, who: m.counterparty, title: m.context?.next || m.title, age: m.age, url: m.source_url }))].map((w) => (
@@ -170,21 +192,40 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         </>
       ) : null}
 
-      {handled.length || finished.length ? (
-        <>
+      {handled.length || finished.length || closedRecent.length ? (
+        <section className="handled">
           <div className="label">Handled for you</div>
-          <p className="sub" style={{ color: "var(--sub)", lineHeight: "23px" }}>{[
-            ...finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^Claude: /, "Claude finished ")}${f.did ? `: ${f.did}` : ""}`),
-            ...handled.map((h) => h.summary),
-          ].map((x) => x.replace(/\.$/, "")).join(". ")}.</p>
-        </>
-      ) : null}
-
-      {brief ? (
-        <details className="brief" style={{ marginTop: 10 }}>
-          <summary><span className="eyebrow" style={{ marginRight: 10 }}>Full brief</span>{new Date(brief.created_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: TZ })}</summary>
-          <div dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.body_md) }} />
-        </details>
+          <p className="lead">{(() => {
+            const parts = [
+              closedRecent.length ? `closed ${plural(closedRecent.length, "thread")} that wrapped up on their own` : "",
+              handled.length ? `kept ${plural(handled.length, "message")} out of your way` : "",
+              finished.length ? `Claude finished ${plural(finished.length, "task")}` : "",
+            ].filter(Boolean);
+            const txt = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+            return `In the last day and a half I ${txt}.`;
+          })()}</p>
+          {closedRecent.length ? (
+            <details>
+              <summary><span className="n">{closedRecent.length}</span> Closed <span className="chev">›</span></summary>
+              <ul>{closedRecent.map((c) => (
+                <li key={c.id}>{c.source_url ? <a href={c.source_url} target="_blank" rel="noreferrer">{c.title}</a> : c.title}
+                  {c.closed_reason || c.counterparty ? <small>{[c.counterparty, c.closed_reason].filter(Boolean).join(" · ")}</small> : null}</li>
+              ))}</ul>
+            </details>
+          ) : null}
+          {handled.length ? (
+            <details>
+              <summary><span className="n">{handled.length}</span> Kept out of your way <span className="chev">›</span></summary>
+              <ul>{handled.map((h, i) => <li key={i}>{h.summary.replace(/\.$/, "")}</li>)}</ul>
+            </details>
+          ) : null}
+          {finished.length ? (
+            <details>
+              <summary><span className="n">{finished.length}</span> Claude finished <span className="chev">›</span></summary>
+              <ul>{finished.map((f, i) => <li key={i}>{f.title}{f.did ? <small>{f.did}</small> : null}</li>)}</ul>
+            </details>
+          ) : null}
+        </section>
       ) : null}
 
       <p className="fine" style={{ marginTop: 36 }}>

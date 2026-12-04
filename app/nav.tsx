@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { Profile } from "@/lib/db";
 import { activeMode } from "@/lib/db";
+import { cookies } from "next/headers";
+import { setTheme } from "./actions";
 
 const LABEL: Record<string, string> = { focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" };
 type Tab = "today" | "away" | "settings";
@@ -15,7 +17,11 @@ export function Logo() {
   );
 }
 
-export function Nav({ on, profile }: { on: Tab; profile: Profile }) {
+export async function Nav({ on, profile }: { on: Tab; profile: Profile }) {
+  const theme = (await cookies()).get("bm_theme")?.value;
+  // Cycle: system, then dark, then light, then back to system.
+  const nextTheme = theme === "dark" ? "light" : theme === "light" ? "" : "dark";
+  const themeLabel = theme === "dark" ? "Dark" : theme === "light" ? "Light" : "Auto";
   const mode = activeMode(profile);
   const until = profile.mode_until
     ? ` until ${new Date(profile.mode_until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })}`
@@ -23,6 +29,12 @@ export function Nav({ on, profile }: { on: Tab; profile: Profile }) {
   return (
     <nav>
       <Link className="brand" href="/"><Logo />Brief Me</Link>
+      <form action={setTheme} style={{ display: "contents" }}>
+        <input type="hidden" name="theme" value={nextTheme} />
+        <button type="submit" className="theme" title={`Theme: ${themeLabel}. Tap to change.`} aria-label={`Theme: ${themeLabel}`}>
+          {theme === "dark" ? "☾" : theme === "light" ? "☀" : "◐"}
+        </button>
+      </form>
       <Link className={`tab ${on === "settings" ? "on" : ""}`} href="/settings">What I know</Link>
       <Link className={`status ${mode ?? ""}`} href="/away"><i />{mode ? LABEL[mode] + until : profile.shadow_mode ? "Shadow mode" : "Watching"}</Link>
     </nav>

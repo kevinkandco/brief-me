@@ -1,3 +1,4 @@
+import { BackButton } from "../back";
 import { Nav } from "../nav";
 import { reportMissed, setMode } from "../actions";
 import { activeMode, getProfile } from "@/lib/db";
@@ -29,7 +30,7 @@ export default async function Away() {
         {mode ? (
           <form action={setMode}>
             <input type="hidden" name="mode" value="" />
-            <button className="primary" type="submit">I&apos;m back<small style={{ color: "inherit", opacity: 0.75 }}>End {mode} and brief me</small></button>
+            <BackButton />
           </form>
         ) : (
           MODES.map((m) => (

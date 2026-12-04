@@ -29,8 +29,8 @@ const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried:
  * One living brief. "Now" is always built from the current items, with each item marked new, updated or
  * carried over since the last saved version. Saved versions sit in tabs, read-only.
  */
-export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string }> }) {
-  const { v } = await searchParams;
+export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string }> }) {
+  const { v, back } = await searchParams;
   const t = await loadToday();
   const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, name } = t;
 
@@ -70,7 +70,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       <Nav on="today" profile={profile} />
       {versions.length ? tabs : null}
       <header className="b-hero">
-        <div className="b-eyebrow">Living brief <span className="live sm" /></div>
+        <div className="b-eyebrow">{back !== undefined ? "Welcome back · here\u2019s what changed" : "Living brief"} <span className="live sm" /></div>
         <h1>Good {partOfDay()}, {name}</h1>
         <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}{changes.length && since ? ` Since ${made}: ${changes.join(", ")}.` : ""}</p>
         <p className="b-meta">Kept up to date every check · last {beat.last ? fmtTime(beat.last) : "—"} · next {fmtTime(beat.next)}</p>

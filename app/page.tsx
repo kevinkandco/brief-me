@@ -5,6 +5,7 @@ import { Nav } from "./nav";
 import { setMode } from "./actions";
 import { Alerts } from "./alerts";
 import { Ask } from "./ask";
+import { BackButton } from "./back";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 const KIND: Record<string, string> = { morning: "Morning brief", back_from_away: "Welcome-back brief", evening: "Evening brief" };
 
 /** Calm: the resting state. One next step, a quiet ask bar, and the latest brief one tap away. */
-export default async function Calm({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string; peek?: string }> }) {
+export default async function Calm({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string; peek?: string; back?: string }> }) {
   const sp = await searchParams;
   // Old links (interrupt alerts, "triage" in Claude) land on the triage screen.
   if (sp.item || sp.triage !== undefined) redirect(`/triage${sp.item ? `?item=${sp.item}` : "?one"}`);
@@ -39,7 +40,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           <p className="meta">{away.watched} watched · {away.interrupts} interrupted you · {away.held} held for you</p>
           <div className="calm-btns">
             {peek ? <Link className="btn" href="/">Close peek</Link> : <Link className="btn" href="/triage">Peek</Link>}
-            <form action={setMode}><input type="hidden" name="mode" value="" /><button className="primary" type="submit">I&apos;m back</button></form>
+            <form action={setMode}><input type="hidden" name="mode" value="" /><BackButton /></form>
           </div>
         </div>
       </main>
@@ -59,7 +60,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
+        <p className="sub">{sp.back !== undefined ? "Welcome back. Nothing changed while you were away." : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
         <p className="meta">Next check at {fmtTime(beat.next)} · Watching for anything urgent</p>
 
         {rec ? (

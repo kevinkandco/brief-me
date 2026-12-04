@@ -113,11 +113,36 @@ export async function setMode(formData: FormData) {
     await sql()`update profiles set mode = ${mode}, mode_until = ${until} where user_id = ${USER_ID}`;
     await startAway(mode, until);
   } else {
-    await sql()`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
+    const db = sql();
+    const [sess] = await db<{ started_at: Date }[]>`select started_at from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
+    const since = sess?.started_at ?? new Date(Date.now() - 3600_000);
+    await db`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
     await endAway();
-    // Coming back always gets a brief: write one now from what's known, then start a check-in for anything newer.
-    await refreshBrief().catch((e) => console.error("back brief", e));
-    await checkOnOpen().catch(() => null);
+    // Anything new, updated or resolved while away? Then a fresh brief is waiting; otherwise straight back to calm.
+    const [c] = await db<{ n: number }[]>`
+      select count(*)::int as n from loops where user_id = ${USER_ID}
+      and (first_seen_at > ${since} or closed_at > ${since} or (status in ('open','waiting') and last_seen_at > ${since}))`;
+    const changed = (c?.n ?? 0) > 0;
+    if (changed) {
+      const { composeBrief } = await import("@/lib/compose");
+      const id = await composeBrief().catch((e) => { console.error("back brief", e); return null; });
+      const { after } = await import("next/server");
+      after(async () => {
+        if (id) {
+          const [b] = await sql()<{ spoken_text: string | null }[]>`select spoken_text from briefs where id = ${id}`;
+          if (b?.spoken_text) { const { synthesize } = await import("@/lib/audio"); await synthesize(id, b.spoken_text).catch(() => false); }
+        }
+        await checkOnOpen().catch(() => null);
+      });
+    } else {
+      const { after } = await import("next/server");
+      after(async () => { await checkOnOpen().catch(() => null); });
+    }
+    revalidatePath("/away");
+    revalidatePath("/");
+    revalidatePath("/brief");
+    const { redirect } = await import("next/navigation");
+    redirect(changed ? "/brief?back" : "/?back");
   }
   revalidatePath("/away");
   revalidatePath("/");

@@ -39,9 +39,8 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const vapidKey = await vapidPublicKey();
   const peek = !!away?.live && peekParam !== undefined;
   const newer = brief ? await sinceBrief(brief.created_at) : [];
-  const gistOf = (n: { counterparty: string | null; source: string | null; title: string }) =>
-    n.source === "claude" ? "a Claude session" : n.counterparty ? `${n.counterparty.split(/[ ,<]/)[0]} on ${n.title.replace(/^(Reply to|Send|Pay|Approve|Review) /i, "").slice(0, 40)}` : n.title.slice(0, 40);
-  const fresh = { n: newer.length, gist: newer.slice(0, 2).map(gistOf).join(", ") + (newer.length > 2 ? `, and ${newer.length - 2} more` : "") };
+  const names = [...new Set(newer.map((n) => (n.source === "claude" ? "a Claude session" : (n.counterparty ?? n.title).replace(/ \(.*\)$/, ""))))];
+  const fresh = { n: newer.length, gist: names.slice(0, 3).join(", ") + (names.length > 3 ? `, and ${names.length - 3} more` : "") };
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled'
     and created_at > now() - interval '36 hours' order by created_at desc limit 8`;

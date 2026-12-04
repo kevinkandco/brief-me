@@ -3,6 +3,9 @@ import { Nav } from "../nav";
 import { Player } from "../player";
 import { Listen } from "../listen";
 import { Ask } from "../ask";
+import { Rows } from "../rows";
+import { canWriteNow } from "@/lib/reply";
+import { gmailConnected } from "@/lib/gmail";
 import { NextSteps } from "../next";
 import { fmtTime } from "@/lib/away";
 import { renderMarkdown } from "@/lib/md";
@@ -59,6 +62,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   }
 
   const since = brief ? new Date(brief.created_at) : null;
+  const canSend = !!(await gmailConnected().catch(() => null));
   const marked = items.map((it) => ({ it, ch: changeOf(it.first, it.last, since) }));
   const nNew = marked.filter((m) => m.ch === "new").length, nUpd = marked.filter((m) => m.ch === "updated").length;
   const resolved = since ? closedAll.filter((c) => new Date(c.closed_at) > since) : [];
@@ -84,21 +88,9 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       <section className="lb">
         <div className="b-label">Needs you <span className="n">{items.length}</span></div>
         {items.length ? (
-          <ul className="lb-list">
-            {marked.map(({ it, ch }) => (
-              <li key={it.id} className={ch}>
-                <Link href={`/triage?item=${it.id}`}>
-                  <span className="t">{BADGE[ch] ? <em className={`badge ${ch}`}>{BADGE[ch]}</em> : null}{it.title}</span>
-                  {it.summary || it.why ? <span className="d">{it.summary || it.why}</span> : null}
-                  <span className="m">
-                    {[it.counterparty?.replace(/^Claude: /, "Claude · "), SRC[it.source ?? ""], it.due ? `due ${it.due}` : null,
-                      ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day(it.first)}` : null,
-                      it.linked?.length ? `+${it.linked.length} linked` : null].filter(Boolean).join(" · ")}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend}
+            items={marked.map(({ it, ch }) => ({ ...it, badge: ch === "carried" ? undefined : ch,
+              note: ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day(it.first)}` : it.age }))} />
         ) : <p className="hint">You&apos;re clear.</p>}
       </section>
 

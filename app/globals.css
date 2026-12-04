@@ -469,3 +469,5 @@ html[data-theme=dark] .primary{background:linear-gradient(135deg,#1B5862,#277F64
 .badge.new{color:var(--green);background:var(--mint)}
 .badge.updated{color:var(--hi);background:var(--hibg)}
 .brief-body.archived{opacity:.85}
+.need .peek{margin:4px 0 0;font-size:13px;line-height:1.55;color:var(--mute);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.need .head .badge{vertical-align:3px}

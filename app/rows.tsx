@@ -7,6 +7,8 @@ export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
   source_url: string | null; why: string | null; summary: string | null; draft_text: string | null; due: string | null; age: string;
   first?: string; last?: string;
+  /** Living brief: what changed since the last saved version, and a note like "open since Dec 3". */
+  badge?: "new" | "updated"; note?: string;
   context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null }[];
@@ -17,7 +19,7 @@ const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: 
 const TOOLS = ["notion", "linear", "asana", "github"];
 const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
 const prov = (it: RowItem) => {
-  const base = [it.counterparty?.replace(/^Claude: /, ""), SRC[it.source ?? ""] ?? it.source, it.age].filter(Boolean).join(" · ");
+  const base = [it.counterparty?.replace(/^Claude: /, ""), SRC[it.source ?? ""] ?? it.source, it.note ?? it.age].filter(Boolean).join(" · ");
   if (!it.linked?.length) return base;
   const others = [...new Set(it.linked.map((l) => SRC[l.source ?? ""] ?? l.source).filter(Boolean))];
   return `${base} · also in ${others.join(", ")}`;
@@ -164,7 +166,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
 const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
@@ -287,10 +289,11 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             <button className="tick" aria-label={`Mark "${it.title}" done`} onClick={() => act(it, it.draft_text ? "approve_draft" : "done")} />
             <div className="body">
               <button className="head" onClick={() => setOpen(isOpen ? null : it.id)} aria-expanded={isOpen}>
-                <span className="t">{it.title}</span>
+                <span className="t">{it.badge ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
                 <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>
               </button>
               <div className="prov">{prov(it)}</div>
+              {brief && !isOpen && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {!isOpen && chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
               {isOpen ? (
                 <div className="more">

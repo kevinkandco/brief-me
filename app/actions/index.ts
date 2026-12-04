@@ -99,6 +99,9 @@ export async function setMode(formData: FormData) {
   } else {
     await sql()`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
     await endAway();
+    // Coming back always gets a brief: write one now from what's known, then start a check-in for anything newer.
+    await refreshBrief().catch((e) => console.error("back brief", e));
+    await checkOnOpen().catch(() => null);
   }
   revalidatePath("/away");
   revalidatePath("/");

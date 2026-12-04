@@ -71,3 +71,43 @@ export async function postComment(tool: Tool, target: string, text: string, row:
   }), "asana");
   return { comment_id: c?.data?.gid };
 }
+
+/** Live check of each work tool's token, for Settings. Never throws; at most a few seconds. */
+export async function toolStatus(): Promise<{ tool: Tool; line: string; ok: boolean }[]> {
+  const t = (ms: number) => AbortSignal.timeout(ms);
+  const check = async (tool: Tool): Promise<{ tool: Tool; line: string; ok: boolean }> => {
+    const name = TOOL_NAME[tool];
+    if (!toolReady(tool)) {
+      return { tool, ok: false, line: tool === "notion" ? "Notion: replies post as you at the next check-in, through your Notion connector." : `${name}: not connected. Replies wait for a token in Vercel.` };
+    }
+    try {
+      if (tool === "notion") {
+        const h = { Authorization: `Bearer ${process.env.NOTION_TOKEN}`, "Notion-Version": "2022-06-28", "Content-Type": "application/json" };
+        const me = await fetch("https://api.notion.com/v1/users/me", { headers: h, signal: t(4000) });
+        if (!me.ok) return { tool, ok: false, line: `Notion: the token was rejected (${me.status}). Check NOTION_TOKEN.` };
+        const s = await fetch("https://api.notion.com/v1/search", { method: "POST", headers: h, body: JSON.stringify({ page_size: 100 }), signal: t(4000) }).then((r) => r.json()).catch(() => null);
+        const n = s?.results?.length ?? 0;
+        return n
+          ? { tool, ok: true, line: `Notion: connected, and it can see ${s?.has_more ? "100+" : n} pages. Replies post right away as “Brief Me”.` }
+          : { tool, ok: false, line: "Notion: connected, but no pages are shared with it yet, so replies can't post. Add Brief Me under ••• → Connections on your pages." };
+      }
+      if (tool === "github") {
+        const r = await fetch("https://api.github.com/user", { headers: { Authorization: `Bearer ${process.env.GITHUB_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "brief-me" }, signal: t(4000) });
+        if (!r.ok) return { tool, ok: false, line: `GitHub: the token was rejected (${r.status}). Check GITHUB_TOKEN.` };
+        const u = (await r.json()) as { login?: string };
+        return { tool, ok: true, line: `GitHub: connected as ${u.login}. Replies post right away as you.` };
+      }
+      if (tool === "linear") {
+        const r = await fetch("https://api.linear.app/graphql", { method: "POST", headers: { Authorization: process.env.LINEAR_API_KEY!, "Content-Type": "application/json" }, body: JSON.stringify({ query: "{ viewer { name } }" }), signal: t(4000) });
+        const j = r.ok ? await r.json() : null;
+        return j?.data?.viewer ? { tool, ok: true, line: `Linear: connected as ${j.data.viewer.name}. Replies post right away as you.` } : { tool, ok: false, line: "Linear: the key was rejected. Check LINEAR_API_KEY." };
+      }
+      const r = await fetch("https://app.asana.com/api/1.0/users/me", { headers: { Authorization: `Bearer ${process.env.ASANA_TOKEN}` }, signal: t(4000) });
+      const j = r.ok ? await r.json() : null;
+      return j?.data ? { tool, ok: true, line: `Asana: connected as ${j.data.name}. Replies post right away as you.` } : { tool, ok: false, line: "Asana: the token was rejected. Check ASANA_TOKEN." };
+    } catch {
+      return { tool, ok: false, line: `${name}: couldn't reach it just now. Refresh to try again.` };
+    }
+  };
+  return Promise.all((["notion", "github", "linear", "asana"] as Tool[]).map(check));
+}

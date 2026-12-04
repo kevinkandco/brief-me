@@ -5,6 +5,7 @@ import { Alerts } from "../alerts";
 import { getProfile } from "@/lib/db";
 import { getLessons } from "@/lib/triage";
 import { gmailConnected } from "@/lib/gmail";
+import { toolStatus } from "@/lib/comments";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ const KIND: Record<string, string> = { noise: "Noise", matters: "Matters", inter
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string; live?: string }> }) {
   const { alert, live } = await searchParams;
-  const gmail = await gmailConnected().catch(() => null);
+  const [gmail, tools] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => [])]);
   const profile = await getProfile();
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
   const lessons = await getLessons();
@@ -79,6 +80,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </p>
         {process.env.GOOGLE_CLIENT_ID ? <p style={{ paddingBottom: 14 }}>{gmail ? <a className="btn" href="/api/google/connect?add=1">Add another Gmail account</a> : <a className="btn primary" href="/api/google/connect">Connect Gmail</a>}</p> : null}
         <p className="fine" style={{ paddingBottom: 14 }}>Slack: {process.env.SLACK_SIGNING_SECRET ? "listening for DMs and mentions." : "waiting on the Slack app setup (SLACK_SIGNING_SECRET)."}</p>
+        {tools.map((t) => <p key={t.tool} className="fine" style={{ paddingBottom: 14 }}>{t.ok ? "✓ " : ""}{t.line}</p>)}
       </details>
 
       <details className="brief" style={{ marginTop: 10 }}>

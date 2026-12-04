@@ -191,12 +191,21 @@ function b64url(s: string) {
 }
 const enc = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`);
 
-/**
- * Put a reply in Gmail drafts, threaded under the latest message someone else sent.
- * Updates the existing Brief Me draft for this thread when there is one. Never sends.
- */
-export async function upsertReplyDraft(threadId: string, body: string, existingDraftId?: string | null, account?: string | null) {
-  const acct = await acctFor(account);
+// Split an address header on commas that aren't inside quotes or angle brackets.
+function addrs(h: string) {
+  const out: string[] = []; let cur = "", q = false, ang = false;
+  for (const ch of h) {
+    if (ch === '"') q = !q; else if (ch === "<") ang = true; else if (ch === ">") ang = false;
+    if (ch === "," && !q && !ang) { if (cur.trim()) out.push(cur.trim()); cur = ""; } else cur += ch;
+  }
+  if (cur.trim()) out.push(cur.trim());
+  return out;
+}
+const bare = (a: string) => (a.match(/<([^>]+)>/)?.[1] ?? a).trim().toLowerCase().replace(/^mailto:/, "");
+const short = (a: string) => a.match(/^"?([^"<]+?)"?\s*</)?.[1]?.trim() || bare(a);
+
+/** Reply-all headers for the latest message someone else sent in this thread. */
+async function replyHeaders(acct: Acct, threadId: string) {
   const g = await getIntegration<GoogleData>(acct);
   const me = (g?.email ?? "").toLowerCase();
   const t = await gmail<{ messages: FullHeaders[] }>(
@@ -204,15 +213,33 @@ export async function upsertReplyDraft(threadId: string, body: string, existingD
     `threads/${threadId}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References`
   );
   const head = (m: FullHeaders, n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
-  const theirs = t.messages.filter((m) => !m.labelIds?.includes("DRAFT") && !(me && head(m, "From").toLowerCase().includes(me)));
-  const last = theirs[theirs.length - 1] ?? t.messages.filter((m) => !m.labelIds?.includes("DRAFT")).pop();
+  const real = t.messages.filter((m) => !m.labelIds?.includes("DRAFT"));
+  const theirs = real.filter((m) => !(me && head(m, "From").toLowerCase().includes(me)));
+  const last = theirs[theirs.length - 1] ?? real[real.length - 1];
   if (!last) throw new Error("no message to reply to");
-  const to = head(last, "Reply-To") || head(last, "From");
+  const toList = addrs(head(last, "Reply-To") || head(last, "From"));
+  const seen = new Set([me, ...toList.map(bare)]);
+  const ccList = [...addrs(head(last, "To")), ...addrs(head(last, "Cc"))].filter((a) => {
+    const b = bare(a); if (!b || seen.has(b)) return false; seen.add(b); return true;
+  });
   const subject = head(last, "Subject");
   const msgId = head(last, "Message-ID");
   const refs = [head(last, "References"), msgId].filter(Boolean).join(" ");
+  // What the confirm step shows, and what the send checks against.
+  const shown = `${toList.join(", ")}${ccList.length ? ` (cc ${ccList.map(short).join(", ")})` : ""}`;
+  return { g, toList, ccList, subject, msgId, refs, shown };
+}
+
+/**
+ * Put a reply-all in Gmail drafts, threaded under the latest message someone else sent.
+ * Reuses the Brief Me draft for this thread, or any draft already sitting in the thread, so there's never a duplicate. Never sends.
+ */
+export async function upsertReplyDraft(threadId: string, body: string, existingDraftId?: string | null, account?: string | null) {
+  const acct = await acctFor(account);
+  const { g, toList, ccList, subject, msgId, refs, shown } = await replyHeaders(acct, threadId);
   const raw = [
-    `To: ${to}`,
+    `To: ${toList.join(", ")}`,
+    ...(ccList.length ? [`Cc: ${ccList.join(", ")}`] : []),
     `Subject: ${enc(/^re:/i.test(subject) ? subject : `Re: ${subject}`)}`,
     ...(msgId ? [`In-Reply-To: ${msgId}`, `References: ${refs}`] : []),
     "MIME-Version: 1.0",
@@ -222,22 +249,20 @@ export async function upsertReplyDraft(threadId: string, body: string, existingD
     body,
   ].join("\r\n");
   const payload = JSON.stringify({ message: { raw: b64url(raw), threadId } });
+  let draftId = existingDraftId ?? null;
+  if (!draftId) {
+    const list = await gmail<{ drafts?: { id: string; message: { threadId: string } }[] }>(acct, "drafts?maxResults=100").catch(() => ({ drafts: [] }));
+    draftId = list.drafts?.find((x) => x.message?.threadId === threadId)?.id ?? null;
+  }
   let d: { id: string; message: { id: string } } | null = null;
-  if (existingDraftId) d = await gmail<{ id: string; message: { id: string } }>(acct, `drafts/${existingDraftId}`, { method: "PUT", body: payload }).catch(() => null);
+  if (draftId) d = await gmail<{ id: string; message: { id: string } }>(acct, `drafts/${draftId}`, { method: "PUT", body: payload }).catch(() => null);
   if (!d) d = await gmail<{ id: string; message: { id: string } }>(acct, "drafts", { method: "POST", body: payload });
-  return { draftId: d.id, url: `https://mail.google.com/mail/${acct === PRIMARY ? "u/0/" : `?authuser=${encodeURIComponent(g?.email ?? "")}`}#drafts?compose=${d.message.id}`, to };
+  return { draftId: d.id, url: `https://mail.google.com/mail/${acct === PRIMARY ? "u/0/" : `?authuser=${encodeURIComponent(g?.email ?? "")}`}#drafts?compose=${d.message.id}`, to: shown };
 }
 
 /** Who a reply in this thread would go to, so the app can show it before Kevin confirms. */
 export async function replyRecipient(threadId: string, account?: string | null) {
-  const acct = await acctFor(account);
-  const g = await getIntegration<GoogleData>(acct);
-  const me = (g?.email ?? "").toLowerCase();
-  const t = await gmail<{ messages: FullHeaders[] }>(acct, `threads/${threadId}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To`);
-  const head = (m: FullHeaders, n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
-  const theirs = t.messages.filter((m) => !m.labelIds?.includes("DRAFT") && !(me && head(m, "From").toLowerCase().includes(me)));
-  const last = theirs[theirs.length - 1];
-  return last ? head(last, "Reply-To") || head(last, "From") : null;
+  return (await replyHeaders(await acctFor(account), threadId)).shown;
 }
 
 /** Send a Brief Me draft. Only ever called from Kevin's explicit, confirmed tap in the app. */

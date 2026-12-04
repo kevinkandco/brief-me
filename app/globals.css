@@ -219,31 +219,26 @@ input:focus,textarea:focus{outline:none;border-color:var(--green)}
 .cw-sum{margin:-2px 0 6px;font-size:14px;color:var(--mute)}
 .cw-done{margin:8px 0 0;font-size:13.5px;color:var(--faint)}
 
-/* brief player */
-.pl{display:flex;flex-direction:column;gap:12px;border:1px solid var(--line);border-radius:16px;padding:16px;position:relative;background:var(--card)}
-.pl.on{background:var(--mint2);border-color:var(--ring)}
-.pl-top{display:flex;align-items:center;gap:14px}
-.pl-play{width:48px;height:48px;border-radius:50%;padding:0;border:0;background:var(--green);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;cursor:pointer}
-.pl-play.soft{background:var(--mint);color:var(--green)}
-.pl-play:disabled{opacity:.45;cursor:default}
-.pl-meta{display:flex;flex-direction:column;gap:2px;flex:1}
-.pl-meta b{font-size:16px;font-weight:600;color:var(--ink)}
-.pl-meta small,.pl-writing small{font:500 11px/15px var(--mono);letter-spacing:.08em;color:var(--mute)}
-.pl-ctl{display:flex;gap:6px}
-.pl-ctl button{height:30px;padding:0 10px;border-radius:15px;border:1px solid var(--line2);background:#fff;font:500 11px var(--mono);color:var(--sub);cursor:pointer}
-.pl-wave{display:flex;align-items:center;gap:2px;height:28px;cursor:pointer;overflow:hidden}
-.pl-wave i{display:block;flex:1;max-width:3px;min-width:2px;border-radius:2px;background:var(--ring)}
-.pl-wave i.p{background:var(--green)}
-.pl-fresh{display:flex;align-items:center;gap:8px;padding-top:10px;border-top:1px solid var(--line);font-size:13px;color:var(--sub)}
-.pl-fresh .dot{width:6px;height:6px;border-radius:3px;background:var(--green);flex:none}
-.pl-fresh>div{display:flex;flex-direction:column;gap:1px;flex:1}
-.pl-fresh.stale{border-top:0;padding:10px 12px;border-radius:12px;background:#FBF3E6;gap:10px}
-.pl-fresh.stale .dot{background:var(--away)}
-.pl-fresh.stale b{font-weight:600;color:var(--ink)}
-.pl-fresh.stale small{font-size:12px;color:var(--mute)}
-.pl-refresh{height:32px;padding:0 14px;border-radius:16px;font-size:13px}
-.pl-writing{position:absolute;inset:0;border-radius:16px;background:rgba(255,255,255,.94);display:flex;align-items:center;gap:14px;padding:16px;z-index:2}
-.pl-writing b{display:block;font-size:16px;font-weight:600}
-.pl-spin{width:48px;height:48px;border-radius:50%;border:2px solid var(--ring);position:relative;flex:none}
-.pl-spin::after{content:"";position:absolute;inset:12px;border-radius:50%;border:2px solid var(--green);border-right-color:transparent;animation:spin .9s linear infinite}
+/* brief player: quiet mono strips, after the Lite design */
+.player{display:flex;flex-direction:column;gap:8px;margin-top:14px}
+.strip{display:flex;align-items:center;gap:8px;width:100%;background:none;border:0;padding:0;text-align:left;cursor:default;color:inherit;font:inherit}
+button.strip,.player button.strip{cursor:pointer;padding:0;border:0;background:none;border-radius:0;min-height:0;height:auto;width:100%;justify-content:flex-start;box-shadow:none}
+.strip.on{padding:4px 10px 4px 4px;border-radius:999px;background:var(--mint2);border:1px solid var(--line)}
+.strip .mono{font:500 10.5px/16px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);background:none;border:0;padding:0}
+.strip.on .mono{color:var(--sub)}
+.strip .grow{flex:1}
+.strip .link{color:var(--green);font-weight:600;cursor:pointer}
+.strip .rate{cursor:pointer}
+.orb{width:24px;height:24px;border-radius:12px;background:var(--mint);display:inline-flex;align-items:center;justify-content:center;flex:none;border:0;padding:0}
+button.strip:hover .orb{background:var(--ring)}
+.orb.solid{background:var(--green);cursor:pointer}
+.orb .dot{width:6px;height:6px;border-radius:3px;background:var(--green)}
+.orb .spin{width:10px;height:10px;border-radius:50%;border:1.5px solid var(--green);border-right-color:transparent;animation:spin .9s linear infinite}
+.stale{font:600 9px/14px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--away);padding:1px 6px;border-radius:4px;background:#FBF3E6;border:1px solid #F0DDB8}
+.track{flex:1;height:14px;display:flex;align-items:center;cursor:pointer;position:relative}
+.track::before{content:"";position:absolute;left:0;right:0;height:2px;border-radius:1px;background:var(--line2)}
+.track i{position:relative;display:block;height:2px;border-radius:1px;background:var(--green)}
 @keyframes spin{to{transform:rotate(360deg)}}
+.player button:hover{background:none;border-color:transparent}
+.player .orb.solid:hover{background:var(--green2)}
+.strip .link:hover{color:var(--green2)}

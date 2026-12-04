@@ -39,8 +39,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const vapidKey = await vapidPublicKey();
   const peek = !!away?.live && peekParam !== undefined;
   const newer = brief ? await sinceBrief(brief.created_at) : [];
-  const names = [...new Set(newer.map((n) => (n.source === "claude" ? "a Claude session" : (n.counterparty ?? n.title).replace(/ \(.*\)$/, ""))))];
-  const fresh = { n: newer.length, gist: names.slice(0, 3).join(", ") + (names.length > 3 ? `, and ${names.length - 3} more` : "") };
+  const fresh = { n: newer.length };
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled'
     and created_at > now() - interval '36 hours' order by created_at desc limit 8`;
@@ -104,6 +103,17 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <p className={`meta-line ${beat.late ? "late" : ""}`}>
         {beat.last ? `Checked ${fmtTime(beat.last)}` : "No check yet"} · Next {fmtTime(beat.next)}{beat.late ? " · A check is late" : ""}
       </p>
+      {brief && !away?.live ? (
+        brief.has_audio || process.env.ELEVENLABS_API_KEY ? (
+          <Player
+            madeAt={new Date(brief.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}
+            src={brief.has_audio ? `/audio/${brief.id}` : null}
+            n={fresh.n}
+          />
+        ) : brief.spoken_text ? (
+          <div style={{ marginTop: 14 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
+        ) : null
+      ) : null}
       {vapidKey ? <Alerts compact vapidKey={vapidKey} /> : null}
 
       {away && !away.live ? (
@@ -117,21 +127,6 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           </div>
           {trust ? <p className="meta-line" style={{ marginTop: 10 }}>{trust.hours}h offline this month · {trust.accuracy == null ? "no graded interrupts yet" : `${Math.round(trust.accuracy * 100)}% interrupts right`} · {trust.missed} {trust.missed === 1 ? "miss" : "misses"} reported</p> : null}
         </>
-      ) : null}
-
-      {brief && !away?.live ? (
-        <div style={{ marginTop: 18 }}>
-          {brief.has_audio || process.env.ELEVENLABS_API_KEY ? (
-            <Player
-              id={brief.id}
-              madeAt={new Date(brief.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}
-              src={brief.has_audio ? `/audio/${brief.id}` : null}
-              fresh={brief.has_audio ? fresh : { n: Math.max(fresh.n, 1), gist: fresh.n ? fresh.gist : "No audio yet for this brief" }}
-            />
-          ) : brief.spoken_text ? (
-            <Listen text={brief.spoken_text} label="Listen to your brief" />
-          ) : null}
-        </div>
       ) : null}
 
       {away?.live && !peek ? null : (

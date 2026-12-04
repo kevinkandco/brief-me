@@ -54,15 +54,15 @@ export async function loadToday() {
     select summary, created_at from events where user_id = ${USER_ID} and type = 'handled'
     and (summary like 'Sent your%' or summary like 'Posted your%')
     and created_at > now() - interval '36 hours' order by created_at desc limit 10`;
-  const closed = await db<{ id: string; title: string; closed_reason: string | null; source_url: string | null; counterparty: string | null; source: string | null; did: string | null }[]>`
-    select id, title, closed_reason, source_url, counterparty, source, context->>'did' as did from loops where user_id = ${USER_ID} and status in ('closed','dropped')
+  const closed = await db<{ id: string; title: string; closed_reason: string | null; source_url: string | null; counterparty: string | null; source: string | null; did: string | null; closed_at: Date }[]>`
+    select id, title, closed_reason, source_url, counterparty, source, context->>'did' as did, closed_at from loops where user_id = ${USER_ID} and status in ('closed','dropped')
     and closed_at > now() - interval '36 hours' order by closed_at desc limit 16`;
 
   const all: RowItem[] = queue.map((l) => ({
     id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
     source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
     due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
-    age: ago(l.first_seen_at),
+    age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
     context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
   }));
   // One row per topic: the most urgent item leads, the rest ride along as connected sources.
@@ -85,11 +85,16 @@ export async function loadToday() {
 
   // People and AI sessions Kevin is waiting on, in plain words.
   const waitingRows = [
-    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: w.title, age: ago(w.first_seen_at), url: w.source_url })),
-    ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${m.title}`, age: m.age, url: m.source_url })),
+    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: w.title, age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString() })),
+    ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${m.title}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];
 
+  const versions = await db<{ id: string; kind: string; created_at: Date }[]>`
+    select id, kind, created_at from briefs where user_id = ${USER_ID} order by created_at desc limit 12`;
+  const closedAll = closed;
+
   return {
+    versions, closedAll,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
     filtered, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),

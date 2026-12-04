@@ -1,5 +1,7 @@
 import { Nav } from "./nav";
-import { makeAudio, setMode } from "./actions";
+import { setMode } from "./actions";
+import { Player } from "./player";
+import { sinceBrief } from "@/lib/compose";
 import { Listen } from "./listen";
 import { Alerts } from "./alerts";
 import { vapidPublicKey } from "@/lib/notify";
@@ -36,6 +38,10 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const beat = heartbeat(profile);
   const vapidKey = await vapidPublicKey();
   const peek = !!away?.live && peekParam !== undefined;
+  const newer = brief ? await sinceBrief(brief.created_at) : [];
+  const gistOf = (n: { counterparty: string | null; source: string | null; title: string }) =>
+    n.source === "claude" ? "a Claude session" : n.counterparty ? `${n.counterparty.split(/[ ,<]/)[0]} on ${n.title.replace(/^(Reply to|Send|Pay|Approve|Review) /i, "").slice(0, 40)}` : n.title.slice(0, 40);
+  const fresh = { n: newer.length, gist: newer.slice(0, 2).map(gistOf).join(", ") + (newer.length > 2 ? `, and ${newer.length - 2} more` : "") };
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled'
     and created_at > now() - interval '36 hours' order by created_at desc limit 8`;
@@ -115,11 +121,14 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       ) : null}
 
       {brief && !away?.live ? (
-        <div className="hero" style={{ marginTop: 18 }}>
-          {brief.has_audio ? (
-            <audio controls preload="none" src={`/audio/${brief.id}`} />
-          ) : brief.spoken_text && process.env.ELEVENLABS_API_KEY ? (
-            <form action={makeAudio}><input type="hidden" name="id" value={brief.id} /><button className="primary" type="submit">Make the audio brief</button></form>
+        <div style={{ marginTop: 18 }}>
+          {brief.has_audio || process.env.ELEVENLABS_API_KEY ? (
+            <Player
+              id={brief.id}
+              madeAt={new Date(brief.created_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}
+              src={brief.has_audio ? `/audio/${brief.id}` : null}
+              fresh={brief.has_audio ? fresh : { n: Math.max(fresh.n, 1), gist: fresh.n ? fresh.gist : "No audio yet for this brief" }}
+            />
           ) : brief.spoken_text ? (
             <Listen text={brief.spoken_text} label="Listen to your brief" />
           ) : null}

@@ -88,6 +88,17 @@ export async function makeAudio(formData: FormData) {
   revalidatePath("/");
 }
 
+export async function refreshBrief() {
+  const { composeBrief } = await import("@/lib/compose");
+  const id = await composeBrief();
+  const [b] = await sql()<{ spoken_text: string | null }[]>`select spoken_text from briefs where id = ${id}`;
+  if (b?.spoken_text) {
+    const { synthesize } = await import("@/lib/audio");
+    await synthesize(id, b.spoken_text).catch(() => false);
+  }
+  revalidatePath("/");
+}
+
 export async function testAlert() {
   const { pushToPhone } = await import("@/lib/notify");
   const n = await pushToPhone("Brief Me", "Test alert. This is how I'll reach you when something can't wait.", process.env.PUBLIC_BASE_URL);

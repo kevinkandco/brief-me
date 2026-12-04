@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
     "@modelcontextprotocol/sdk": "1.26.0",
     "@vercel/oidc": "^5.0.1",
     "mcp-handler": "1.1.0",

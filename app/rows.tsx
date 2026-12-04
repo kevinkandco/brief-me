@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { grade, triage } from "./actions";
+import { draftReply, grade, saveDraft, triage } from "./actions";
 
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
   source_url: string | null; why: string | null; summary: string | null; draft_text: string | null; due: string | null; age: string;
-  context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string } | null;
+  context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null }[];
 };
@@ -33,22 +33,86 @@ function Linked({ it }: { it: RowItem }) {
     </div>
   );
 }
+
+const where = (it: RowItem) => (it.source === "slack" ? "Slack" : it.source === "gmail" ? "Gmail" : null);
+const chipFor = (it: RowItem) =>
+  it.context?.draft_request === "pending" ? "Claude is writing a reply"
+  : it.context?.draft_save === "pending" ? `Reply saved · goes to ${where(it) ?? "drafts"} next check-in`
+  : it.draft_text ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
+
+/**
+ * Reply to anything, whether or not it was drafted. Brief Me never sends: Save puts the text on the item
+ * and the next check-in drops it into Gmail or Slack drafts in the same thread.
+ */
+function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
+  const [text, setText] = useState(it.draft_text ?? "");
+  const [state, setState] = useState<"idle" | "writing" | "saved" | "queued" | "copied" | "error">(it.context?.draft_request === "pending" ? "queued" : "idle");
+  const [err, setErr] = useState<string | null>(null);
+  const [, start] = useTransition();
+  const who = it.counterparty?.replace(/^Claude: /, "");
+  const label = it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
+
+  const write = () => {
+    setState("writing"); setErr(null);
+    start(async () => {
+      const r = await draftReply(it.id);
+      if (r.ok && "text" in r && r.text) { setText(r.text); setState("idle"); }
+      else if ("queued" in r && r.queued) setState("queued");
+      else { setErr(("error" in r && r.error) || "Couldn't write it"); setState("error"); }
+    });
+  };
+  const save = () => { if (!text.trim()) return; start(async () => { await saveDraft(it.id, text); setState("saved"); }); };
+  const copyOpen = async () => {
+    try { await navigator.clipboard.writeText(text); } catch {}
+    setState("copied");
+    if (it.source_url) window.open(it.source_url, "_blank", "noopener");
+  };
+
+  const note =
+    state === "writing" ? "Writing it…"
+    : state === "queued" ? "Claude will write it on the next check-in. It'll show up here and in your drafts."
+    : state === "saved" ? (where(it) ? `Saved. It'll be in your ${where(it)} drafts after the next check-in. Nothing gets sent.` : "Saved on this item.")
+    : state === "copied" ? "Copied. Paste it in and send it yourself."
+    : state === "error" ? err : null;
+
+  return (
+    <div className="reply">
+      <div className="reply-h"><span>{label}</span><button type="button" className="x" onClick={onClose} aria-label="Close reply">Close</button></div>
+      <textarea value={text} onChange={(e) => { setText(e.target.value); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : "Write your reply, or let Claude draft one."} rows={5} autoFocus />
+      <div className="reply-btns">
+        <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>
+        <button type="button" onClick={write} disabled={state === "writing"}>{text.trim() ? (canWrite ? "Rewrite it" : "Have Claude rewrite it") : canWrite ? "Write it for me" : "Have Claude write it"}</button>
+        <button type="button" className="ghost" onClick={copyOpen} disabled={!text.trim()}>{it.source_url ? "Copy & open ↗" : "Copy"}</button>
+      </div>
+      {note ? <div className="reply-note">{note}</div> : null}
+      {state === "saved" || state === "copied" ? (
+        <div className="reply-after">
+          <span>Sent it?</span>
+          <button type="button" onClick={() => onFinish("waiting")}>Waiting on them</button>
+          <button type="button" onClick={() => onFinish("done")}>Done</button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
-export function Rows({ items, focus, triage: startTriage, triageable = true }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const [open, setOpen] = useState<string | null>(focus ?? null);
   const [later, setLater] = useState<string | null>(null);
+  const [replying, setReplying] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [, start] = useTransition();
 
   const act = (it: RowItem, action: string, snooze?: string) => {
     setGone((g) => ({ ...g, [it.id]: action }));
-    setOpen(null); setLater(null);
-    const msg = action === "not_important" ? "Got it. I'll learn from that." : action === "snooze" ? "I'll bring it back" : "Done";
+    setOpen(null); setLater(null); setReplying(null);
+    const msg = action === "not_important" ? "Got it. I'll learn from that." : action === "snooze" ? "I'll bring it back" : action === "waiting" ? "Moved to waiting on them" : "Done";
     setToast(msg); setTimeout(() => setToast(null), 1500);
     start(async () => { await triage(it.id, action, snooze); });
   };
@@ -56,13 +120,17 @@ export function Rows({ items, focus, triage: startTriage, triageable = true }: {
   const live = items.filter((i) => !gone[i.id]);
   const queue = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
   const cur = queue[0];
-  const skip = () => { if (cur) { setOrder((o) => [...o.filter((x) => x !== cur.id), cur.id]); setLater(null); } };
+  const skip = () => { if (cur) { setOrder((o) => [...o.filter((x) => x !== cur.id), cur.id]); setLater(null); setReplying(null); } };
 
   useEffect(() => {
     if (!oneByOne || !cur) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "TEXTAREA" || tag === "INPUT") { if (e.key === "Escape") setReplying(null); return; }
       if (e.key === "Escape") setTriage(false);
+      else if (e.key === "r") { e.preventDefault(); setReplying((v) => (v ? null : cur.id)); }
+      else if (e.key === "w") act(cur, "waiting");
       else if (e.key === "e" || e.key === "d") act(cur, cur.draft_text ? "approve_draft" : "done");
       else if (e.key === "l") setLater((v) => (v ? null : cur.id));
       else if (e.key === "n") act(cur, "not_important");
@@ -101,9 +169,14 @@ export function Rows({ items, focus, triage: startTriage, triageable = true }: {
               </>
             )}
             <Linked it={cur} />
-            {cur.draft_text ? <div className="draft"><div className="h">Draft · in your Gmail</div><pre>{cur.draft_text}</pre></div> : null}
+            {replying === cur.id ? (
+              <Reply it={cur} canWrite={canWrite} onClose={() => setReplying(null)} onFinish={(a) => act(cur, a)} />
+            ) : cur.draft_text ? (
+              <button type="button" className="draft" onClick={() => setReplying(cur.id)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
+            ) : null}
             {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">Open in {SRC[cur.source ?? ""] ?? "source"} ↗</a> : null}
             <div className="tri-btns">
+              <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>
               <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>
               <button onClick={() => setLater(later === cur.id ? null : cur.id)}>Later</button>
               <button onClick={() => act(cur, "not_important")}>Not for me</button>
@@ -113,10 +186,11 @@ export function Rows({ items, focus, triage: startTriage, triageable = true }: {
                 <button onClick={() => act(cur, "snooze", "tonight")}>Tonight</button>
                 <button onClick={() => act(cur, "snooze", "tomorrow")}>Tomorrow</button>
                 <button onClick={() => act(cur, "snooze", "next_week")}>Monday</button>
+                <button onClick={() => act(cur, "waiting")}>Waiting on them</button>
               </div>
             ) : null}
             {queue.length > 1 ? <button className="tri-skip" onClick={skip}>Skip for now</button> : null}
-            <div className="tri-keys">E done · L later · N not for me · S skip · Esc exit</div>
+            <div className="tri-keys">R reply · E done · L later · W waiting · N not for me · S skip</div>
           </div>
         ) : (
           <div className="tri-card tri-end">
@@ -149,7 +223,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true }: {
                 <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>
               </button>
               <div className="prov">{prov(it)}</div>
-              {!isOpen && it.draft_text ? <span className="chip">Draft ready in Gmail</span> : null}
+              {!isOpen && chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
               {isOpen ? (
                 <div className="more">
                   {it.context && (it.context.did || it.context.needs) ? (
@@ -166,10 +240,13 @@ export function Rows({ items, focus, triage: startTriage, triageable = true }: {
                     </>
                   )}
                   <Linked it={it} />
-                  {it.draft_text ? (
-                    <div className="draft"><div className="h">Draft · in your Gmail</div><pre>{it.draft_text}</pre></div>
+                  {replying === it.id ? (
+                    <Reply it={it} canWrite={canWrite} onClose={() => setReplying(null)} onFinish={(a) => act(it, a)} />
+                  ) : it.draft_text ? (
+                    <button type="button" className="draft" onClick={() => setReplying(it.id)}><div className="h">Draft{where(it) ? ` · ${where(it)}` : ""} · tap to edit</div><pre>{it.draft_text}</pre></button>
                   ) : null}
                   <div className="btns">
+                    {replying === it.id ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
                     <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>
                     <button onClick={() => setLater(later === it.id ? null : it.id)}>Later</button>
                     <button onClick={() => act(it, "not_important")}>Not for me</button>
@@ -180,6 +257,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true }: {
                       <button onClick={() => act(it, "snooze", "tonight")}>Tonight</button>
                       <button onClick={() => act(it, "snooze", "tomorrow")}>Tomorrow</button>
                       <button onClick={() => act(it, "snooze", "next_week")}>Monday</button>
+                <button onClick={() => act(it, "waiting")}>Waiting on them</button>
                     </div>
                   ) : null}
                 </div>

@@ -3,6 +3,7 @@
 import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
+import { queueReply, saveReply, writeReply } from "@/lib/reply";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 
 export async function triage(loopId: string, action: string, snooze?: string) {
@@ -10,6 +11,26 @@ export async function triage(loopId: string, action: string, snooze?: string) {
   const r = await applyAction(loopId, action as TriageAction, "app", { snooze });
   revalidatePath("/");
   return { ok: r.ok, lesson: !!r.lesson_id };
+}
+
+/** Save Kevin's reply on the item. The next check-in puts it in Gmail or Slack drafts; nothing is ever sent. */
+export async function saveDraft(loopId: string, text: string) {
+  const r = await saveReply(loopId, text);
+  revalidatePath("/");
+  return r;
+}
+
+/** Draft a reply now when an API key is set; otherwise ask the next check-in to write one. */
+export async function draftReply(loopId: string) {
+  try {
+    const r = await writeReply(loopId);
+    if (r.ok || r.error !== "no key") return r;
+  } catch (e) {
+    console.error("writeReply", e);
+  }
+  await queueReply(loopId);
+  revalidatePath("/");
+  return { ok: false, queued: true };
 }
 
 export async function grade(eventId: string, value: "right" | "wrong") {

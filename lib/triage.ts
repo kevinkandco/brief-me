@@ -6,7 +6,7 @@ import { sql, USER_ID, type Loop } from "./db";
  * correction can become a lesson the next run reads first.
  */
 
-export const ACTIONS = ["done", "snooze", "not_important", "approve_draft", "keep", "reopen", "should_interrupt"] as const;
+export const ACTIONS = ["done", "snooze", "not_important", "approve_draft", "keep", "reopen", "should_interrupt", "waiting"] as const;
 export type TriageAction = (typeof ACTIONS)[number];
 export type Via = "app" | "claude" | "phone" | "auto";
 export const SNOOZES = ["tonight", "tomorrow", "next_week"] as const;
@@ -125,6 +125,10 @@ export async function applyAction(
     }
     case "reopen":
       await db`update loops set status = 'open', snooze_until = null, closed_at = null, closed_reason = null where id = ${loopId}`;
+      break;
+    case "waiting":
+      // The ball is in their court now: it moves to "Waiting on others" and stops asking for you.
+      await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null where id = ${loopId}`;
       break;
     case "keep":
       break;

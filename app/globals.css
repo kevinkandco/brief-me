@@ -191,7 +191,7 @@ input:focus,textarea:focus{outline:none;border-color:var(--green)}
 .tri-card .draft .h{font:500 10px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--green);margin-bottom:6px}
 .tri-card .draft pre{margin:0;white-space:pre-wrap;font:15px/22px Inter,sans-serif;color:var(--sub);max-height:300px;overflow:auto}
 .tri-card .src{font-size:13.5px;color:var(--green);text-decoration:none;font-weight:600}
-.tri-btns{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.tri-btns{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:6px}
 .tri-btns button{padding:13px 8px;font-size:15px}
 .tri-skip{all:unset;cursor:pointer;align-self:center;margin-top:4px;font-size:13.5px;color:var(--mute)}
 .tri-keys{align-self:center;font:500 10px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-top:8px}
@@ -242,3 +242,21 @@ button.strip:hover .orb{background:var(--ring)}
 .player button:hover{background:none;border-color:transparent}
 .player .orb.solid:hover{background:var(--green2)}
 .strip .link:hover{color:var(--green2)}
+
+/* Reply to any item: the draft is a tap-to-edit card, the composer sits in place. Never sends. */
+button.draft{display:block;width:100%;text-align:left;border:0;cursor:text;font:inherit}
+button.draft:hover{background:var(--mint)}
+.reply{background:var(--mint2);border:1px solid var(--ring);border-radius:12px;padding:10px 12px 12px;display:flex;flex-direction:column;gap:8px}
+.reply-h{display:flex;align-items:center;justify-content:space-between;font:500 10px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--green)}
+.reply-h .x{padding:0;border:0;background:none;font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--mute)}
+.reply-h .x:hover{color:var(--ink);background:none}
+.reply textarea{min-height:120px;font:14px/21px Inter,sans-serif;background:#fff;border-color:var(--line2);border-radius:10px;padding:10px 12px;resize:vertical}
+.reply-btns{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.reply-btns button{padding:7px 12px;font-size:13px}
+.reply-btns .ghost{border-color:transparent;background:none;color:var(--green);font-weight:500;margin-left:auto}
+.reply-btns .ghost:hover{background:var(--mint)}
+.reply-btns button:disabled{opacity:.45;cursor:default}
+.reply-note{font:500 10.5px/1.5 var(--mono);letter-spacing:.06em;color:var(--mute)}
+.reply-after{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--ring)}
+.reply-after span{font:500 10.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-right:4px}
+.reply-after button{padding:6px 11px;font-size:12.5px}

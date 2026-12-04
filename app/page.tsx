@@ -1,3 +1,4 @@
+import { canWriteNow } from "@/lib/reply";
 import { Nav } from "./nav";
 import { setMode } from "./actions";
 import { Player } from "./player";
@@ -133,7 +134,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         <>
           {peek ? <p className="peekbar">Peeking. You&apos;re still offline, and nothing here will buzz you.</p> : null}
           <div className="label">Needs you <span className="n">{items.length}</span></div>
-          <Rows items={items} focus={focus} triage={triage !== undefined} />
+          <Rows items={items} focus={focus} triage={triage !== undefined} canWrite={canWriteNow()} />
           <Calls calls={rowCalls} />
 
         </>

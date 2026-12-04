@@ -132,7 +132,6 @@ export function Deck({ items, calls, focus }: { items: DeckItem[]; calls: DeckCa
               {card.item.draft_text ? <button onClick={() => act("done")}>Done <kbd>D</kbd></button> : null}
               <button onClick={() => act("snooze")}>Later <kbd>S</kbd></button>
               <button onClick={() => act("not_important")}>Not for me <kbd>X</kbd></button>
-              <button onClick={() => act("keep")}>Skip <kbd>J</kbd></button>
             </div>
             {snz ? (
               <div className="snooze">
@@ -147,11 +146,10 @@ export function Deck({ items, calls, focus }: { items: DeckItem[]; calls: DeckCa
             <button className="primary big" onClick={() => rate("right")}>Right call <kbd>Y</kbd></button>
             <div className="three">
               <button onClick={() => rate("wrong")}>{card.call.type === "draft" ? "Not my voice" : "Didn't need me"} <kbd>N</kbd></button>
-              <button onClick={() => next()}>Skip</button>
             </div>
           </>
         )}
-        <div className="hint">Every tap teaches me what matters to you.</div>
+        <div className="hint">Every tap teaches me what matters to you. <button onClick={() => (card.t === "item" ? act("keep") : next())}>Skip</button></div>
       </div>
 
       {upNext.length ? (

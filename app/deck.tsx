@@ -12,7 +12,7 @@ export type DeckCall = { id: string; type: string; summary: string; reason: stri
 type Card = { t: "item"; item: DeckItem } | { t: "call"; call: DeckCall };
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
-const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana" };
+const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", claude: "Claude" };
 
 /** One thing at a time. Every tap is recorded and teaches Brief Me; nothing is ever sent from here. */
 export function Deck({ items, calls, focus }: { items: DeckItem[]; calls: DeckCall[]; focus?: string }) {

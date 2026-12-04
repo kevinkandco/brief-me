@@ -17,7 +17,12 @@ export type RowItem = {
   newLinked?: number;
   /** Everything else open with the same person, for the person chip's hover card. */
   person?: { email?: string; open: string[]; waiting: string[]; last?: string };
-  context: { change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
+  context: {
+    /** Written by the check-in for the chips' hover cards. */
+    who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
+    artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
+    meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
+    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
@@ -182,55 +187,66 @@ function Chip({ cls, icon, label, children }: { cls: string; icon: string; label
   );
 }
 const H = ({ t }: { t: string }) => <span className="hc-h">{t}</span>;
-const shortAgo = (iso?: string) => {
-  if (!iso) return "";
-  const h = (Date.now() - new Date(iso).getTime()) / 3600_000;
-  return h < 1 ? "just now" : h < 24 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`;
-};
 
-/** Entity chips: who, what it's about, where it lives, how it moved. Hover (or tap) for the details. */
+const stamp = (iso?: string) => {
+  if (!iso) return "";
+  const d = new Date(iso), tz = "America/Los_Angeles";
+  const dayOf = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: tz });
+  const t = d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz });
+  if (dayOf(d) === dayOf(new Date())) return `Today, ${t}`;
+  if (dayOf(d) === dayOf(new Date(Date.now() - 86_400_000))) return `Yesterday, ${t}`;
+  return `${d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: tz })}, ${t}`;
+};
+const clockOf = (iso?: string) => iso ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : "";
+const firstSentence = (t?: string | null) => (t ?? "").split(/(?<=[.!?])\s/)[0];
+const ART: Record<string, string> = { gmail: "Email thread", slack: "Slack thread", notion: "Notion page", github: "GitHub issue", linear: "Linear issue", asana: "Asana task", calendar: "Calendar event", claude: "Claude session" };
+
+/** Entity chips, Lovable-style: a person, a meeting, a doc or thread. Hover (or tap) for who they are and what's on their mind. */
 function Chips({ it }: { it: RowItem }) {
   const raw = it.counterparty?.replace(/^Claude: /, "") ?? "";
-  const who = raw.replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim();
-  const email = it.person?.email ?? raw.match(/<([^>]+)>/)?.[1];
-  const isAgent = it.source === "claude";
   const c = it.context;
-  const src = SRC[it.source ?? ""] ?? it.source;
+  const who = c?.who?.name ?? raw.replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim();
+  const email = it.person?.email ?? raw.match(/<([^>]+)>/)?.[1];
+  const org = email?.split("@")[1]?.replace(/\.(com|io|co|ai|org|net|is)$/, "");
+  const isAgent = it.source === "claude";
+  const src = SRC[it.source ?? ""] ?? it.source ?? "";
+  const art = c?.artifact;
+  const artTitle = art?.title ?? (it.source && !isAgent ? ART[it.source] ?? src : null);
+  const m = c?.meeting;
   const others = (it.person?.open ?? []).filter((t) => t !== it.title);
   return (
     <div className="ents">
       {who && isAgent ? (
-        <Chip cls="agent" icon="✳" label={`Claude · ${who}`}>
-          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>Claude session{c?.last_active ? ` · active ${shortAgo(c.last_active)}` : ""}</small></span></span>
-          {c?.did ? <><H t="Did" /><span className="hc-p">{c.did}</span></> : null}
-          {c?.needs ? <><H t="Needs you" /><span className="hc-p strong">{c.needs}</span></> : null}
-          {c?.next ? <><H t="Next" /><span className="hc-p">{c.next}</span></> : null}
-          {it.source_url ? <a className="hc-open" href={it.source_url} target="_blank" rel="noreferrer">Open session ↗</a> : null}
+        <Chip cls="agent" icon="✳" label={who}>
+          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>Claude session</small></span></span>
+          {c?.needs ? <><H t="On its mind" /><span className="hc-p">{c.needs}</span></> : c?.next ? <><H t="On its mind" /><span className="hc-p">{c.next}</span></> : null}
+          {c?.change || c?.did ? <><H t="Recent context" /><span className="hc-p dim">{c.change ?? c.did}</span></> : null}
+          {c?.last_active || it.last ? <span className="hc-foot">Last active: {stamp(c?.last_active ?? it.last)}</span> : null}
         </Chip>
       ) : who ? (
         <Chip cls="person" icon={initials(who)} label={who}>
-          <span className="hc-top"><i className="av">{initials(who)}</i><span><b>{who}</b>{email ? <small>{email}</small> : null}</span></span>
-          {others.length ? <><H t="Also open with them" /><span className="hc-list">{others.slice(0, 3).map((t) => <span key={t}>{t}</span>)}</span></> : null}
-          {it.person?.waiting.length ? <><H t="You're waiting on them for" /><span className="hc-list">{it.person.waiting.slice(0, 2).map((t) => <span key={t}>{t}</span>)}</span></> : null}
-          {it.summary ? <><H t="Recent context" /><span className="hc-p">{it.summary}</span></> : null}
-          {it.person?.last || it.last ? <span className="hc-foot">Last heard from {shortAgo(it.person?.last ?? it.last)}</span> : null}
+          <span className="hc-top"><i className="av">{initials(who)}</i><span><b>{who}</b><small>{c?.who?.role ?? (org ? org[0].toUpperCase() + org.slice(1) : email ?? "")}</small></span>{c?.who?.vip ? <em className="vip">VIP</em> : null}</span>
+          <H t="On their mind" /><span className="hc-p">{c?.who?.on_mind ?? it.title}{others.length ? ` · also ${others.length} more open with you` : ""}</span>
+          {c?.who?.recent ?? c?.change ?? it.summary ? <><H t="Recent context" /><span className="hc-p dim">{c?.who?.recent ?? c?.change ?? firstSentence(it.summary)}</span></> : null}
+          {it.person?.waiting.length ? <><H t="You're waiting on them" /><span className="hc-p dim">{it.person.waiting[0]}</span></> : null}
+          <span className="hc-foot">Last interaction: {stamp(c?.who?.last_at ?? it.person?.last ?? it.last)}</span>
         </Chip>
       ) : null}
-      {c?.topic ? (
-        <Chip cls="topic" icon="#" label={c.topic}>
-          <span className="hc-top"><span><b>{c.topic}</b><small>{(it.linked?.length ?? 0) + 1} item{it.linked?.length ? "s" : ""} on this</small></span></span>
-          <span className="hc-list">
-            <span>{src ? <em>{src}</em> : null}{it.title}</span>
-            {(it.linked ?? []).map((l) => <span key={l.id}><em>{SRC[l.source ?? ""] ?? l.source}</em>{l.title}</span>)}
-          </span>
+      {m?.title ? (
+        <Chip cls="meet" icon="▦" label={m.title}>
+          <span className="hc-top"><span className="ic">▦</span><b>{m.title}</b></span>
+          <span className="hc-meta">{[m.start ? clockOf(m.start) : "", m.minutes ? `${m.minutes} min` : "", m.attendees ? `${m.attendees} attendees` : ""].filter(Boolean).join("  ")}</span>
+          {m.why ? <><H t="Why it matters" /><span className="hc-p">{m.why}</span></> : null}
+          {m.prep ? <><H t="Prep" /><span className="hc-p dim">{m.prep}</span></> : null}
         </Chip>
       ) : null}
-      {src ? (
-        <Chip cls="src" icon="↗" label={`${src}${it.linked?.length ? ` · ${it.linked.length + 1} sources` : ""}`}>
-          <span className="hc-top"><span><b>{src}</b><small>{it.first ? `Started ${shortAgo(it.first)}` : ""}{it.last ? ` · last activity ${shortAgo(it.last)}` : ""}</small></span></span>
-          {it.summary || it.why ? <span className="hc-p quote">{it.summary || it.why}</span> : null}
-          {it.source_url ? <a className="hc-open" href={it.source_url} target="_blank" rel="noreferrer">Open in {src} ↗</a> : null}
-          {(it.linked ?? []).map((l) => l.source_url ? <a key={l.id} className="hc-open" href={l.source_url} target="_blank" rel="noreferrer">Open in {SRC[l.source ?? ""] ?? l.source} ↗</a> : null)}
+      {artTitle ? (
+        <Chip cls="doc" icon={src.slice(0, 1)} label={artTitle}>
+          <span className="hc-top"><span className="ic sq">{src.slice(0, 1)}</span><b>{artTitle}</b></span>
+          <span className="hc-meta">{src}{art?.when || it.last ? ` · ${clockOf(art?.when ?? it.last)}` : ""}{it.linked?.length ? ` · ${it.linked.length + 1} sources` : ""}</span>
+          <span className="hc-p dim">{art?.why ?? firstSentence(it.summary || it.why)}</span>
+          {(art?.url ?? it.source_url) ? <a className="hc-open" href={art?.url ?? it.source_url!} target="_blank" rel="noreferrer">↗ Open</a> : null}
+          {(it.linked ?? []).filter((l) => l.source_url).map((l) => <a key={l.id} className="hc-open" href={l.source_url!} target="_blank" rel="noreferrer">↗ Also in {SRC[l.source ?? ""] ?? l.source}</a>)}
         </Chip>
       ) : null}
       {it.newLinked ? <em className="badge new">+{it.newLinked} new</em> : null}

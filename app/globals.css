@@ -604,3 +604,17 @@ html[data-theme=dark] .hc-card{background:#1C1E21;border-color:rgba(255,255,255,
 .hc-open{font-size:11px;color:var(--mute);text-decoration:none;margin-top:4px}
 .hc-open:hover{color:var(--ink)}
 @media (max-width:520px){.hc-card{width:min(288px,calc(100vw - 48px))}}
+.hc-card{gap:5px;padding:16px 18px;width:300px}
+.hc-top b{font-size:14px}
+.hc-top .ic{color:var(--faint);font-size:14px}
+.hc-top .ic.sq{display:grid;place-items:center;width:16px;height:16px;border-radius:4px;background:rgba(0,0,0,.08);color:var(--mute);font:600 9px/1 Inter,sans-serif}
+html[data-theme=dark] .hc-top .ic.sq{background:rgba(255,255,255,.1)}
+.hc-top .vip{margin-left:auto;font:500 9px/1 var(--mono);letter-spacing:.1em;font-style:normal;color:#b8860b;background:rgba(245,158,11,.1);padding:4px 7px;border-radius:999px}
+.hc-meta{font:400 11px/1.4 var(--mono);color:var(--faint);word-spacing:.2em}
+.hc-h{margin-top:8px}
+.hc-p{font-size:12.5px}
+.hc-p.dim{color:var(--mute)}
+.hc-foot{margin-top:10px}
+.ents button.ent.doc i{border-radius:4px;background:rgba(0,0,0,.07);color:var(--mute)}
+html[data-theme=dark] .ents button.ent.doc i{background:rgba(255,255,255,.1)}
+.ents button.ent.meet i{background:transparent;color:var(--faint)}

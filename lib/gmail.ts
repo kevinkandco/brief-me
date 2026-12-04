@@ -144,7 +144,7 @@ export async function newMessagesSince(pushedHistoryId?: string): Promise<Incomi
   return out;
 }
 
-// ---------- drafts (never sends) ----------
+// ---------- drafts, and sending only when Kevin confirms in the app ----------
 
 export async function gmailConnected() {
   const g = await getIntegration<GoogleData>("google").catch(() => null);
@@ -190,5 +190,21 @@ export async function upsertReplyDraft(threadId: string, body: string, existingD
   let d: { id: string; message: { id: string } } | null = null;
   if (existingDraftId) d = await gmail<{ id: string; message: { id: string } }>(`drafts/${existingDraftId}`, { method: "PUT", body: payload }).catch(() => null);
   if (!d) d = await gmail<{ id: string; message: { id: string } }>("drafts", { method: "POST", body: payload });
-  return { draftId: d.id, url: `https://mail.google.com/mail/u/0/#drafts?compose=${d.message.id}` };
+  return { draftId: d.id, url: `https://mail.google.com/mail/u/0/#drafts?compose=${d.message.id}`, to };
+}
+
+/** Who a reply in this thread would go to, so the app can show it before Kevin confirms. */
+export async function replyRecipient(threadId: string) {
+  const g = await getIntegration<GoogleData>("google");
+  const me = (g?.email ?? "").toLowerCase();
+  const t = await gmail<{ messages: FullHeaders[] }>(`threads/${threadId}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To`);
+  const head = (m: FullHeaders, n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
+  const theirs = t.messages.filter((m) => !m.labelIds?.includes("DRAFT") && !(me && head(m, "From").toLowerCase().includes(me)));
+  const last = theirs[theirs.length - 1];
+  return last ? head(last, "Reply-To") || head(last, "From") : null;
+}
+
+/** Send a Brief Me draft. Only ever called from Kevin's explicit, confirmed tap in the app. */
+export async function sendDraft(draftId: string) {
+  return gmail<{ id: string; threadId: string }>("drafts/send", { method: "POST", body: JSON.stringify({ id: draftId }) });
 }

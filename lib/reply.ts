@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { sql, USER_ID } from "./db";
 import { getItem } from "./triage";
-import { gmailConnected, upsertReplyDraft } from "./gmail";
+import { gmailConnected, replyRecipient, sendDraft, upsertReplyDraft } from "./gmail";
 
 /**
  * Replies for any item, drafted on demand. Brief Me never sends: a saved reply is flagged
@@ -113,4 +113,42 @@ export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: 
 export async function pingClaude(only?: string) {
   const { model, msg: m } = await ask({ max_tokens: 8, messages: [{ role: "user", content: "Reply with just: ok" }] }, only);
   return { model, text: m.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim() };
+}
+
+/** Can this item be sent from the app? Gmail items only, once Gmail is connected. Returns the recipient to confirm. */
+export async function sendTarget(loopId: string): Promise<{ ok: boolean; to?: string; error?: string }> {
+  const [row] = await sql()<{ dedupe_key: string }[]>`select dedupe_key from loops where id = ${loopId} and user_id = ${USER_ID}`;
+  if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "Only email replies can be sent from here" };
+  if (!(await gmailConnected())) return { ok: false, error: "Connect Gmail in Settings first" };
+  const to = await replyRecipient(row.dedupe_key.slice(6)).catch(() => null);
+  return to ? { ok: true, to } : { ok: false, error: "Couldn't find who to reply to" };
+}
+
+/**
+ * Send Kevin's reply. Called only after he taps Send and then confirms the recipient.
+ * Puts the exact text in the thread's draft first, then sends that draft, then records it.
+ */
+export async function sendReply(loopId: string, text: string, confirmedTo: string): Promise<{ ok: boolean; error?: string }> {
+  const body = text.trim();
+  if (!body) return { ok: false, error: "Nothing to send" };
+  const db = sql();
+  const [row] = await db<{ dedupe_key: string; title: string; context: Record<string, unknown> | null }[]>`
+    select dedupe_key, title, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
+  if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "Only email replies can be sent from here" };
+  const thread = row.dedupe_key.slice(6);
+  const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null);
+  // The recipient must still be the one Kevin confirmed; otherwise leave it as a draft.
+  if (d.to.trim() !== confirmedTo.trim()) {
+    await db`update loops set draft_text = ${body}, draft_url = ${d.url},
+      context = coalesce(context, '{}'::jsonb) || ${db.json({ draft_save: "done", gmail_draft_id: d.draftId })} where id = ${loopId}`;
+    return { ok: false, error: `The recipient changed to ${d.to}. Saved as a draft instead; check it in Gmail.` };
+  }
+  await sendDraft(d.draftId);
+  await db`update loops set draft_text = ${body}, draft_url = null, kind = 'they_owe', status = 'waiting', snooze_until = null,
+    context = (coalesce(context, '{}'::jsonb) - 'gmail_draft_id' - 'draft_request') || ${db.json({ draft_save: "sent", sent_at: new Date().toISOString(), sent_to: d.to })}
+    where id = ${loopId} and user_id = ${USER_ID}`;
+  await db`insert into actions (user_id, loop_id, action, via, note, snapshot)
+           values (${USER_ID}, ${loopId}, 'waiting', 'app', ${`Sent reply from Brief Me to ${d.to}`}, ${db.json({ title: row.title, sent_to: d.to })})`.catch(() => null);
+  await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`Sent your reply to ${d.to}: ${row.title}`}, ${loopId}, 'gmail')`;
+  return { ok: true };
 }

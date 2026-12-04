@@ -4,7 +4,7 @@ import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
 import { checkOnOpen, lastRun } from "@/lib/opencheck";
-import { queueReply, saveReply, writeReply } from "@/lib/reply";
+import { queueReply, saveReply, sendReply, sendTarget, writeReply } from "@/lib/reply";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 
 export async function triage(loopId: string, action: string, snooze?: string) {
@@ -15,6 +15,21 @@ export async function triage(loopId: string, action: string, snooze?: string) {
 }
 
 /** Save Kevin's reply on the item. The next check-in puts it in Gmail or Slack drafts; nothing is ever sent. */
+export async function prepareSend(loopId: string) {
+  try { return await sendTarget(loopId); } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 160) }; }
+}
+
+/** Sends only with the recipient Kevin just confirmed on screen. */
+export async function sendNow(loopId: string, text: string, confirmedTo: string) {
+  try {
+    const r = await sendReply(loopId, text, confirmedTo);
+    revalidatePath("/");
+    return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message.slice(0, 160) };
+  }
+}
+
 export async function saveDraft(loopId: string, text: string) {
   const r = await saveReply(loopId, text);
   revalidatePath("/");

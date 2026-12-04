@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
-import { draftReply, grade, saveDraft, triage } from "./actions";
+import { draftReply, grade, prepareSend, saveDraft, sendNow, triage } from "./actions";
 
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
@@ -41,13 +41,32 @@ const chipFor = (it: RowItem) =>
   : it.draft_text ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
 
 /**
- * Reply to anything, whether or not it was drafted. Brief Me never sends: Save puts the text on the item
- * and the next check-in drops it into Gmail or Slack drafts in the same thread.
+ * Reply to anything, whether or not it was drafted. Save puts the text in Gmail drafts (now, when Gmail is
+ * connected) or Slack drafts (next check-in). Email can also be sent, only after Kevin confirms the recipient.
  */
-function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
+function Reply({ it, canWrite, canSend, onClose, onFinish }: { it: RowItem; canWrite: boolean; canSend: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
   const [text, setText] = useState(it.draft_text ?? "");
-  const [state, setState] = useState<"idle" | "writing" | "saved" | "queued" | "copied" | "error">(it.context?.draft_request === "pending" ? "queued" : "idle");
+  const [state, setState] = useState<"idle" | "writing" | "saved" | "queued" | "copied" | "error" | "confirm" | "sending" | "sent">(it.context?.draft_request === "pending" ? "queued" : "idle");
   const [placed, setPlaced] = useState(false);
+  const [to, setTo] = useState<string | null>(null);
+  const sendable = canSend && it.source === "gmail";
+  // Two steps on purpose: Send shows exactly who it goes to, and only the second tap sends.
+  const askSend = () => {
+    if (!text.trim()) return;
+    setErr(null);
+    start(async () => {
+      const r = await prepareSend(it.id);
+      if (r.ok && r.to) { setTo(r.to); setState("confirm"); } else { setErr(r.error ?? "Can't send this one"); setState("error"); }
+    });
+  };
+  const confirmSend = () => {
+    if (!to) return;
+    setState("sending");
+    start(async () => {
+      const r = await sendNow(it.id, text, to);
+      if (r.ok) setState("sent"); else { setErr(r.error ?? "Didn't send"); setState("error"); }
+    });
+  };
   const [err, setErr] = useState<string | null>(null);
   const [, start] = useTransition();
   const who = it.counterparty?.replace(/^Claude: /, "");
@@ -75,6 +94,8 @@ function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boo
     : state === "saved" && placed ? "In your Gmail drafts now, in the same thread. Nothing gets sent."
     : state === "saved" ? (where(it) ? `Saved. It'll be in your ${where(it)} drafts after the next check-in. Nothing gets sent.` : "Saved on this item.")
     : state === "copied" ? "Copied. Paste it in and send it yourself."
+    : state === "sending" ? "Sending…"
+    : state === "sent" ? `Sent to ${to}. Moved to waiting on them.`
     : state === "error" ? err : null;
 
   return (
@@ -84,8 +105,16 @@ function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boo
       <div className="reply-btns">
         <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>
         <button type="button" onClick={write} disabled={state === "writing"}>{text.trim() ? (canWrite ? "Rewrite it" : "Have Claude rewrite it") : canWrite ? "Write it for me" : "Have Claude write it"}</button>
+        {sendable && state !== "sent" ? <button type="button" onClick={askSend} disabled={!text.trim() || state === "writing" || state === "sending" || state === "confirm"}>Send…</button> : null}
         <button type="button" className="ghost" onClick={copyOpen} disabled={!text.trim()}>{it.source_url ? "Copy & open ↗" : "Copy"}</button>
       </div>
+      {state === "confirm" && to ? (
+        <div className="reply-after">
+          <span>Send to {to}?</span>
+          <button type="button" className="primary" onClick={confirmSend}>Yes, send</button>
+          <button type="button" onClick={() => setState("idle")}>Cancel</button>
+        </div>
+      ) : null}
       {note ? <div className="reply-note">{note}</div> : null}
       {state === "saved" || state === "copied" ? (
         <div className="reply-after">
@@ -101,7 +130,7 @@ function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boo
 const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
@@ -172,7 +201,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             )}
             <Linked it={cur} />
             {replying === cur.id ? (
-              <Reply it={cur} canWrite={canWrite} onClose={() => setReplying(null)} onFinish={(a) => act(cur, a)} />
+              <Reply it={cur} canWrite={canWrite} canSend={canSend} onClose={() => setReplying(null)} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
               <button type="button" className="draft" onClick={() => setReplying(cur.id)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
@@ -243,7 +272,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   )}
                   <Linked it={it} />
                   {replying === it.id ? (
-                    <Reply it={it} canWrite={canWrite} onClose={() => setReplying(null)} onFinish={(a) => act(it, a)} />
+                    <Reply it={it} canWrite={canWrite} canSend={canSend} onClose={() => setReplying(null)} onFinish={(a) => act(it, a)} />
                   ) : it.draft_text ? (
                     <button type="button" className="draft" onClick={() => setReplying(it.id)}><div className="h">Draft{where(it) ? ` · ${where(it)}` : ""} · tap to edit</div><pre>{it.draft_text}</pre></button>
                   ) : null}

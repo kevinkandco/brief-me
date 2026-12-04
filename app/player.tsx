@@ -82,7 +82,7 @@ export function Player({ id, madeAt, src, fresh }: {
             : <svg width="18" height="18" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" /></svg>}
         </button>
         <div className="pl-meta">
-          <b>{started ? `Your ${madeAt} brief` : "Listen to your brief"}</b>
+          <b>{started ? `${madeAt} brief` : "Listen to your brief"}</b>
           <small>{started ? `${fmt(t)} / ${fmt(d)}` : `${Number.isFinite(d) ? `${fmt(d)} · ` : ""}MADE ${madeAt.toUpperCase()}`}</small>
         </div>
         {started ? (

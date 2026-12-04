@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { sql, USER_ID } from "./db";
 import { getItem } from "./triage";
+import { gmailConnected, upsertReplyDraft } from "./gmail";
 
 /**
  * Replies for any item, drafted on demand. Brief Me never sends: a saved reply is flagged
@@ -41,13 +42,27 @@ async function ask(params: Params, only?: string) {
   throw last;
 }
 
-export async function saveReply(loopId: string, text: string) {
+export async function saveReply(loopId: string, text: string): Promise<{ ok: boolean; placed?: boolean; url?: string }> {
   const body = text.trim();
   if (!body) return { ok: false };
   const db = sql();
-  await db`update loops set draft_text = ${body},
-    context = coalesce(context, '{}'::jsonb) || ${db.json({ draft_save: "pending", draft_saved_at: new Date().toISOString() })}
-    where id = ${loopId} and user_id = ${USER_ID}`;
+  const [row] = await db<{ dedupe_key: string; source: string | null; context: Record<string, unknown> | null }[]>`
+    update loops set draft_text = ${body},
+      context = coalesce(context, '{}'::jsonb) || ${db.json({ draft_save: "pending", draft_saved_at: new Date().toISOString() })}
+    where id = ${loopId} and user_id = ${USER_ID} returning dedupe_key, source, context`;
+  // With Gmail connected, the draft lands in Gmail right now; otherwise the next check-in places it.
+  const thread = row?.dedupe_key?.startsWith("gmail:") ? row.dedupe_key.slice(6) : null;
+  if (thread && (await gmailConnected())) {
+    try {
+      const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null);
+      await db`update loops set draft_url = ${d.url},
+        context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ draft_save: "done", gmail_draft_id: d.draftId })}
+        where id = ${loopId} and user_id = ${USER_ID}`;
+      return { ok: true, placed: true, url: d.url };
+    } catch (e) {
+      console.error("gmail draft", (e as Error).message);
+    }
+  }
   return { ok: true };
 }
 

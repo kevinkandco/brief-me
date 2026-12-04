@@ -47,6 +47,7 @@ const chipFor = (it: RowItem) =>
 function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
   const [text, setText] = useState(it.draft_text ?? "");
   const [state, setState] = useState<"idle" | "writing" | "saved" | "queued" | "copied" | "error">(it.context?.draft_request === "pending" ? "queued" : "idle");
+  const [placed, setPlaced] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [, start] = useTransition();
   const who = it.counterparty?.replace(/^Claude: /, "");
@@ -61,7 +62,7 @@ function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boo
       else { setErr(("error" in r && r.error) || "Couldn't write it"); setState("error"); }
     });
   };
-  const save = () => { if (!text.trim()) return; start(async () => { await saveDraft(it.id, text); setState("saved"); }); };
+  const save = () => { if (!text.trim()) return; start(async () => { const r = await saveDraft(it.id, text); setPlaced(!!r?.placed); setState("saved"); }); };
   const copyOpen = async () => {
     try { await navigator.clipboard.writeText(text); } catch {}
     setState("copied");
@@ -71,6 +72,7 @@ function Reply({ it, canWrite, onClose, onFinish }: { it: RowItem; canWrite: boo
   const note =
     state === "writing" ? "Writing it…"
     : state === "queued" ? "Claude will write it on the next check-in. It'll show up here and in your drafts."
+    : state === "saved" && placed ? "In your Gmail drafts now, in the same thread. Nothing gets sent."
     : state === "saved" ? (where(it) ? `Saved. It'll be in your ${where(it)} drafts after the next check-in. Nothing gets sent.` : "Saved on this item.")
     : state === "copied" ? "Copied. Paste it in and send it yourself."
     : state === "error" ? err : null;

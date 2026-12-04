@@ -6,13 +6,15 @@ import { draftReply, grade, prepareSend, saveDraft, sendNow, triage } from "./ac
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
   source_url: string | null; why: string | null; summary: string | null; draft_text: string | null; due: string | null; age: string;
-  context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; session_reply?: string } | null;
+  context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null }[];
 };
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
-const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", claude: "Claude" };
+const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude" };
+const TOOLS = ["notion", "linear", "asana", "github"];
+const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
 const prov = (it: RowItem) => {
   const base = [it.counterparty?.replace(/^Claude: /, ""), SRC[it.source ?? ""] ?? it.source, it.age].filter(Boolean).join(" · ");
   if (!it.linked?.length) return base;
@@ -34,9 +36,10 @@ function Linked({ it }: { it: RowItem }) {
   );
 }
 
-const where = (it: RowItem) => (it.source === "slack" ? "Slack" : it.source === "gmail" ? "Gmail" : it.source === "notion" ? "Notion" : null);
+const where = (it: RowItem) => (it.source === "slack" || it.source === "gmail" || isTool(it.source) ? SRC[it.source!] : null);
 const chipFor = (it: RowItem) =>
-  it.context?.comment_post === "pending" ? "Reply confirmed · posts to Notion next check-in"
+  it.context?.comment_post_error ? `Couldn't post to ${where(it)}: ${it.context.comment_post_error}`
+  : it.context?.comment_post === "pending" ? `Reply confirmed · posts to ${where(it)} next check-in`
   : it.context?.session_reply === "pending" ? "Reply confirmed · goes to Claude next check-in"
   : it.context?.draft_request === "pending" ? "Claude is writing a reply"
   : it.context?.draft_save === "pending" ? `Reply saved · goes to ${where(it) ?? "drafts"} next check-in`
@@ -51,8 +54,8 @@ function Reply({ it, canWrite, canSend, onClose, onFinish }: { it: RowItem; canW
   const [state, setState] = useState<"idle" | "writing" | "saved" | "queued" | "copied" | "error" | "confirm" | "sending" | "sent">(it.context?.draft_request === "pending" ? "queued" : "idle");
   const [placed, setPlaced] = useState(false);
   const [to, setTo] = useState<string | null>(null);
-  const sendable = (canSend && it.source === "gmail") || it.source === "notion" || it.source === "claude";
-  const verb = it.source === "notion" ? "Post" : "Send";
+  const sendable = (canSend && it.source === "gmail") || isTool(it.source) || it.source === "claude";
+  const verb = isTool(it.source) ? "Post" : "Send";
   const [later, setLater] = useState(false);
   // Two steps on purpose: Send shows exactly who it goes to, and only the second tap sends.
   const askSend = () => {
@@ -74,7 +77,7 @@ function Reply({ it, canWrite, canSend, onClose, onFinish }: { it: RowItem; canW
   const [err, setErr] = useState<string | null>(null);
   const [, start] = useTransition();
   const who = it.counterparty?.replace(/^Claude: /, "");
-  const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : it.source === "notion" ? `Reply in Notion${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
+  const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : isTool(it.source) ? `Reply in ${SRC[it.source!]}${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
 
   const write = () => {
     setState("writing"); setErr(null);
@@ -101,7 +104,7 @@ function Reply({ it, canWrite, canSend, onClose, onFinish }: { it: RowItem; canW
     : state === "sending" ? (verb === "Post" ? "Posting…" : "Sending…")
     : state === "sent" && later && it.source === "claude" ? "Confirmed. It goes to that Claude session at the next check-in, within the hour."
     : state === "sent" && later ? "Confirmed. It posts as you at the next check-in, within the hour."
-    : state === "sent" ? (verb === "Post" ? "Posted in Notion. Moved to waiting on them." : `Sent to ${to}. Moved to waiting on them.`)
+    : state === "sent" ? (verb === "Post" ? `Posted in ${where(it)}. Moved to waiting on them.` : `Sent to ${to}. Moved to waiting on them.`)
     : state === "error" ? err : null;
 
   return (

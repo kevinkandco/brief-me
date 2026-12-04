@@ -7,6 +7,7 @@ import { Rows } from "../rows";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { NextSteps } from "../next";
+import { BriefLog, type LogEntry } from "./log";
 import { fmtTime } from "@/lib/away";
 import { renderMarkdown } from "@/lib/md";
 import { sql, USER_ID } from "@/lib/db";
@@ -14,6 +15,7 @@ import { TZ, ago, clock, loadToday, partOfDay, plural, closedByKevin } from "@/l
 
 export const dynamic = "force-dynamic";
 
+const KIND: Record<string, string> = { morning: "Morning brief", evening: "Evening brief", back_from_away: "Welcome-back brief", adhoc: "Catch-up brief" };
 const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", calendar: "Calendar", claude: "Claude", github: "GitHub", linear: "Linear", asana: "Asana" };
 const day = (d: Date | string) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ });
 const isToday = (d: Date | string) => day(d) === day(new Date());
@@ -32,17 +34,46 @@ const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried:
  * One living brief. "Now" is always built from the current items, with each item marked new, updated or
  * carried over since the last saved version. Saved versions sit in tabs, read-only.
  */
-export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string }> }) {
-  const { v, back } = await searchParams;
+export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string }> }) {
+  const { v, back, log } = await searchParams;
   const t = await loadToday();
-  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, name } = t;
+  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, name } = t;
+  const onLog = log !== undefined || !!v;
 
   const tabs = (
-    <nav className="b-tabs" aria-label="Brief versions">
-      <Link href="/brief" className={!v ? "on" : ""}><span className="live sm" style={{ marginLeft: 0, marginRight: 6 }} />Now</Link>
-      {versions.slice(0, 6).map((x) => <Link key={x.id} href={`/brief?v=${x.id}`} className={v === x.id ? "on" : ""}>{tabLabel(x.created_at)}</Link>)}
+    <nav className="b-tabs" aria-label="Brief views">
+      <Link href="/brief" className={!onLog ? "on" : ""}><span className="live sm" style={{ marginLeft: 0, marginRight: 7 }} />Today</Link>
+      <Link href="/brief?log" className={onLog ? "on" : ""}>Briefing log</Link>
     </nav>
   );
+
+  if (log !== undefined && !v) {
+    // One entry per briefing: versions saved within two minutes of each other are the same briefing.
+    const entries: LogEntry[] = [];
+    let lastAt = Infinity;
+    for (const x of versions) {
+      const at = new Date(x.created_at).getTime();
+      if (lastAt - at < 120_000) continue;
+      lastAt = at;
+      const secs = Math.max(20, Math.round((x.chars || 0) / 15));
+      const p = (n: number) => String(n).padStart(2, "0");
+      const d = new Date(new Date(x.created_at).toLocaleString("en-US", { timeZone: TZ }));
+      entries.push({
+        id: x.id, kind: KIND[x.kind] ?? "Brief", when: clock(x.created_at),
+        date: new Date(x.created_at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: TZ }),
+        dur: `${Math.floor(secs / 60)}:${p(secs % 60)}`, items: (x.stats?.needs_you ?? 0) + (x.stats?.handled ?? 0),
+        code: `${String(d.getFullYear()).slice(2)}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`, headline: x.headline,
+      });
+    }
+    return (
+      <main className="shell brief-page">
+        <Nav on="today" profile={profile} />
+        {tabs}
+        <p className="b-meta" style={{ margin: "0 0 14px" }}>Your brief stays current on its own. Earlier versions are kept here, exactly as they were.</p>
+        <BriefLog entries={entries} />
+      </main>
+    );
+  }
 
   // An archived version: exactly what it said then.
   if (v) {
@@ -53,7 +84,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         {tabs}
         {old ? (
           <>
-            <p className="b-meta" style={{ marginTop: 18 }}>Saved version · {day(old.created_at)} {clock(old.created_at)} · <Link href="/brief">See it now →</Link></p>
+            <p className="b-meta" style={{ marginTop: 4 }}><Link href="/brief?log">← Briefing log</Link> · {KIND[old.kind] ?? "Brief"} · {day(old.created_at)} {clock(old.created_at)} · <Link href="/brief">See it now →</Link></p>
             <article className="brief-body archived" dangerouslySetInnerHTML={{ __html: renderMarkdown(old.body_md) }} />
           </>
         ) : <p className="sub">That version is gone.</p>}
@@ -63,20 +94,41 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
   const since = brief ? new Date(brief.created_at) : null;
   const canSend = !!(await gmailConnected().catch(() => null));
-  const marked = items.map((it) => ({ it, ch: changeOf(it.first, it.last, since) }));
-  const nNew = marked.filter((m) => m.ch === "new").length, nUpd = marked.filter((m) => m.ch === "updated").length;
+  const decorate = (list: typeof items) => list.map((it) => {
+    const ch = changeOf(it.first, it.last, since);
+    const days = it.first ? Math.max(1, Math.round((Date.now() - new Date(it.first).getTime()) / 86_400_000)) : 1;
+    const c = it.context;
+    const noteFresh = c?.change && (!c.change_at || !since || new Date(c.change_at) > since);
+    const change = ch === "updated" ? (noteFresh ? c!.change! : it.source === "claude" && c?.did ? `Since last brief: ${c.did}` : `New activity ${ago(new Date(it.last!))}`) : null;
+    const newLinked = since ? (it.linked ?? []).filter((l) => l.first && new Date(l.first) > since).length : 0;
+    const badge = ch === "new" ? "new" as const : ch === "updated" ? "updated" as const : since && days >= 1 && it.first && new Date(it.first) < since ? "rolled" as const : undefined;
+    return { ...it, ch, badge, days, change, newLinked,
+      note: ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day(it.first)}` : it.age };
+  });
+  const marked = decorate(items);
+  const agents = decorate(agentMoving);
+  const everything = [...marked, ...agents];
+  const nNew = everything.filter((m) => m.ch === "new").length, nUpd = everything.filter((m) => m.ch === "updated").length;
   const resolved = since ? closedAll.filter((c) => new Date(c.closed_at) > since) : [];
   const changes = [nNew && `${nNew} new`, nUpd && `${nUpd} updated`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
+  const peopleWaiting = waitingRows.filter((w) => !w.who.startsWith("Claude"));
+  const names = (xs: { title: string }[], n = 2) => xs.slice(0, n).map((x) => x.title.replace(/\.$/, "")).join("; ") + (xs.length > n ? `, and ${xs.length - n} more` : "");
+  const newOnes = everything.filter((m) => m.ch === "new"), updOnes = everything.filter((m) => m.ch === "updated");
+  const summary = [
+    newOnes.length ? `New: ${names(newOnes)}.` : "",
+    updOnes.length ? `Moved: ${updOnes.slice(0, 2).map((u) => `${u.title.replace(/\.$/, "")} (${(u.change ?? "").replace(/\.$/, "")})`).join("; ")}${updOnes.length > 2 ? `, plus ${updOnes.length - 2} more` : ""}.` : "",
+    resolved.length ? `Resolved: ${names(resolved)}.` : "",
+  ].filter(Boolean).join(" ");
   const made = brief ? clock(brief.created_at) : "";
 
   return (
     <main className="shell brief-page">
       <Nav on="today" profile={profile} />
-      {versions.length ? tabs : null}
+      {tabs}
       <header className="b-hero">
         <div className="b-eyebrow">{back !== undefined ? "Welcome back · here\u2019s what changed" : "Living brief"} <span className="live sm" /></div>
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}{changes.length && since ? ` Since ${made}: ${changes.join(", ")}.` : ""}</p>
+        <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>
         <p className="b-meta">Kept up to date every check · last {beat.last ? fmtTime(beat.last) : "—"} · next {fmtTime(beat.next)}</p>
         {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
           <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} n={newer.length} />
@@ -85,20 +137,34 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         ) : null}
       </header>
 
+      {summary && since ? (
+        <section className="b-changed">
+          <div className="h">What&apos;s changed since your last brief · {made}</div>
+          <p>{summary}</p>
+        </section>
+      ) : null}
+
       <section className="lb">
         <div className="b-label">Needs you <span className="n">{items.length}</span></div>
+        <p className="b-digest">{items.length} on you · {peopleWaiting.length} waiting · {resolved.length} resolved{since && changes.length ? ` — ${[nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(" and ") || "nothing new"} since your last briefing` : ""}</p>
         {items.length ? (
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend}
-            items={marked.map(({ it, ch }) => ({ ...it, badge: ch === "carried" ? undefined : ch,
-              note: ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day(it.first)}` : it.age }))} />
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={marked} />
         ) : <p className="hint">You&apos;re clear.</p>}
       </section>
 
-      {waitingRows.length ? (
+      {agents.length ? (
         <section className="lb">
-          <div className="b-label">Waiting on others <span className="n">{waitingRows.length}</span></div>
+          <div className="b-label">Claude is working on <span className="n">{agents.length}</span></div>
+          <p className="b-digest">Your Claude sessions, kept current every check. Open one to see where it stands, reply to it, or clear it.</p>
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={agents} />
+        </section>
+      ) : null}
+
+      {peopleWaiting.length ? (
+        <section className="lb">
+          <div className="b-label">Waiting on others <span className="n">{peopleWaiting.length}</span></div>
           <ul className="lb-list">
-            {waitingRows.map((w) => {
+            {peopleWaiting.map((w) => {
               const ch = changeOf(w.first, w.last, since);
               return (
                 <li key={w.id} className={ch}>

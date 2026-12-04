@@ -8,10 +8,16 @@ export type RowItem = {
   source_url: string | null; why: string | null; summary: string | null; draft_text: string | null; due: string | null; age: string;
   first?: string; last?: string;
   /** Living brief: what changed since the last saved version, and a note like "open since Dec 3". */
-  badge?: "new" | "updated"; note?: string;
-  context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
+  badge?: "new" | "updated" | "rolled"; note?: string;
+  /** What changed on this item since the last brief, in one line ("Sarah added revised numbers"). */
+  change?: string | null;
+  /** Days open, for "Rolled over 3d". */
+  days?: number;
+  /** How many connected sources arrived since the last brief. */
+  newLinked?: number;
+  context: { change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
-  linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null }[];
+  linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
@@ -163,6 +169,24 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   );
 }
 
+const initials = (n: string) => n.replace(/^Claude: /, "").replace(/[<"].*$/, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
+/** Entity chips: who, what it's about, where it lives, how it moved. Quiet until you look at them. */
+function Chips({ it }: { it: RowItem }) {
+  const who = it.counterparty?.replace(/^Claude: /, "").replace(/\s*<[^>]+>/, "").trim();
+  const isAgent = it.source === "claude";
+  const srcs = [it.source, ...(it.linked ?? []).map((l) => l.source)].filter(Boolean) as string[];
+  const uniq = [...new Set(srcs)];
+  return (
+    <div className="ents">
+      {who ? <span className={`ent ${isAgent ? "agent" : "person"}`}><i>{isAgent ? "✳" : initials(who)}</i>{isAgent ? `Claude · ${who}` : who}</span> : null}
+      {it.context?.topic ? <span className="ent topic"><i>#</i>{it.context.topic}</span> : null}
+      {uniq.length ? <span className="ent src">{uniq.map((u) => SRC[u] ?? u).join(" + ")}{it.linked?.length ? ` · ${it.linked.length + 1} sources` : ""}</span> : null}
+      {it.newLinked ? <em className="badge new">+{it.newLinked} new</em> : null}
+      <span className="mv">{it.badge === "rolled" ? `Rolled over ${it.days ?? 1}d` : it.note ?? it.age}</span>
+    </div>
+  );
+}
+
 const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
@@ -285,15 +309,16 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       {live.map((it) => {
         const isOpen = open === it.id;
         return (
-          <li key={it.id} className={`need ${isOpen ? "open" : ""}`}>
-            <button className="tick" aria-label={`Mark "${it.title}" done`} onClick={() => act(it, it.draft_text ? "approve_draft" : "done")} />
+          <li key={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "open" : ""}`}>
+            <button className="cbx" aria-label={`Mark "${it.title}" done`} title="Mark done" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")} />
             <div className="body">
               <button className="head" onClick={() => setOpen(isOpen ? null : it.id)} aria-expanded={isOpen}>
-                <span className="t">{it.badge ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
+                <span className="t">{it.badge === "new" || it.badge === "updated" ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
                 <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>
               </button>
-              <div className="prov">{prov(it)}</div>
+              {brief && it.change ? <p className="chg">{it.change}</p> : null}
               {brief && !isOpen && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
+              {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}
               {!isOpen && chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
               {isOpen ? (
                 <div className="more">

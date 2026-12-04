@@ -105,11 +105,33 @@ export async function reportMissed(formData: FormData) {
   revalidatePath("/away");
 }
 
+/** Add time to the current focus session. */
+export async function extendMode(formData: FormData) {
+  const minutes = Math.max(5, Number(formData.get("minutes") ?? 15) || 15);
+  const db = sql();
+  await db`update away_sessions set planned_until = greatest(coalesce(planned_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID} and ended_at is null`;
+  await db`update profiles set mode_until = greatest(coalesce(mode_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID}`;
+  revalidatePath("/");
+}
+
+/** "Until" as a time today/tomorrow ("18:30") or a date ("2026-12-12", back at 8 AM Pacific). */
+function untilFrom(raw: string): Date | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return new Date(`${raw}T08:00:00-08:00`);
+  const m = raw.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  let d = new Date(`${today}T${m[1].padStart(2, "0")}:${m[2]}:00-08:00`);
+  if (d.getTime() < Date.now()) d = new Date(d.getTime() + 86_400_000);
+  return d;
+}
+
 export async function setMode(formData: FormData) {
   const mode = String(formData.get("mode") ?? "");
-  const minutes = Number(formData.get("minutes") ?? 0);
+  const minutesRaw = formData.get("minutes");
+  const minutes = ["focus", "away"].includes(mode) ? Number(minutesRaw ?? 0) : 0;
   if (["focus", "away", "offline", "vacation"].includes(mode)) {
-    const until = minutes > 0 ? new Date(Date.now() + minutes * 60_000) : null;
+    const untilRaw = String(formData.get(mode === "vacation" ? "until_date" : mode === "offline" ? "until_time" : "until") ?? "");
+    const until = untilFrom(untilRaw) ?? (minutes > 0 ? new Date(Date.now() + minutes * 60_000) : null);
     await sql()`update profiles set mode = ${mode}, mode_until = ${until} where user_id = ${USER_ID}`;
     await startAway(mode, until);
   } else {

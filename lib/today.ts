@@ -72,7 +72,7 @@ export async function loadToday() {
     const t = it.context?.topic?.trim().toLowerCase();
     const lead = t ? byTopic.get(t) : undefined;
     if (lead) {
-      (lead.linked ??= []).push({ id: it.id, title: it.title, source: it.source, source_url: it.source_url, counterparty: it.counterparty });
+      (lead.linked ??= []).push({ id: it.id, title: it.title, source: it.source, source_url: it.source_url, counterparty: it.counterparty, first: it.first });
       continue;
     }
     if (t) byTopic.set(t, it);
@@ -89,12 +89,12 @@ export async function loadToday() {
     ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${m.title}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];
 
-  const versions = await db<{ id: string; kind: string; created_at: Date }[]>`
-    select id, kind, created_at from briefs where user_id = ${USER_ID} order by created_at desc limit 12`;
+  const versions = await db<{ id: string; kind: string; created_at: Date; stats: { needs_you?: number; handled?: number } | null; chars: number; headline: string | null }[]>`
+    select id, kind, created_at, stats, length(coalesce(spoken_text, '')) as chars, headline from briefs where user_id = ${USER_ID} order by created_at desc limit 60`;
   const closedAll = closed;
 
   return {
-    versions, closedAll,
+    versions, closedAll, agentMoving,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
     filtered, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),

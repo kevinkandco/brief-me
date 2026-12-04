@@ -5,7 +5,7 @@ import { Nav } from "./nav";
 import { setMode } from "./actions";
 import { Alerts } from "./alerts";
 import { Ask } from "./ask";
-import { BackButton } from "./back";
+import { Guard } from "./guard";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
@@ -29,21 +29,13 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const briefName = brief ? KIND[brief.kind] ?? "Latest brief" : "";
 
   if (away?.live) {
-    const peek = sp.peek !== undefined;
+    const until = away.session.planned_until;
+    const untilLabel = until ? (away.session.mode === "vacation"
+      ? new Date(until).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Los_Angeles" })
+      : fmtTime(until)) : null;
     return (
-      <main className="shell">
-        <Nav on="today" profile={profile} />
-        <div className="calmhome">
-          <span className="live" />
-          <h1>You&apos;re offline{away.session.planned_until ? ` until ${fmtTime(away.session.planned_until)}` : ""}.</h1>
-          <p className="sub">Put the phone down. I&apos;ll only reach you if something can&apos;t wait.</p>
-          <p className="meta">{away.watched} watched · {away.interrupts} interrupted you · {away.held} held for you</p>
-          <div className="calm-btns">
-            {peek ? <Link className="btn" href="/">Close peek</Link> : <Link className="btn" href="/triage">Peek</Link>}
-            <form action={setMode}><input type="hidden" name="mode" value="" /><BackButton /></form>
-          </div>
-        </div>
-      </main>
+      <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
+        untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held} />
     );
   }
 

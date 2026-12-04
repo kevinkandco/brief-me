@@ -1,5 +1,6 @@
 import { Nav } from "./nav";
 import { closeLoop, makeAudio } from "./actions";
+import { Listen } from "./listen";
 import { getProfile, RANK, sql, USER_ID, type Brief, type Loop } from "@/lib/db";
 import { renderMarkdown } from "@/lib/md";
 
@@ -37,7 +38,7 @@ export default async function Today() {
               <button className="primary" type="submit">▶ Make the audio brief</button>
             </form>
           ) : brief.spoken_text ? (
-            <p className="fine">Audio turns on once your ElevenLabs key is added in Vercel.</p>
+            <Listen text={brief.spoken_text} />
           ) : null}
         </>
       ) : (

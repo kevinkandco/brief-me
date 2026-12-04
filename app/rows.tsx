@@ -6,16 +6,37 @@ import { grade, triage } from "./actions";
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
   source_url: string | null; why: string | null; summary: string | null; draft_text: string | null; due: string | null; age: string;
-  context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string } | null;
+  context: { did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string } | null;
+  /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
+  linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null }[];
 };
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
 const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", claude: "Claude" };
-const prov = (it: RowItem) => [it.counterparty?.replace(/^Claude: /, ""), SRC[it.source ?? ""] ?? it.source, it.age].filter(Boolean).join(" · ");
+const prov = (it: RowItem) => {
+  const base = [it.counterparty?.replace(/^Claude: /, ""), SRC[it.source ?? ""] ?? it.source, it.age].filter(Boolean).join(" · ");
+  if (!it.linked?.length) return base;
+  const others = [...new Set(it.linked.map((l) => SRC[l.source ?? ""] ?? l.source).filter(Boolean))];
+  return `${base} · also in ${others.join(", ")}`;
+};
+
+function Linked({ it }: { it: RowItem }) {
+  if (!it.linked?.length) return null;
+  return (
+    <div className="linked">
+      <div className="h">Connected{it.context?.topic ? ` · ${it.context.topic}` : ""}</div>
+      {it.linked.map((l) => (
+        <a key={l.id} href={l.source_url ?? "#"} target="_blank" rel="noreferrer">
+          <span className="src-tag">{SRC[l.source ?? ""] ?? l.source}</span>{l.title}{l.counterparty ? <span className="who"> · {l.counterparty.replace(/^Claude: /, "")}</span> : null}
+        </a>
+      ))}
+    </div>
+  );
+}
 const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
-export function Rows({ items, focus, triage: startTriage }: { items: RowItem[]; focus?: string; triage?: boolean }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
@@ -79,6 +100,7 @@ export function Rows({ items, focus, triage: startTriage }: { items: RowItem[]; 
                 {cur.why ? <p className="why">{cur.why}</p> : null}
               </>
             )}
+            <Linked it={cur} />
             {cur.draft_text ? <div className="draft"><div className="h">Draft · in your Gmail</div><pre>{cur.draft_text}</pre></div> : null}
             {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">Open in {SRC[cur.source ?? ""] ?? "source"} ↗</a> : null}
             <div className="tri-btns">
@@ -114,7 +136,7 @@ export function Rows({ items, focus, triage: startTriage }: { items: RowItem[]; 
 
   return (
     <>
-    {live.length > 1 ? <button className="tri-go" onClick={() => setTriage(true)}>Triage one by one →</button> : null}
+    {triageable && live.length > 1 ? <button className="tri-go" onClick={() => setTriage(true)}>Triage one by one →</button> : null}
     <ul className="rows needs">
       {live.map((it) => {
         const isOpen = open === it.id;
@@ -143,6 +165,7 @@ export function Rows({ items, focus, triage: startTriage }: { items: RowItem[]; 
                       {it.why ? <p className="why">{it.why}</p> : null}
                     </>
                   )}
+                  <Linked it={it} />
                   {it.draft_text ? (
                     <div className="draft"><div className="h">Draft · in your Gmail</div><pre>{it.draft_text}</pre></div>
                   ) : null}

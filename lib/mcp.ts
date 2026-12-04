@@ -112,6 +112,7 @@ export function registerTools(server: McpServer) {
                   needs: z.string().optional().describe("The one thing it needs from the user, if anything"),
                   next: z.string().optional().describe("What happens next, and who does it"),
                   last_active: z.string().optional().describe("ISO time of the last activity"),
+                  topic: z.string().optional().describe("Short name of the real-world thing this is about (\"Q4 report\", \"Sunsama exit\"). Reuse the exact topic of an existing open item when it's the same thing, across any source, so they show as one connected item."),
                 })
                 .optional()
                 .describe("Re-entry brief: where this piece of work stands, so the user can pick it up cold. Required for source 'claude'."),
@@ -143,7 +144,7 @@ export function registerTools(server: McpServer) {
             closed_reason = case when loops.status = 'dropped' then loops.closed_reason else null end
           returning id, dedupe_key, title`;
         saved.push(row);
-        if (l.context) await db`update loops set context = ${db.json(l.context)} where id = ${row.id}`.catch(() => {});
+        if (l.context) await db`update loops set context = coalesce(context, '{}'::jsonb) || ${db.json(l.context)} where id = ${row.id}`.catch(() => {});
       }
       return json({ saved });
     }

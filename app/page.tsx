@@ -40,16 +40,38 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     select summary from events where user_id = ${USER_ID} and type = 'handled'
     and created_at > now() - interval '36 hours' order by created_at desc limit 8`;
 
-  const items: RowItem[] = queue.map((l) => ({
+  const all: RowItem[] = queue.map((l) => ({
     id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
     source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
     due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
     age: ago(l.first_seen_at),
     context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
   }));
+  // One row per topic: the most urgent item leads, the rest ride along as connected sources.
+  const byTopic = new Map<string, RowItem>();
+  const grouped: RowItem[] = [];
+  for (const it of all) {
+    const t = it.context?.topic?.trim().toLowerCase();
+    const lead = t ? byTopic.get(t) : undefined;
+    if (lead) {
+      (lead.linked ??= []).push({ id: it.id, title: it.title, source: it.source, source_url: it.source_url, counterparty: it.counterparty });
+      continue;
+    }
+    if (t) byTopic.set(t, it);
+    grouped.push(it);
+  }
+  // AI work is treated like a coworker: its asks sit in Needs you next to people's, its in-flight work
+  // shows like a colleague's, and the coworker section sums up what it finished, is doing, and needs.
+  const isAgent = (i: { source: string | null }) => i.source === "claude";
+  const items = grouped.filter((i) => !(isAgent(i) && i.kind === "fyi"));
+  const agentMoving = grouped.filter((i) => isAgent(i) && i.kind === "fyi");
+  const finished = await db<{ title: string; counterparty: string | null; did: string | null }[]>`
+    select title, counterparty, context->>'did' as did from loops where user_id = ${USER_ID} and source = 'claude' and status = 'closed' and closed_at > now() - interval '36 hours'
+    order by closed_at desc limit 4`;
   const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
-  const headline = items.length
-    ? `${items.length} ${items.length === 1 ? "thing needs" : "things need"} you.`
+  const needN = items.length;
+  const headline = needN
+    ? `${needN} ${needN === 1 ? "thing needs" : "things need"} you.`
     : "Nothing needs you.";
 
   return (
@@ -110,28 +132,33 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <div className="label">Needs you <span className="n">{items.length}</span></div>
           <Rows items={items} focus={focus} triage={triage !== undefined} />
           <Calls calls={rowCalls} />
+
         </>
       )}
 
-      {waiting.length ? (
+      {waiting.length + agentMoving.length ? (
         <>
-          <div className="label">Waiting on others <span className="n">{waiting.length}</span></div>
+          <div className="label">Waiting on others <span className="n">{waiting.length + agentMoving.length}</span></div>
           <ul className="rows">
-            {waiting.map((w) => (
+            {[...waiting.map((w) => ({ id: w.id, who: w.counterparty, title: w.title, age: ago(w.first_seen_at), url: w.source_url })),
+              ...agentMoving.map((m) => ({ id: m.id, who: m.counterparty, title: m.context?.next || m.title, age: m.age, url: m.source_url }))].map((w) => (
               <li className="row" key={w.id}>
-                <span className="who">{w.counterparty ?? ""}</span>
-                <div className="main"><div className="t">{w.title}</div></div>
-                <span className="fine" style={{ fontFamily: "var(--mono)", fontSize: 10.5 }}>{ago(w.first_seen_at).toUpperCase()}</span>
+                <span className="who">{(w.who ?? "").replace(/^Claude: /, "Claude · ")}</span>
+                <div className="main"><div className="t">{w.url ? <a href={w.url} target="_blank" rel="noreferrer" style={{ color: "inherit", textDecoration: "none" }}>{w.title}</a> : w.title}</div></div>
+                <span className="fine" style={{ fontFamily: "var(--mono)", fontSize: 10.5 }}>{w.age.toUpperCase()}</span>
               </li>
             ))}
           </ul>
         </>
       ) : null}
 
-      {handled.length ? (
+      {handled.length || finished.length ? (
         <>
           <div className="label">Handled for you</div>
-          <p className="sub" style={{ color: "var(--sub)", lineHeight: "23px" }}>{handled.map((h) => h.summary.replace(/\.$/, "")).join(". ")}.</p>
+          <p className="sub" style={{ color: "var(--sub)", lineHeight: "23px" }}>{[
+            ...finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^Claude: /, "Claude finished ")}${f.did ? `: ${f.did}` : ""}`),
+            ...handled.map((h) => h.summary),
+          ].map((x) => x.replace(/\.$/, "")).join(". ")}.</p>
         </>
       ) : null}
 

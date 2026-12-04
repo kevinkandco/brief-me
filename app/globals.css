@@ -207,3 +207,14 @@ input:focus,textarea:focus{outline:none;border-color:var(--green)}
 .alerts{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:12px 0 4px}
 .alerts .fine{margin:0}
 .alerts.compact{margin-top:14px}
+
+/* Cross-source links */
+.linked{display:flex;flex-direction:column;gap:6px;border-left:2px solid var(--mint);padding:2px 0 2px 10px}
+.linked .h{font:500 10px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.linked a{font-size:14px;line-height:20px;color:var(--sub);text-decoration:none}
+.linked a:hover{color:var(--green)}
+.linked .src-tag{font:500 10px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--green);margin-right:8px}
+.linked .who{color:var(--faint)}
+/* Your Claude work */
+.cw-sum{margin:-2px 0 6px;font-size:14px;color:var(--mute)}
+.cw-done{margin:8px 0 0;font-size:13.5px;color:var(--faint)}

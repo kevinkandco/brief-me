@@ -37,7 +37,7 @@ const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried:
 export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string }> }) {
   const { v, back, log } = await searchParams;
   const t = await loadToday();
-  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, name } = t;
+  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, ahead, name } = t;
   const onLog = log !== undefined || !!v;
 
   const tabs = (
@@ -165,6 +165,14 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={marked} />
         ) : <p className="hint">You&apos;re clear.</p>}
       </section>
+
+      {ahead.length ? (
+        <section className="lb">
+          <div className="b-label">Coming up <span className="n">{ahead.length}</span></div>
+          <p className="b-digest">Meetings to prep, clashes, and things you said you&apos;d do.</p>
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={withPeople(decorate(ahead))} />
+        </section>
+      ) : null}
 
       {peopleWaiting.length || agents.length ? (
         <section className="lb">

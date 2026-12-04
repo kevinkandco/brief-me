@@ -22,10 +22,28 @@ export type RowItem = {
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
-    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string } | null;
+    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise"; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean } } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
+const dayTime = (iso?: string) => {
+  if (!iso) return "";
+  const d = new Date(iso), tz = "America/Los_Angeles";
+  const key = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: tz });
+  const today = key(new Date()), tmr = key(new Date(Date.now() + 86_400_000));
+  const day = key(d) === today ? "Today" : key(d) === tmr ? "Tomorrow" : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: tz });
+  return `${day} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz })}`;
+};
+/** One line saying what kind of look-ahead this is: a meeting to prep, a clash, or something Kevin said he'd do. */
+function aheadTag(it: RowItem): string | null {
+  const c = it.context;
+  if (!c?.ahead) return null;
+  if (c.ahead === "meeting" && c.meeting?.start) return `Meeting · ${dayTime(c.meeting.start)}${c.meeting.minutes ? ` · ${c.meeting.minutes} min` : ""}`;
+  if (c.ahead === "conflict") return `Conflict · ${dayTime(c.conflict?.when)}${c.conflict?.a && c.conflict?.b ? ` · ${c.conflict.a} overlaps ${c.conflict.b}` : ""}`;
+  if (c.ahead === "promise") return `You said you'd${c.promise?.to ? ` · to ${c.promise.to}` : ""}${c.promise?.said_at ? `, ${dayTime(c.promise.said_at).replace(/ \d.*$/, "")}` : ""}${c.promise?.due ? ` · due ${dayTime(c.promise.due).replace(/ \d.*$/, "")}` : ""}${c.promise?.started === false ? " · not started" : ""}`;
+  return null;
+}
+
 /** The comment someone left for Kevin, quoted where it was left (Notion, GitHub, Linear, Asana). */
 function Quote({ it }: { it: RowItem }) {
   const c = it.context;
@@ -403,6 +421,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 <span className="t">{it.badge === "new" || it.badge === "updated" ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
                 <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>
               </button>
+              {brief && aheadTag(it) ? <p className={`ahead-tag ${it.context?.ahead}`}>{aheadTag(it)}</p> : null}
               {brief && it.change ? <p className="chg">{it.change}</p> : null}
               {brief && !isOpen && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}

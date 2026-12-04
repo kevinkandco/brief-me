@@ -21,7 +21,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   if (sp.item || sp.triage !== undefined) redirect(`/triage${sp.item ? `?item=${sp.item}` : "?one"}`);
 
   const t = await loadToday();
-  const { profile, brief, beat, away, items, name } = t;
+  const { profile, brief, beat, away, items, name, upNext } = t;
   const seen = (await cookies()).get("bm_seen")?.value;
   const fresh = !!brief && seen !== brief.id && Date.now() - new Date(brief.created_at).getTime() < 12 * 3600_000;
   const vapidKey = await vapidPublicKey();
@@ -71,6 +71,14 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
             </button>
           </form>
         )}
+
+        {upNext ? (
+          <Link className="upnext" href="/brief">
+            <span className="k">Up next</span>
+            <span className="t">{upNext.context?.meeting?.title ?? upNext.title} · {clock(upNext.context!.meeting!.start!)}</span>
+            {upNext.context?.meeting?.prep ? <span className="s">Prep: {upNext.context.meeting.prep}</span> : null}
+          </Link>
+        ) : null}
 
         <Ask suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]} />
 

@@ -79,7 +79,13 @@ export async function loadToday() {
     grouped.push(it);
   }
   const isAgent = (i: { source: string | null }) => i.source === "claude";
-  const items = grouped.filter((i) => !(isAgent(i) && i.kind === "fyi"));
+  const isAhead = (i: RowItem) => !!i.context?.ahead;
+  const aheadAt = (i: RowItem) => new Date(i.context?.meeting?.start ?? i.context?.conflict?.when ?? i.context?.promise?.due ?? "2999-01-01").getTime();
+  // Looking around corners: meetings to prep, clashes, and things Kevin said he'd do. Soonest first.
+  const ahead = grouped.filter(isAhead).sort((a, b) => aheadAt(a) - aheadAt(b));
+  const items = grouped.filter((i) => !isAhead(i) && !(isAgent(i) && i.kind === "fyi"));
+  // The next meeting that has prep, within 3 hours, for the calm home's nudge.
+  const upNext = ahead.find((i) => i.context?.ahead === "meeting" && i.context.meeting?.start && aheadAt(i) > Date.now() && aheadAt(i) - Date.now() < 3 * 3600_000) ?? null;
   const agentMoving = grouped.filter((i) => isAgent(i) && i.kind === "fyi");
   const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
 
@@ -94,7 +100,7 @@ export async function loadToday() {
   const closedAll = closed;
 
   return {
-    versions, closedAll, agentMoving,
+    versions, closedAll, agentMoving, ahead, upNext,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
     filtered, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),

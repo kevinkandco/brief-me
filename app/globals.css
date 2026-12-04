@@ -654,3 +654,12 @@ html[data-theme=dark] .ents button.ent.doc i{background:rgba(255,255,255,.1)}
 .sched .opt small{color:var(--muted,#6b7280);font-size:12.5px}
 .sched .row{display:flex;gap:10px;align-items:center;font-size:14px}
 .sched input[type=time]{font:inherit;padding:5px 8px;border-radius:8px;border:1px solid var(--line,#d1d5db);background:transparent;color:inherit}
+/* look-ahead */
+.ahead-tag{margin:2px 0 4px;font-size:12px;font-weight:700;letter-spacing:.02em;color:var(--green)}
+.ahead-tag.conflict{color:#c2410c}
+.ahead-tag.promise{color:#7c3aed}
+.upnext{display:flex;flex-direction:column;gap:2px;margin:12px 0 0;padding:10px 14px;border-radius:12px;border:1px solid var(--line,#e5e7eb);text-decoration:none;color:inherit;max-width:440px;width:100%;text-align:left}
+.upnext:hover{border-color:var(--green)}
+.upnext .k{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--green)}
+.upnext .t{font-weight:600;font-size:14.5px}
+.upnext .s{font-size:13px;color:var(--muted,#6b7280)}

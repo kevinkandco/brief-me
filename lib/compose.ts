@@ -46,7 +46,8 @@ export async function composeBrief() {
   const ord = ["First", "Next", "Then", "Also", "And"];
   top.forEach((l, i) => {
     const why = clean(l.why);
-    spoken.push(`${ord[i]}, ${clean(l.title)}${why ? `. ${why}` : ""}.`);
+    const t = clean(l.title);
+    spoken.push(`${ord[i]}, ${/^[A-Z][a-z]/.test(t) && !/^(I|Kate|Claude)\b/.test(t) ? t[0].toLowerCase() + t.slice(1) : t}${why ? `. ${why}` : ""}.`);
   });
   if (needs.length > top.length) spoken.push(`There ${needs.length - top.length === 1 ? "is one more" : `are ${needs.length - top.length} more`} on your list.`);
   const wait = [...waiting.map((w) => `${who(w.counterparty) || "someone"} on ${clean(w.title).toLowerCase()}`), ...moving.map((m) => `${who(m.counterparty)}, which is still working`)];

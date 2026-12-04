@@ -87,3 +87,10 @@ export async function makeAudio(formData: FormData) {
   }
   revalidatePath("/");
 }
+
+export async function testAlert() {
+  const { pushToPhone } = await import("@/lib/notify");
+  const ok = await pushToPhone("Brief Me", "Test alert. This is how I'll reach you when something can't wait.", process.env.PUBLIC_BASE_URL);
+  const { redirect } = await import("next/navigation");
+  redirect(`/settings?alert=${ok ? "sent" : "failed"}`);
+}

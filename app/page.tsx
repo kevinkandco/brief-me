@@ -1,5 +1,5 @@
 import { Nav } from "./nav";
-import { makeAudio } from "./actions";
+import { makeAudio, setMode } from "./actions";
 import { Listen } from "./listen";
 import { Rows, Calls, type RowCall, type RowItem } from "./rows";
 import { awayState, fmtTime, heartbeat, trustRecord } from "@/lib/away";
@@ -23,8 +23,8 @@ const greet = () => {
   return `${h < 12 ? "Morning" : h < 18 ? "Afternoon" : "Evening"} briefing · ${day}`;
 };
 
-export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string }> }) {
-  const { item: focus, triage } = await searchParams;
+export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string; peek?: string }> }) {
+  const { item: focus, triage, peek: peekParam } = await searchParams;
   const db = sql();
   const profile = await getProfile();
   const [brief] = await db<Brief[]>`
@@ -32,6 +32,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
   const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5), awayState(), trustRecord()]);
   const beat = heartbeat(profile);
+  const peek = !!away?.live && peekParam !== undefined;
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled'
     and created_at > now() - interval '36 hours' order by created_at desc limit 8`;
@@ -59,6 +60,10 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <h1 style={{ margin: 0 }}>You&apos;re offline{away.session.planned_until ? ` until ${fmtTime(away.session.planned_until)}` : ""}.</h1>
           <p className="sub">Put the phone down. I&apos;ll only reach you if something can&apos;t wait.</p>
           <p className="meta-line">{away.watched} watched · {away.interrupts} interrupted you · {away.held} held for you</p>
+          <div className="calm-btns">
+            {peek ? <a className="btn" href="/">Close peek</a> : <a className="btn" href="/?peek">Peek</a>}
+            <form action={setMode}><input type="hidden" name="mode" value="" /><button className="primary" type="submit">I&apos;m back</button></form>
+          </div>
         </div>
       ) : (
         <>
@@ -95,8 +100,9 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         </div>
       ) : null}
 
-      {away?.live ? null : (
+      {away?.live && !peek ? null : (
         <>
+          {peek ? <p className="peekbar">Peeking. You&apos;re still offline, and nothing here will buzz you.</p> : null}
           <div className="label">Needs you <span className="n">{items.length}</span></div>
           <Rows items={items} focus={focus} triage={triage !== undefined} />
           <Calls calls={rowCalls} />

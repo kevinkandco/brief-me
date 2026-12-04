@@ -197,3 +197,8 @@ input:focus,textarea:focus{outline:none;border-color:var(--green)}
 .tri-keys{align-self:center;font:500 10px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-top:8px}
 @media (hover:none){.tri-keys{display:none}}
 .tri-end{align-items:flex-start;padding-top:40px}
+
+/* Away: exit early and peek */
+.calm-btns{display:flex;gap:8px;margin-top:14px;align-items:center}
+.calm-btns form{margin:0}
+.peekbar{margin:22px 0 0;padding:10px 12px;border-radius:10px;background:var(--mint2);color:var(--green);font-size:13.5px;font-weight:600}

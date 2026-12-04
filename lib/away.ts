@@ -6,8 +6,10 @@ import { sql, USER_ID, type Profile } from "./db";
  */
 
 const TZ = "America/Los_Angeles";
-// Matches the check-in schedule: minute 37, 8 AM to 9 PM Pacific.
-const CHECK_MINUTE = 37, FIRST_HOUR = 8, LAST_HOUR = 21;
+// Matches the check-in schedule: these minutes past each hour, FIRST_HOUR to LAST_HOUR Pacific.
+// Change CHECK_MINUTES when the scheduled check-in's cron changes.
+const CHECK_MINUTES = [37], FIRST_HOUR = 8, LAST_HOUR = 21;
+const GAP_MIN = CHECK_MINUTES.length > 1 ? 60 / CHECK_MINUTES.length : 60;
 
 function ptParts(d: Date) {
   const p = Object.fromEntries(
@@ -22,14 +24,15 @@ export const fmtTime = (d: Date | string) => new Date(d).toLocaleTimeString("en-
 export function heartbeat(p: Profile) {
   const now = new Date();
   const { h, m } = ptParts(now);
-  let addMin: number;
-  if (h < FIRST_HOUR) addMin = (FIRST_HOUR - h) * 60 + (CHECK_MINUTE - m);
-  else if (h > LAST_HOUR || (h === LAST_HOUR && m >= CHECK_MINUTE)) addMin = (24 - h + FIRST_HOUR) * 60 + (CHECK_MINUTE - m);
-  else addMin = m < CHECK_MINUTE ? CHECK_MINUTE - m : 60 - m + CHECK_MINUTE;
+  const nowMin = h * 60 + m;
+  const slots: number[] = [];
+  for (let hr = FIRST_HOUR; hr <= LAST_HOUR; hr++) for (const cm of CHECK_MINUTES) slots.push(hr * 60 + cm);
+  const nextSlot = slots.find((s) => s > nowMin);
+  const addMin = nextSlot !== undefined ? nextSlot - nowMin : 24 * 60 - nowMin + slots[0];
   const next = new Date(now.getTime() + addMin * 60_000);
   const last = p.last_run_at ? new Date(p.last_run_at) : null;
-  const inHours = h >= FIRST_HOUR && (h < LAST_HOUR || (h === LAST_HOUR && m <= CHECK_MINUTE + 20));
-  const late = !!last && inHours && now.getTime() - last.getTime() > 90 * 60_000;
+  const inHours = nowMin >= slots[0] && nowMin <= slots[slots.length - 1] + 20;
+  const late = !!last && inHours && now.getTime() - last.getTime() > (GAP_MIN + 30) * 60_000;
   return { last, next, late };
 }
 

@@ -5,7 +5,7 @@ import { sql, USER_ID } from "./db";
  * (Claude routine API trigger) instead of waiting for the next hourly run. Needs CHECKIN_FIRE_TOKEN,
  * the routine's API token, set in Vercel. The fire URL defaults to the current check-in routine.
  */
-const TRIGGER = "trig_01S6BY58QMcj63ReQN489D7F";
+const TRIGGER = "trig_01GWz1n8BG1fS7mLtMbV41FJ";
 const FIRE_URL = () => process.env.CHECKIN_FIRE_URL || `https://api.anthropic.com/v1/claude_code/routines/${TRIGGER}/fire`;
 export const STALE_MIN = 15;
 export const canFire = () => !!process.env.CHECKIN_FIRE_TOKEN;

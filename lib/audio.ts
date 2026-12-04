@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { speakable } from "./speech";
 
 /**
  * Turn spoken text into an MP3 with ElevenLabs and store it on the brief row.
@@ -11,7 +12,7 @@ export async function synthesize(briefId: string, text: string): Promise<boolean
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
     method: "POST",
     headers: { "xi-api-key": apiKey, "Content-Type": "application/json", Accept: "audio/mpeg" },
-    body: JSON.stringify({ text, model_id: process.env.ELEVENLABS_MODEL_ID || "eleven_multilingual_v2" }),
+    body: JSON.stringify({ text: speakable(text), model_id: process.env.ELEVENLABS_MODEL_ID || "eleven_multilingual_v2", apply_text_normalization: "on" }),
   });
   if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const audio = Buffer.from(await res.arrayBuffer());

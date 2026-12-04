@@ -22,10 +22,27 @@ export type RowItem = {
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
-    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string } | null;
+    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
+/** The comment someone left for Kevin, quoted where it was left (Notion, GitHub, Linear, Asana). */
+function Quote({ it }: { it: RowItem }) {
+  const c = it.context;
+  if (!c?.comment) return null;
+  const who = c.who?.name ?? it.counterparty ?? "Someone";
+  const where = c.artifact?.title;
+  const url = it.source_url ?? c.page_url;
+  return (
+    <figure className="quote">
+      <figcaption>{who} commented{where ? <> on <b>{where}</b></> : null}</figcaption>
+      {c.comment_on ? <div className="anchor">{c.comment_on.replace(/:$/, "")}</div> : null}
+      <blockquote>{c.comment}</blockquote>
+      {url ? <a href={url} target="_blank" rel="noreferrer">Open the comment{it.source === "notion" ? " in Notion" : ""} ↗</a> : null}
+    </figure>
+  );
+}
+
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
 const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude" };
@@ -326,7 +343,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               </dl>
             ) : (
               <>
-                {cur.summary ? <p>{cur.summary}</p> : null}
+                <Quote it={cur} />{cur.summary ? <p>{cur.summary}</p> : null}
                 {cur.why ? <p className="why">{cur.why}</p> : null}
               </>
             )}
@@ -401,7 +418,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                     </dl>
                   ) : (
                     <>
-                      {it.summary ? <p>{it.summary}</p> : null}
+                      <Quote it={it} />{it.summary ? <p>{it.summary}</p> : null}
                       {it.why ? <p className="why">{it.why}</p> : null}
                     </>
                   )}

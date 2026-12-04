@@ -3,6 +3,7 @@
 import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
+import { checkOnOpen, lastRun } from "@/lib/opencheck";
 import { queueReply, saveReply, writeReply } from "@/lib/reply";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 
@@ -31,6 +32,19 @@ export async function draftReply(loopId: string) {
   await queueReply(loopId);
   revalidatePath("/");
   return { ok: false, queued: true };
+}
+
+/** Opening the app asks for a fresh check-in when the last one is stale. */
+export async function openCheck() {
+  return checkOnOpen();
+}
+
+/** Has a check-in finished since `since`? The client refreshes the page when it has. */
+export async function checkDone(since: string | null) {
+  const last = await lastRun();
+  const done = !!last && (!since || last.getTime() > new Date(since).getTime());
+  if (done) revalidatePath("/");
+  return { done, last: last?.toISOString() ?? null };
 }
 
 export async function grade(eventId: string, value: "right" | "wrong") {

@@ -2,6 +2,7 @@ import { canWriteNow } from "@/lib/reply";
 import { Nav } from "./nav";
 import { setMode } from "./actions";
 import { Player } from "./player";
+import { Freshness } from "./freshness";
 import { sinceBrief } from "@/lib/compose";
 import { Listen } from "./listen";
 import { Alerts } from "./alerts";
@@ -101,9 +102,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           <p className="sub">{handled.length ? `I handled ${handled.length} without you.` : "I'm keeping watch."}</p>
         </>
       )}
-      <p className={`meta-line ${beat.late ? "late" : ""}`}>
-        {beat.last ? `Checked ${fmtTime(beat.last)}` : "No check yet"} · Next {fmtTime(beat.next)}{beat.late ? " · A check is late" : ""}
-      </p>
+      <Freshness last={beat.last ? beat.last.toISOString() : null} next={beat.next.toISOString()} late={beat.late} />
       {brief && !away?.live ? (
         brief.has_audio || process.env.ELEVENLABS_API_KEY ? (
           <Player

@@ -22,7 +22,7 @@ export type RowItem = {
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
-    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string } | null;
+    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
@@ -57,6 +57,8 @@ const chipFor = (it: RowItem) =>
   it.context?.comment_post_error ? `Couldn't post to ${where(it)}: ${it.context.comment_post_error}`
   : it.context?.comment_post === "pending" ? `Reply confirmed · posts to ${where(it)} next check-in`
   : it.context?.session_reply === "pending" ? "Reply confirmed · goes to Claude next check-in"
+  : it.context?.slack_post_error ? `Couldn't post to Slack: ${it.context.slack_post_error}`
+  : it.context?.slack_post === "pending" ? "Reply confirmed · posts to Slack next check-in"
   : it.context?.draft_request === "pending" ? "Claude is writing a reply"
   : it.context?.draft_save === "pending" ? `Reply saved · goes to ${where(it) ?? "drafts"} next check-in`
   : it.draft_text ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
@@ -65,7 +67,7 @@ const chipFor = (it: RowItem) =>
  * Reply to anything, whether or not it was drafted. Save puts the text in Gmail drafts (now, when Gmail is
  * connected) or Slack drafts (next check-in). Email can also be sent, only after Kevin confirms the recipient.
  */
-const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || it.source === "claude";
+const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || it.source === "claude" || it.source === "slack";
 
 function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { it: RowItem; canWrite: boolean; canSend: boolean; autoAsk?: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
   const [text, setText] = useState(it.draft_text ?? "");
@@ -73,7 +75,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   const [placed, setPlaced] = useState(false);
   const [to, setTo] = useState<string | null>(null);
   const sendable = canSendIt(it, canSend);
-  const verb = isTool(it.source) ? "Post" : "Send";
+  const verb = isTool(it.source) || it.source === "slack" ? "Post" : "Send";
   const [later, setLater] = useState(false);
   const isMail = it.source === "gmail" && sendable;
   const [rcpt, setRcpt] = useState<{ to: string; toAll: string; cc: string[] } | null>(null);
@@ -338,7 +340,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             <div className="tri-btns">
               <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>
               {cur.draft_text && canSendIt(cur, canSend)
-                      ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) ? "Post…" : "Send…"}</button>
+                      ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
               <button onClick={() => setLater(later === cur.id ? null : cur.id)}>Later</button>
               <button onClick={() => act(cur, "not_important")}>Not for me</button>
@@ -412,7 +414,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   <div className="btns">
                     {replying === it.id ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
                     {it.draft_text && canSendIt(it, canSend)
-                      ? <button className="primary" onClick={() => { setSendNow(it.id); setReplying(it.id); }}>{isTool(it.source) ? "Post…" : "Send…"}</button>
+                      ? <button className="primary" onClick={() => { setSendNow(it.id); setReplying(it.id); }}>{isTool(it.source) || it.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
                     <button onClick={() => setLater(later === it.id ? null : it.id)}>Later</button>
                     <button onClick={() => act(it, "not_important")}>Not for me</button>

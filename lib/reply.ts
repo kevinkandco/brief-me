@@ -116,7 +116,7 @@ export async function pingClaude(only?: string) {
   return { model, text: m.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim() };
 }
 
-type Target = { ok: boolean; to?: string; toAll?: string; cc?: string[]; channel?: "gmail" | "claude" | Tool; later?: boolean; error?: string };
+type Target = { ok: boolean; to?: string; toAll?: string; cc?: string[]; channel?: "gmail" | "claude" | "slack" | Tool; later?: boolean; error?: string };
 
 /**
  * What a send would do for this item, so the app can show it before Kevin confirms.
@@ -130,6 +130,9 @@ export async function sendTarget(loopId: string): Promise<Target> {
   if (row.source === "claude" && row.dedupe_key?.startsWith("claude:")) {
     const name = row.counterparty?.replace(/^Claude: /, "") ?? "that session";
     return { ok: true, channel: "claude", later: true, to: `a reply to Claude in "${name}"` };
+  }
+  if (row.source === "slack" && row.dedupe_key?.startsWith("slack:")) {
+    return { ok: true, channel: "slack", later: true, to: `a reply in the Slack thread${row.counterparty ? ` with ${row.counterparty}` : ""}` };
   }
   if (isTool(row.source)) {
     const tool = row.source;
@@ -178,6 +181,13 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
   const [row] = await db<{ dedupe_key: string; source: string | null; title: string; context: Record<string, unknown> | null }[]>`
     select dedupe_key, source, title, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
   if (row && isTool(row.source)) return postToTool(row.source, loopId, body);
+  if (row?.source === "slack" && row.dedupe_key?.startsWith("slack:")) {
+    // Kevin confirmed; the check-in posts exactly this text in that Slack thread with his Slack connector.
+    await db`update loops set draft_text = ${body},
+      context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post_error') || ${db.json({ slack_post: "pending", slack_post_confirmed_at: new Date().toISOString() })}
+      where id = ${loopId} and user_id = ${USER_ID}`;
+    return { ok: true, later: true };
+  }
   if (row?.source === "claude" && row.dedupe_key?.startsWith("claude:")) {
     // Kevin confirmed; the check-in delivers exactly this text to that Claude session as his message.
     await db`update loops set draft_text = ${body},

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { draftReply, grade, prepareSend, saveDraft, sendNow, triage } from "./actions";
 
 export type RowItem = {
@@ -49,12 +49,14 @@ const chipFor = (it: RowItem) =>
  * Reply to anything, whether or not it was drafted. Save puts the text in Gmail drafts (now, when Gmail is
  * connected) or Slack drafts (next check-in). Email can also be sent, only after Kevin confirms the recipient.
  */
-function Reply({ it, canWrite, canSend, onClose, onFinish }: { it: RowItem; canWrite: boolean; canSend: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
+const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || it.source === "claude";
+
+function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { it: RowItem; canWrite: boolean; canSend: boolean; autoAsk?: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
   const [text, setText] = useState(it.draft_text ?? "");
   const [state, setState] = useState<"idle" | "writing" | "saved" | "queued" | "copied" | "error" | "confirm" | "sending" | "sent">(it.context?.draft_request === "pending" ? "queued" : "idle");
   const [placed, setPlaced] = useState(false);
   const [to, setTo] = useState<string | null>(null);
-  const sendable = (canSend && it.source === "gmail") || isTool(it.source) || it.source === "claude";
+  const sendable = canSendIt(it, canSend);
   const verb = isTool(it.source) ? "Post" : "Send";
   const [later, setLater] = useState(false);
   // Two steps on purpose: Send shows exactly who it goes to, and only the second tap sends.
@@ -76,6 +78,9 @@ function Reply({ it, canWrite, canSend, onClose, onFinish }: { it: RowItem; canW
   };
   const [err, setErr] = useState<string | null>(null);
   const [, start] = useTransition();
+  // Opened from the row's Send button: go straight to "Send to X?" so it's two taps total.
+  const asked = useRef(false);
+  useEffect(() => { if (autoAsk && sendable && !asked.current && text.trim()) { asked.current = true; askSend(); } });
   const who = it.counterparty?.replace(/^Claude: /, "");
   const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : isTool(it.source) ? `Reply in ${SRC[it.source!]}${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
 
@@ -145,6 +150,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const [open, setOpen] = useState<string | null>(focus ?? null);
   const [later, setLater] = useState<string | null>(null);
+  const [sendingId, setSendNow] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [, start] = useTransition();
@@ -210,14 +216,16 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             )}
             <Linked it={cur} />
             {replying === cur.id ? (
-              <Reply it={cur} canWrite={canWrite} canSend={canSend} onClose={() => setReplying(null)} onFinish={(a) => act(cur, a)} />
+              <Reply it={cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
               <button type="button" className="draft" onClick={() => setReplying(cur.id)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
             {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">Open in {SRC[cur.source ?? ""] ?? "source"} ↗</a> : null}
             <div className="tri-btns">
               <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>
-              <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>
+              {cur.draft_text && canSendIt(cur, canSend)
+                      ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) ? "Post…" : "Send…"}</button>
+                      : <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
               <button onClick={() => setLater(later === cur.id ? null : cur.id)}>Later</button>
               <button onClick={() => act(cur, "not_important")}>Not for me</button>
             </div>
@@ -281,13 +289,15 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   )}
                   <Linked it={it} />
                   {replying === it.id ? (
-                    <Reply it={it} canWrite={canWrite} canSend={canSend} onClose={() => setReplying(null)} onFinish={(a) => act(it, a)} />
+                    <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
                   ) : it.draft_text ? (
                     <button type="button" className="draft" onClick={() => setReplying(it.id)}><div className="h">Draft{where(it) ? ` · ${where(it)}` : ""} · tap to edit</div><pre>{it.draft_text}</pre></button>
                   ) : null}
                   <div className="btns">
                     {replying === it.id ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
-                    <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>
+                    {it.draft_text && canSendIt(it, canSend)
+                      ? <button className="primary" onClick={() => { setSendNow(it.id); setReplying(it.id); }}>{isTool(it.source) ? "Post…" : "Send…"}</button>
+                      : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
                     <button onClick={() => setLater(later === it.id ? null : it.id)}>Later</button>
                     <button onClick={() => act(it, "not_important")}>Not for me</button>
                     {it.source_url ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">Open in {SRC[it.source ?? ""] ?? "source"} ↗</a> : null}

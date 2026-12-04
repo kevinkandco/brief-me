@@ -16,10 +16,29 @@ import { getVercelOidcToken } from "@vercel/oidc";
  */
 export const canWriteNow = () => !!(process.env.ANTHROPIC_API_KEY || process.env.AI_GATEWAY_API_KEY || process.env.VERCEL);
 
-async function claude(): Promise<{ client: Anthropic; model: string }> {
-  if (process.env.ANTHROPIC_API_KEY) return { client: new Anthropic(), model: "claude-opus-5-5" };
+// Best first. Vercel's free AI Gateway tier refuses some models with a 403, so fall through
+// to the next one; once Gateway credit is added the best model is used with no code change.
+const GATEWAY_MODELS = (process.env.REPLY_MODELS ?? "anthropic/claude-opus-5.5,anthropic/claude-sonnet-5.5,anthropic/claude-haiku-5.5").split(",");
+
+type Params = Omit<Anthropic.MessageCreateParamsNonStreaming, "model">;
+
+async function ask(params: Params, only?: string) {
+  if (process.env.ANTHROPIC_API_KEY) {
+    const model = "claude-opus-5-5";
+    return { model, msg: await new Anthropic().messages.create({ ...params, model }) };
+  }
   const apiKey = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
-  return { client: new Anthropic({ apiKey, baseURL: "https://ai-gateway.vercel.sh" }), model: "anthropic/claude-opus-5.5" };
+  const client = new Anthropic({ apiKey, baseURL: "https://ai-gateway.vercel.sh" });
+  let last: unknown;
+  for (const model of only ? [only] : GATEWAY_MODELS) {
+    try {
+      return { model, msg: await client.messages.create({ ...params, model }) };
+    } catch (e) {
+      last = e;
+      if ((e as { status?: number })?.status !== 403) throw e;
+    }
+  }
+  throw last;
 }
 
 export async function saveReply(loopId: string, text: string) {
@@ -57,9 +76,7 @@ export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: 
     Object.keys(ctx).length ? `Notes: ${JSON.stringify(ctx)}` : "",
   ].filter(Boolean).join("\n");
 
-  const { client, model } = await claude();
-  const msg = await client.messages.create({
-    model,
+  const { msg } = await ask({
     max_tokens: 1200,
     system:
       "You draft replies for Kevin, a founder, in his voice: short, warm, direct, no filler, no sign-off flourishes. " +
@@ -77,8 +94,7 @@ export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: 
 }
 
 /** Tiny round trip to prove the app can reach Claude (used by /api/claude-check). */
-export async function pingClaude() {
-  const { client, model } = await claude();
-  const m = await client.messages.create({ model, max_tokens: 8, messages: [{ role: "user", content: "Reply with just: ok" }] });
+export async function pingClaude(only?: string) {
+  const { model, msg: m } = await ask({ max_tokens: 8, messages: [{ role: "user", content: "Reply with just: ok" }] }, only);
   return { model, text: m.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim() };
 }

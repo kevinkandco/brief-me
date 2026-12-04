@@ -20,9 +20,9 @@ export async function prepareSend(loopId: string) {
 }
 
 /** Sends only with the recipient Kevin just confirmed on screen. */
-export async function sendNow(loopId: string, text: string, confirmedTo: string) {
+export async function sendNow(loopId: string, text: string, confirmedTo: string, all = true) {
   try {
-    const r = await sendReply(loopId, text, confirmedTo);
+    const r = await sendReply(loopId, text, confirmedTo, all);
     revalidatePath("/");
     return r;
   } catch (e) {

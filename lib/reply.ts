@@ -116,7 +116,7 @@ export async function pingClaude(only?: string) {
   return { model, text: m.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim() };
 }
 
-type Target = { ok: boolean; to?: string; channel?: "gmail" | "claude" | Tool; later?: boolean; error?: string };
+type Target = { ok: boolean; to?: string; toAll?: string; cc?: string[]; channel?: "gmail" | "claude" | Tool; later?: boolean; error?: string };
 
 /**
  * What a send would do for this item, so the app can show it before Kevin confirms.
@@ -139,8 +139,8 @@ export async function sendTarget(loopId: string): Promise<Target> {
   }
   if (!row.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   if (!(await gmailConnected())) return { ok: false, error: "Connect Gmail in Settings first" };
-  const to = await replyRecipient(row.dedupe_key.slice(6), (row.context?.account as string | undefined) ?? null).catch(() => null);
-  return to ? { ok: true, channel: "gmail", to } : { ok: false, error: "Couldn't find who to reply to" };
+  const r = await replyRecipient(row.dedupe_key.slice(6), (row.context?.account as string | undefined) ?? null).catch(() => null);
+  return r ? { ok: true, channel: "gmail", to: r.to, toAll: r.toAll, cc: r.cc } : { ok: false, error: "Couldn't find who to reply to" };
 }
 
 /** Work tools: post the confirmed reply now with the tool's token, or hand it to the next check-in. */
@@ -171,7 +171,7 @@ async function postToTool(tool: Tool, loopId: string, body: string): Promise<{ o
  * Send Kevin's reply. Called only after he taps Send and then confirms the target on screen.
  * Gmail: the exact text goes into the thread's draft, then that draft is sent. Notion, Linear, Asana, GitHub: see postToTool.
  */
-export async function sendReply(loopId: string, text: string, confirmedTo: string): Promise<{ ok: boolean; later?: boolean; error?: string }> {
+export async function sendReply(loopId: string, text: string, confirmedTo: string, all = true): Promise<{ ok: boolean; later?: boolean; error?: string }> {
   const body = text.trim();
   if (!body) return { ok: false, error: "Nothing to send" };
   const db = sql();
@@ -187,7 +187,7 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
   }
   if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   const thread = row.dedupe_key.slice(6);
-  const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null, (row.context?.account as string | undefined) ?? null);
+  const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null, (row.context?.account as string | undefined) ?? null, all);
   // The recipient must still be the one Kevin confirmed; otherwise leave it as a draft.
   if (d.to.trim() !== confirmedTo.trim()) {
     await db`update loops set draft_text = ${body}, draft_url = ${d.url},

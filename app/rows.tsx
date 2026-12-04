@@ -59,10 +59,18 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   const sendable = canSendIt(it, canSend);
   const verb = isTool(it.source) ? "Post" : "Send";
   const [later, setLater] = useState(false);
+  const isMail = it.source === "gmail" && sendable;
+  const [rcpt, setRcpt] = useState<{ to: string; toAll: string; cc: string[] } | null>(null);
+  const [all, setAll] = useState(true);
+  useEffect(() => {
+    if (!isMail) return;
+    prepareSend(it.id).then((r) => { if (r.ok && "toAll" in r && r.to) { setRcpt({ to: r.to, toAll: r.toAll ?? r.to, cc: r.cc ?? [] }); setAll((r.cc ?? []).length > 0); } }).catch(() => {});
+  }, [isMail, it.id]);
   // Two steps on purpose: Send shows exactly who it goes to, and only the second tap sends.
   const askSend = () => {
     if (!text.trim()) return;
     setErr(null);
+    if (isMail && rcpt) { setTo(all && rcpt.cc.length ? rcpt.toAll : rcpt.to); setState("confirm"); return; }
     start(async () => {
       const r = await prepareSend(it.id);
       if (r.ok && r.to) { setTo(r.to); setLater(!!("later" in r && r.later)); setState("confirm"); } else { setErr(r.error ?? "Can't send this one"); setState("error"); }
@@ -72,7 +80,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     if (!to) return;
     setState("sending");
     start(async () => {
-      const r = await sendNow(it.id, text, to);
+      const r = await sendNow(it.id, text, to, isMail ? all && !!rcpt?.cc.length : true);
       if (r.ok) { setLater(!!("later" in r && r.later)); setState("sent"); } else { setErr(r.error ?? "Didn't send"); setState("error"); }
     });
   };
@@ -80,7 +88,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   const [, start] = useTransition();
   // Opened from the row's Send button: go straight to "Send to X?" so it's two taps total.
   const asked = useRef(false);
-  useEffect(() => { if (autoAsk && sendable && !asked.current && text.trim()) { asked.current = true; askSend(); } });
+  useEffect(() => { if (autoAsk && sendable && !asked.current && text.trim() && (!isMail || rcpt)) { asked.current = true; askSend(); } });
   const who = it.counterparty?.replace(/^Claude: /, "");
   const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : isTool(it.source) ? `Reply in ${SRC[it.source!]}${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
 
@@ -115,6 +123,17 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   return (
     <div className="reply">
       <div className="reply-h"><span>{label}</span><button type="button" className="x" onClick={onClose} aria-label="Close reply">Close</button></div>
+      {isMail ? (
+        <div className="rcpt">
+          <div className="rcpt-mode" role="group" aria-label="Reply or reply all">
+            <button type="button" className={!all || !rcpt?.cc.length ? "on" : ""} onClick={() => { setAll(false); if (state === "confirm") setState("idle"); }}>Reply</button>
+            <button type="button" className={all && rcpt?.cc.length ? "on" : ""} disabled={!rcpt?.cc.length} onClick={() => { setAll(true); if (state === "confirm") setState("idle"); }}>Reply all{rcpt?.cc.length ? ` (+${rcpt.cc.length})` : ""}</button>
+          </div>
+          <div className="rcpt-who">
+            {rcpt ? <><span><b>To</b> {rcpt.to}</span>{all && rcpt.cc.length ? <span><b>Cc</b> {rcpt.cc.join(", ")}</span> : null}</> : <span>Finding who&apos;s on the thread…</span>}
+          </div>
+        </div>
+      ) : null}
       <textarea value={text} onChange={(e) => { setText(e.target.value); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : "Write your reply, or let Claude draft one."} rows={5} autoFocus />
       <div className="reply-btns">
         <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>

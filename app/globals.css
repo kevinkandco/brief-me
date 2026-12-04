@@ -338,3 +338,11 @@ details.reopen-wrap[open]>summary b::after{content:" · Close"}
 .handled li a:hover{text-decoration:underline}
 .handled li small{display:block;color:var(--faint);font-size:12.5px}
 .nextup .t,.nextup .s{display:block}
+
+.rcpt{display:flex;flex-direction:column;gap:8px;margin:2px 0 10px}
+.rcpt-mode{display:inline-flex;align-self:flex-start;border:1px solid var(--line);border-radius:999px;padding:3px;gap:2px}
+.rcpt-mode button{border:0;background:transparent;border-radius:999px;padding:5px 12px;font-size:13px;color:var(--sub);cursor:pointer}
+.rcpt-mode button.on{background:var(--ink);color:var(--bg)}
+.rcpt-mode button:disabled{opacity:.45;cursor:default}
+.rcpt-who{display:flex;flex-direction:column;gap:3px;font-size:13px;color:var(--sub);line-height:18px}
+.rcpt-who b{font:600 10.5px/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-right:6px}

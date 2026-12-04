@@ -226,17 +226,21 @@ async function replyHeaders(acct: Acct, threadId: string) {
   const msgId = head(last, "Message-ID");
   const refs = [head(last, "References"), msgId].filter(Boolean).join(" ");
   // What the confirm step shows, and what the send checks against.
-  const shown = `${toList.join(", ")}${ccList.length ? ` (cc ${ccList.map(short).join(", ")})` : ""}`;
-  return { g, toList, ccList, subject, msgId, refs, shown };
+  const replyOnly = toList.join(", ");
+  const replyAll = `${replyOnly}${ccList.length ? ` (cc ${ccList.map(short).join(", ")})` : ""}`;
+  return { g, toList, ccList, subject, msgId, refs, replyOnly, replyAll, ccNames: ccList.map(short) };
 }
 
 /**
  * Put a reply-all in Gmail drafts, threaded under the latest message someone else sent.
  * Reuses the Brief Me draft for this thread, or any draft already sitting in the thread, so there's never a duplicate. Never sends.
  */
-export async function upsertReplyDraft(threadId: string, body: string, existingDraftId?: string | null, account?: string | null) {
+export async function upsertReplyDraft(threadId: string, body: string, existingDraftId?: string | null, account?: string | null, all = true) {
   const acct = await acctFor(account);
-  const { g, toList, ccList, subject, msgId, refs, shown } = await replyHeaders(acct, threadId);
+  const h = await replyHeaders(acct, threadId);
+  const { g, toList, subject, msgId, refs } = h;
+  const ccList = all ? h.ccList : [];
+  const shown = all ? h.replyAll : h.replyOnly;
   const raw = [
     `To: ${toList.join(", ")}`,
     ...(ccList.length ? [`Cc: ${ccList.join(", ")}`] : []),
@@ -262,7 +266,8 @@ export async function upsertReplyDraft(threadId: string, body: string, existingD
 
 /** Who a reply in this thread would go to, so the app can show it before Kevin confirms. */
 export async function replyRecipient(threadId: string, account?: string | null) {
-  return (await replyHeaders(await acctFor(account), threadId)).shown;
+  const h = await replyHeaders(await acctFor(account), threadId);
+  return { to: h.replyOnly, toAll: h.replyAll, cc: h.ccNames };
 }
 
 /** Send a Brief Me draft. Only ever called from Kevin's explicit, confirmed tap in the app. */

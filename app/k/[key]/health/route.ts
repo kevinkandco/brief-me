@@ -7,7 +7,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ key: string }>
   try {
     const [r] = await sql()<{ loops: number; briefs: number }[]>`
       select (select count(*) from loops)::int as loops, (select count(*) from briefs)::int as briefs`;
-    return Response.json({ ok: true, db: r, audio: Boolean(process.env.ELEVENLABS_API_KEY), push: Boolean(process.env.NTFY_TOPIC) });
+    return Response.json({ ok: true, db: r, audio: Boolean(process.env.ELEVENLABS_API_KEY), push: true });
   } catch (e) {
     return Response.json({ ok: false, error: (e as Error).message }, { status: 500 });
   }

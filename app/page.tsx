@@ -1,6 +1,8 @@
 import { Nav } from "./nav";
 import { makeAudio, setMode } from "./actions";
 import { Listen } from "./listen";
+import { Alerts } from "./alerts";
+import { vapidPublicKey } from "@/lib/notify";
 import { Rows, Calls, type RowCall, type RowItem } from "./rows";
 import { awayState, fmtTime, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
@@ -32,6 +34,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
   const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5), awayState(), trustRecord()]);
   const beat = heartbeat(profile);
+  const vapidKey = await vapidPublicKey();
   const peek = !!away?.live && peekParam !== undefined;
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled'
@@ -74,6 +77,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       <p className={`meta-line ${beat.late ? "late" : ""}`}>
         {beat.last ? `Checked ${fmtTime(beat.last)}` : "No check yet"} · Next {fmtTime(beat.next)}{beat.late ? " · A check is late" : ""}
       </p>
+      {vapidKey ? <Alerts compact vapidKey={vapidKey} /> : null}
 
       {away && !away.live ? (
         <>

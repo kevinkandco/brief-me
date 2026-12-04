@@ -202,3 +202,8 @@ input:focus,textarea:focus{outline:none;border-color:var(--green)}
 .calm-btns{display:flex;gap:8px;margin-top:14px;align-items:center}
 .calm-btns form{margin:0}
 .peekbar{margin:22px 0 0;padding:10px 12px;border-radius:10px;background:var(--mint2);color:var(--green);font-size:13.5px;font-weight:600}
+
+/* Alerts opt-in */
+.alerts{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:12px 0 4px}
+.alerts .fine{margin:0}
+.alerts.compact{margin-top:14px}

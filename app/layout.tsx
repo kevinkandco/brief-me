@@ -1,7 +1,12 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 
-export const metadata: Metadata = { title: "Brief Me", description: "Go offline. Brief Me keeps watch." };
+export const metadata: Metadata = {
+  title: "Brief Me",
+  description: "Go offline. Brief Me keeps watch.",
+  appleWebApp: { capable: true, title: "Brief Me", statusBarStyle: "default" },
+  icons: { icon: "/icon-192.png", apple: "/apple-touch-icon.png" },
+};
 export const viewport: Viewport = { themeColor: "#FFFFFF" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

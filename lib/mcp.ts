@@ -230,10 +230,15 @@ export function registerTools(server: McpServer) {
         await log("would_interrupt");
         return json({ sent: false, logged_as: "would_interrupt", why: "inside cooldown" });
       }
-      const ok = await pushToPhone("Brief Me", message, loop_id ? `${base()}/?item=${loop_id}` : source_url || `${base()}/`);
-      await log(ok ? "notified" : "would_interrupt");
+      const ok = (await pushToPhone("Brief Me", message, loop_id ? `${base()}/?item=${loop_id}` : source_url || `${base()}/`, loop_id)) > 0;
+      if (ok) {
+        // Already sent, so mark it pushed and the database trigger won't send it twice.
+        await db`insert into events (user_id, type, summary, reason, loop_id, source_url, model, pushed_at)
+                 values (${USER_ID}, 'notified', ${message}, ${reason}, ${loop_id ?? null}, ${source_url ?? null}, ${model ?? null}, now())`
+          .catch(() => log("notified"));
+      } else await log("would_interrupt");
       if (ok) await db`update profiles set last_notified_at = now() where user_id = ${USER_ID}`;
-      return json({ sent: ok, why: ok ? undefined : "no notification channel configured" });
+      return json({ sent: ok, why: ok ? undefined : "alerts are not turned on in the Brief Me app yet" });
     }
   );
 

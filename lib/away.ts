@@ -8,7 +8,7 @@ import { sql, USER_ID, type Profile } from "./db";
 const TZ = "America/Los_Angeles";
 // Matches the check-in schedule: these minutes past each hour, FIRST_HOUR to LAST_HOUR Pacific.
 // Change CHECK_MINUTES when the scheduled check-in's cron changes.
-const CHECK_MINUTES = [37], FIRST_HOUR = 8, LAST_HOUR = 21;
+const CHECK_MINUTES = [7, 27, 47], FIRST_HOUR = 8, LAST_HOUR = 21;
 const GAP_MIN = CHECK_MINUTES.length > 1 ? 60 / CHECK_MINUTES.length : 60;
 
 function ptParts(d: Date) {

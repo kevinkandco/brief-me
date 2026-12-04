@@ -1,6 +1,7 @@
 import { Nav } from "../nav";
 import { forget, saveProfile, teach, testAlert } from "../actions";
-import { sql, USER_ID } from "@/lib/db";
+import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
+import { Alerts } from "../alerts";
 import { getProfile } from "@/lib/db";
 import { getLessons } from "@/lib/triage";
 
@@ -8,26 +9,10 @@ export const dynamic = "force-dynamic";
 
 const KIND: Record<string, string> = { noise: "Noise", matters: "Matters", interrupt: "Interrupt", dont_interrupt: "Don't interrupt", voice: "Voice", other: "Rule" };
 
-type Live = { gmail: { email?: string; watch_expires?: number; refresh_token?: string } | null; lastGmail: Date | null; lastSlack: Date | null };
-async function liveState(): Promise<Live | null> {
-  try {
-    const db = sql();
-    const [g] = await db<{ data: Live["gmail"] }[]>`select data from integrations where user_id = ${USER_ID} and provider = 'google'`;
-    const [r] = await db<{ gmail: Date | null; slack: Date | null }[]>`
-      select max(created_at) filter (where provider = 'gmail') as gmail, max(created_at) filter (where provider = 'slack') as slack
-      from seen_messages where user_id = ${USER_ID}`;
-    return { gmail: g?.data ?? null, lastGmail: r?.gmail ?? null, lastSlack: r?.slack ?? null };
-  } catch {
-    return null; // migration 0006 not applied yet
-  }
-}
-const t = (d: Date | null) => (d ? new Date(d).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : "nothing yet");
-
-export default async function Settings({ searchParams }: { searchParams: Promise<{ live?: string; alert?: string }> }) {
-  const { live: justConnected, alert } = await searchParams;
+export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string }> }) {
+  const { alert } = await searchParams;
   const profile = await getProfile();
-  const live = await liveState();
-  const ntfy = process.env.NTFY_TOPIC;
+  const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
   const lessons = await getLessons();
   const host = process.env.PUBLIC_BASE_URL || "https://brief-me-beige.vercel.app";
   const connectorUrl = `${host}/k/${process.env.BRIEFME_KEY ?? ""}/mcp`;
@@ -70,16 +55,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </form>
       </details>
 
-      <details className="brief" style={{ marginTop: 10 }} open={!!justConnected || !!alert}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Live watch</span>{live?.gmail?.refresh_token ? "Gmail is live" : "Real-time Gmail and Slack"}</summary>
-        {live === null ? <p>Run the 0006 database update first, then this lights up.</p> : (
-          <>
-            <p><b>Gmail</b> · {live.gmail?.refresh_token ? `Live for ${live.gmail.email ?? "your inbox"}. Last message triaged: ${t(live.lastGmail)}.` : "Not connected."}{live.gmail?.refresh_token ? null : <> <a href="/api/google/connect">Connect Gmail →</a></>}</p>
-            <p><b>Slack</b> · {process.env.SLACK_SIGNING_SECRET ? `Listening. Last DM or mention triaged: ${t(live.lastSlack)}.` : "Not set up yet."}</p>
-          </>
-        )}
-        <p><b>Phone alerts</b> · {ntfy ? <>Install the free ntfy app and subscribe to <code style={{ userSelect: "all" }}>{ntfy}</code> (or open <a href={`https://ntfy.sh/${ntfy}`} target="_blank" rel="noreferrer">ntfy.sh/{ntfy}</a>).</> : "Not set up yet."}</p>
-        {ntfy ? (
+      <details className="brief" style={{ marginTop: 10 }} open={!!alert}>
+        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Alerts</span>{devices ? `On for ${devices} ${devices === 1 ? "device" : "devices"}` : "Buzz my phone when something can't wait"}</summary>
+        {devices === null ? <p>One database update is still needed before alerts can be saved.</p> : null}
+        <Alerts vapidKey={vapidKey} />
+        {devices ? (
           <form action={testAlert} style={{ paddingBottom: 14 }}>
             <button type="submit">{alert === "sent" ? "Sent. Check your phone" : alert === "failed" ? "Didn't go through. Try again" : "Send a test alert"}</button>
           </form>

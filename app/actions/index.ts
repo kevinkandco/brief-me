@@ -90,7 +90,18 @@ export async function makeAudio(formData: FormData) {
 
 export async function testAlert() {
   const { pushToPhone } = await import("@/lib/notify");
-  const ok = await pushToPhone("Brief Me", "Test alert. This is how I'll reach you when something can't wait.", process.env.PUBLIC_BASE_URL);
+  const n = await pushToPhone("Brief Me", "Test alert. This is how I'll reach you when something can't wait.", process.env.PUBLIC_BASE_URL);
   const { redirect } = await import("next/navigation");
-  redirect(`/settings?alert=${ok ? "sent" : "failed"}`);
+  redirect(`/settings?alert=${n > 0 ? "sent" : "failed"}`);
+}
+
+export async function subscribePush(sub: { endpoint: string; keys?: Record<string, string> }) {
+  const { saveSubscription } = await import("@/lib/notify");
+  if (!sub?.endpoint?.startsWith("https://")) return { ok: false };
+  try {
+    await saveSubscription(sub);
+    return { ok: true };
+  } catch {
+    return { ok: false, why: "setup" };
+  }
 }

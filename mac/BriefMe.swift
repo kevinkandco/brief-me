@@ -19,6 +19,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         status.button?.title = "◐"
         status.button?.action = #selector(toggle)
         status.button?.target = self
+        status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
 
         // The main window: a floating panel that stays above other windows and keeps its sign-in between launches.
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 720),

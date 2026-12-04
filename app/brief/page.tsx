@@ -44,7 +44,7 @@ export default async function BriefPage() {
         ) : null}
       </header>
 
-      <article className="brief-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.body_md) }} />
+      <article className="brief-body" dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.body_md.replace(/\n#{2,3} Handled[\s\S]*$/i, "\n")) }} />
 
       {sent.length || closedMine.length || closedAuto.length || filtered.length ? (
         <section className="b-sec">
@@ -52,7 +52,7 @@ export default async function BriefPage() {
           {sent.length ? (
             <details>
               <summary><span>You sent from Brief Me</span><span className="n">{sent.length}</span></summary>
-              <ul>{sent.map((s, i) => <li key={i}>{s.summary.replace(/^Sent your reply to /, "Reply to ").replace(/^Posted your /, "")}</li>)}</ul>
+              <ul>{sent.map((s, i) => <li key={i}>{s.summary.replace(/^Sent your reply to /, "Reply to ").replace(/^Posted your /, "").replace(/\s*<[^>]+>/, "")}</li>)}</ul>
             </details>
           ) : null}
           {closedMine.length ? (

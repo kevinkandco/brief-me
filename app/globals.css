@@ -446,3 +446,4 @@ h1{font-size:26px;line-height:32px;letter-spacing:-.02em;font-weight:650;margin:
 @media (max-width:520px){.waitlist li{flex-wrap:wrap}.waitlist .who{flex-basis:100%}}
 .primary{background:var(--green2)}
 html[data-theme=dark] .primary{background:linear-gradient(135deg,#1B5862,#277F64)}
+.ask-box input{text-align:left}.calmhome .ask{margin-top:2px}

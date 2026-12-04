@@ -1,33 +1,61 @@
 import { Nav } from "../nav";
-import { saveProfile } from "../actions";
+import { forget, saveProfile, teach } from "../actions";
 import { getProfile } from "@/lib/db";
+import { getLessons } from "@/lib/triage";
 
 export const dynamic = "force-dynamic";
 
+const KIND: Record<string, string> = { noise: "Noise", matters: "Matters", interrupt: "Interrupt", dont_interrupt: "Don't interrupt", voice: "Voice", other: "Rule" };
+
 export default async function Settings() {
   const profile = await getProfile();
-  const host = process.env.PUBLIC_BASE_URL ?? "";
+  const lessons = await getLessons();
+  const host = process.env.PUBLIC_BASE_URL || "https://brief-me-beige.vercel.app";
   const connectorUrl = `${host}/k/${process.env.BRIEFME_KEY ?? ""}/mcp`;
   return (
     <main className="shell">
       <Nav on="settings" profile={profile} />
-      <h1>What matters</h1>
-      <p className="sub">Brief Me reads this before every run. Write it the way you&apos;d brief a chief of staff. It also suggests edits from your grades.</p>
-      <form action={saveProfile}>
-        <textarea name="judgment_md" defaultValue={profile.judgment_md} aria-label="Judgment profile" />
-        <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", margin: "14px 0" }}>
-          <label><input type="checkbox" name="shadow_mode" defaultChecked={profile.shadow_mode} /> Shadow mode (log interrupts, don&apos;t send)</label>
-          <label>Cooldown <input type="number" name="cooldown_minutes" defaultValue={profile.cooldown_minutes} min={5} style={{ width: 80 }} /> min</label>
-        </div>
-        <button className="primary" type="submit">Save</button>
+      <div className="eyebrow">What I know</div>
+      <h1>{lessons.length ? `${lessons.length} things I've learned about you` : "Teach me what matters"}</h1>
+      <p className="sub">Every time you mark something not important, grade a call, or tell Claude a rule, it lands here. I read this before every check-in.</p>
+
+      <form action={teach} style={{ display: "flex", gap: 8 }}>
+        <input type="text" name="rule" placeholder="e.g. Anything from my accountant matters" style={{ flex: 1 }} aria-label="New rule" />
+        <button className="primary" type="submit">Teach</button>
       </form>
 
-      <div className="label">Connect to Claude</div>
-      <p className="fine">
-        In Claude, go to Settings, Connectors, Add custom connector, and paste this URL. Then install the Brief Me skill and schedule it.
-      </p>
-      <p className="fine"><code style={{ wordBreak: "break-all", userSelect: "all" }}>{connectorUrl}</code>
-      </p>
+      {lessons.length ? (
+        <div style={{ marginTop: 18 }}>
+          {lessons.map((l) => (
+            <form action={forget} className="lesson" key={l.id}>
+              <input type="hidden" name="id" value={l.id} />
+              <small>{KIND[l.kind] ?? "Rule"}</small>
+              <span>{l.rule}</span>
+              <button type="submit" style={{ border: 0, padding: "4px 8px" }} aria-label={`Forget: ${l.rule}`}>Forget</button>
+            </form>
+          ))}
+        </div>
+      ) : (
+        <p className="empty" style={{ marginTop: 18 }}>Nothing yet. Triage a few items and I&apos;ll start learning.</p>
+      )}
+
+      <details className="brief" style={{ marginTop: 34 }}>
+        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Your brief to me</span>Who matters, what&apos;s noise, when to interrupt</summary>
+        <form action={saveProfile} style={{ paddingBottom: 16 }}>
+          <textarea name="judgment_md" defaultValue={profile.judgment_md} aria-label="Judgment profile" />
+          <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", margin: "14px 0" }}>
+            <label className="fine"><input type="checkbox" name="shadow_mode" defaultChecked={profile.shadow_mode} /> Shadow mode (log interrupts, don&apos;t buzz)</label>
+            <label className="fine">Cooldown <input type="number" name="cooldown_minutes" defaultValue={profile.cooldown_minutes} min={5} style={{ width: 80 }} /> min</label>
+          </div>
+          <button className="primary" type="submit">Save</button>
+        </form>
+      </details>
+
+      <details className="brief" style={{ marginTop: 10 }}>
+        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Use me in Claude</span>Add Brief Me as a connector</summary>
+        <p>In Claude, open Settings, Connectors, Add custom connector, and paste this URL. Then say &ldquo;triage&rdquo; or &ldquo;what needs me?&rdquo; in any chat.</p>
+        <p><code style={{ wordBreak: "break-all", userSelect: "all", fontSize: 12.5 }}>{connectorUrl}</code></p>
+      </details>
     </main>
   );
 }

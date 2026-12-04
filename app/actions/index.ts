@@ -1,8 +1,33 @@
 "use server";
 
-import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
+import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
+
+export async function triage(loopId: string, action: string, snooze?: string) {
+  if (!(ACTIONS as readonly string[]).includes(action)) return { ok: false };
+  const r = await applyAction(loopId, action as TriageAction, "app", { snooze });
+  revalidatePath("/");
+  return { ok: r.ok, lesson: !!r.lesson_id };
+}
+
+export async function grade(eventId: string, value: "right" | "wrong") {
+  const r = await gradeCall(eventId, value, null, "app");
+  revalidatePath("/");
+  revalidatePath("/away");
+  return r;
+}
+
+export async function teach(formData: FormData) {
+  const rule = String(formData.get("rule") ?? "").trim();
+  if (rule.length >= 3) await addLesson(rule, String(formData.get("kind") || "other"), "user");
+  revalidatePath("/settings");
+}
+
+export async function forget(formData: FormData) {
+  await forgetLesson(String(formData.get("id")));
+  revalidatePath("/settings");
+}
 
 export async function gradeEvent(formData: FormData) {
   const id = String(formData.get("id"));

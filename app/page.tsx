@@ -1,84 +1,82 @@
 import { Nav } from "./nav";
-import { closeLoop, makeAudio } from "./actions";
+import { makeAudio } from "./actions";
 import { Listen } from "./listen";
-import { getProfile, RANK, sql, USER_ID, type Brief, type Loop } from "@/lib/db";
+import { Deck, type DeckCall, type DeckItem } from "./deck";
+import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
+import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import { renderMarkdown } from "@/lib/md";
 
 export const dynamic = "force-dynamic";
 
-const KIND: Record<Loop["kind"], string> = { you_owe: "You owe", they_owe: "Waiting on", prep: "Prep", fyi: "FYI" };
-const fmt = (d: Date) =>
-  new Date(d).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+const TZ = "America/Los_Angeles";
+const ago = (d: Date) => {
+  const h = (Date.now() - new Date(d).getTime()) / 3600_000;
+  if (h < 1) return "just now";
+  if (h < 24) return `${Math.round(h)}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+};
+const greet = () => {
+  const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+};
 
-export default async function Today() {
+export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
+  const { item: focus } = await searchParams;
   const db = sql();
   const profile = await getProfile();
   const [brief] = await db<Brief[]>`
     select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
     from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
-  const loops = await db<Loop[]>`select * from loops where user_id = ${USER_ID} and status in ('open','waiting') limit 200`;
-  const onYou = loops.filter((l) => l.status === "open" && l.kind !== "they_owe" && l.kind !== "fyi").sort((a, b) => RANK[a.urgency] - RANK[b.urgency]);
-  const waiting = loops.filter((l) => l.status === "waiting" || l.kind === "they_owe");
+  const [queue, waiting, calls] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5)]);
   const handled = await db<{ summary: string }[]>`
-    select summary from events where user_id = ${USER_ID} and type in ('handled','draft')
-    and created_at > now() - interval '24 hours' order by created_at desc limit 12`;
+    select summary from events where user_id = ${USER_ID} and type = 'handled'
+    and created_at > now() - interval '36 hours' order by created_at desc limit 8`;
+
+  const items: DeckItem[] = queue.map((l) => ({
+    id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
+    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
+    due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
+    age: ago(l.first_seen_at),
+  }));
+  const deckCalls: DeckCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
+  const name = profile.display_name?.split(" ")[0] ?? "";
+  const headline = items.length
+    ? `${items.length} ${items.length === 1 ? "thing needs" : "things need"} you.`
+    : "Nothing needs you.";
 
   return (
     <main className="shell">
       <Nav on="today" profile={profile} />
-      {brief ? (
-        <>
-          <h1>{brief.headline ?? "Your brief"}</h1>
-          <p className="sub">{fmt(brief.created_at)}{profile.last_run_at ? ` · last checked ${fmt(profile.last_run_at)}` : ""}</p>
-          {brief.has_audio ? (
-            <audio controls preload="none" src={`/audio/${brief.id}`} style={{ width: "100%" }} />
-          ) : brief.spoken_text && process.env.ELEVENLABS_API_KEY ? (
-            <form action={makeAudio}>
-              <input type="hidden" name="id" value={brief.id} />
-              <button className="primary" type="submit">▶ Make the audio brief</button>
-            </form>
-          ) : brief.spoken_text ? (
-            <Listen text={brief.spoken_text} />
-          ) : null}
-        </>
-      ) : (
-        <>
-          <h1>No brief yet</h1>
-          <p className="sub">Your first one appears here after Claude runs Brief Me.</p>
-        </>
-      )}
+      <div className="eyebrow">{greet()}{name ? `, ${name}` : ""}</div>
+      <h1>{headline}</h1>
+      <p className="sub">
+        {brief?.headline && brief.headline !== headline ? `${brief.headline} ` : ""}
+        {profile.last_run_at ? `Last checked ${new Date(profile.last_run_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}.` : ""}
+      </p>
 
-      <div className="label">Needs you <span className="n">{onYou.length}</span></div>
-      {onYou.length ? (
-        <ul className="rows">
-          {onYou.slice(0, 8).map((l) => (
-            <li className="row" key={l.id}>
-              <form action={closeLoop}>
-                <input type="hidden" name="id" value={l.id} />
-                <button className="check" title="Mark done" aria-label={`Mark done: ${l.title}`} />
-              </form>
-              <div className="main">
-                <div className="t">{l.source_url ? <a href={l.source_url} target="_blank" rel="noreferrer">{l.title}</a> : l.title}</div>
-                <div className="w">{[l.counterparty, l.source, l.why].filter(Boolean).join(" · ")}</div>
-              </div>
-              <span className={`tag ${l.urgency}`}>{l.urgency === "now" ? "Now" : KIND[l.kind]}</span>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="empty">Nothing needs you right now.</p>
-      )}
+      {brief ? (
+        <div className="hero">
+          {brief.has_audio ? (
+            <audio controls preload="none" src={`/audio/${brief.id}`} />
+          ) : brief.spoken_text && process.env.ELEVENLABS_API_KEY ? (
+            <form action={makeAudio}><input type="hidden" name="id" value={brief.id} /><button className="primary" type="submit">Make the audio brief</button></form>
+          ) : brief.spoken_text ? (
+            <Listen text={brief.spoken_text} label="Listen to your brief · 1 min" />
+          ) : null}
+        </div>
+      ) : null}
+
+      <Deck items={items} calls={deckCalls} focus={focus} />
 
       {waiting.length ? (
         <>
           <div className="label">Waiting on others <span className="n">{waiting.length}</span></div>
           <ul className="rows">
-            {waiting.slice(0, 6).map((l) => (
-              <li className="row" key={l.id}>
-                <div className="main">
-                  <div className="t">{l.title}</div>
-                  <div className="w">{[l.counterparty, l.why].filter(Boolean).join(" · ")}</div>
-                </div>
+            {waiting.map((w) => (
+              <li className="row" key={w.id}>
+                <span className="who">{w.counterparty ?? ""}</span>
+                <div className="main"><div className="t">{w.title}</div></div>
+                <span className="fine" style={{ fontFamily: "var(--mono)", fontSize: 10.5 }}>{ago(w.first_seen_at).toUpperCase()}</span>
               </li>
             ))}
           </ul>
@@ -86,22 +84,22 @@ export default async function Today() {
       ) : null}
 
       {handled.length ? (
-        <>
-          <div className="label">Handled for you <span className="n">{handled.length}</span></div>
-          <ul className="rows">
-            {handled.map((h, i) => (
-              <li className="row" key={i}><div className="w">{h.summary}</div></li>
-            ))}
-          </ul>
-        </>
+        <details className="brief" style={{ marginTop: 28 }}>
+          <summary><span className="eyebrow" style={{ marginRight: 10 }}>Handled</span>{handled[0].summary}{handled.length > 1 ? ` +${handled.length - 1} more` : ""}</summary>
+          <ul>{handled.map((h, i) => <li key={i}>{h.summary}</li>)}</ul>
+        </details>
       ) : null}
 
       {brief ? (
-        <>
-          <div className="label">Full brief</div>
-          <div className="brief" dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.body_md) }} />
-        </>
+        <details className="brief" style={{ marginTop: 10 }}>
+          <summary><span className="eyebrow" style={{ marginRight: 10 }}>Full brief</span>{new Date(brief.created_at).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: TZ })}</summary>
+          <div dangerouslySetInnerHTML={{ __html: renderMarkdown(brief.body_md) }} />
+        </details>
       ) : null}
+
+      <p className="fine" style={{ marginTop: 36, textAlign: "center" }}>
+        You can also say &ldquo;triage&rdquo; to Claude. Every choice, here or there, teaches Brief Me what matters.
+      </p>
     </main>
   );
 }

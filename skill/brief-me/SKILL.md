@@ -1,6 +1,6 @@
 ---
 name: brief-me
-description: Run Brief Me. Read the user's connected Gmail, Slack, Calendar and task tools, update their open loops, decide whether anything truly needs them now, and publish the brief. Use for the scheduled morning brief, focus/away check-ins, and "what needs me?".
+description: Run Brief Me. Read the user's connected Gmail, Slack, Calendar and task tools, update their open loops, decide whether anything truly needs them now, and publish the brief. Use for the scheduled morning brief, focus/away check-ins, "triage", "what needs me?", and when the user teaches a rule about what matters.
 ---
 
 # Brief Me
@@ -13,21 +13,22 @@ All state lives on the **Brief Me connector**. The user's sources are read throu
 
 - **Morning brief** (scheduled, weekday mornings): do every step and publish with `post_brief` kind `morning`.
 - **Check-in** (scheduled every 30–60 min): call `get_state` first. If `profile.mode` is null and it's outside work hours, call `mark_run` and stop. Otherwise do steps 1–7 and end with `mark_run`. If the user's mode just ended (they're back), publish a `back_from_away` brief instead.
-- **"What needs me?"** asked in chat: call `open_loops` and answer from it. Only read sources if they ask for fresh information.
+- **"Triage", "what needs me?", "clear my list"** in chat: call `triage_queue`. Claude shows an interactive card; the user acts on each item there. If no card appears (text-only client), go one item at a time: title, who, why, the draft if any, then ask "done, snooze, not important, or approve the draft?" and call `triage_item` with their answer. Keep it to one short message per item. Only read sources if they ask for fresh information.
+- **A correction or rule** ("never tell me about Coinbase", "anything from my accountant matters", "don't sign off with Cheers"): call `teach` with the general rule. If it's about a specific item, call `triage_item` with `not_important` or `should_interrupt` and pass the rule as `lesson`.
 
 ## Steps
 
-1. **Load state** with `get_state`: the judgment profile (`judgment_md`), mode, `shadow_mode`, `last_run_at`, open loops, recent feedback. Read `recent_feedback` closely. It is the user telling you where your judgment was off.
+1. **Load state** with `get_state`: `lessons`, the judgment profile (`judgment_md`), mode, `shadow_mode`, `last_run_at`, open loops, recent feedback. **Lessons come first**: they are rules learned from the user's own triage and corrections, and they override the profile and your defaults. A lesson phrased as an example ("Didn't need me: Redfin price drop") means: treat similar items the same way.
 2. **Read what changed since `last_run_at`** (or the last 24 hours on the first run): every connected Gmail account (search `newer_than` / after the timestamp, skip Promotions and Social unless the profile says otherwise), Slack DMs, mentions and threads the user is in, today's and tomorrow's calendar, items assigned to or mentioning the user in task tools, and meeting notes if connected. Open a thread when the subject alone doesn't tell you who's waiting on whom.
 3. **Update loops.** A loop is anything that costs the user if dropped:
    - `you_owe`: a reply, approval, decision or deliverable someone is waiting on
    - `they_owe`: something promised to the user (status `waiting`)
    - `prep`: a meeting or deadline that needs preparation
    - `fyi`: real news worth knowing, no action
-   Write with `upsert_loops` using stable `dedupe_key`s (`gmail:<threadId>`, `slack:<channel>:<thread_ts>`, `cal:<eventId>`, `asana:<taskId>`), to-do phrasing for `title`, and a `source_url` whenever the connector gives one. Merge the same topic across tools into one loop. Close loops with `close_loops` when you see evidence: the user replied, the task moved, the meeting passed.
+   Write with `upsert_loops` using stable `dedupe_key`s (`gmail:<threadId>`, `slack:<channel>:<thread_ts>`, `cal:<eventId>`, `asana:<taskId>`), to-do phrasing for `title`, a `summary` of what was actually said (1–3 sentences, so the user can decide without opening the source), a `category`, and a `source_url` whenever the connector gives one. Loops the user dropped or snoozed stay that way; don't re-raise them unless something new happened. Merge the same topic across tools into one loop. Close loops with `close_loops` when you see evidence: the user replied, the task moved, the meeting passed.
 4. **Sort, then judge.** First pass every new item through `classify_items` (id = its dedupe_key, text = sender, subject and first lines). Trust confident `noise`. Read every item with `escalate: true` yourself. Then judge each one: `now` (can't wait until the next brief), `today`, `later`, handled, or noise. The profile wins over the first pass. Finish with `record_final_calls` listing your bucket for every item you classified. When it's silent, call `find_similar_calls` and follow how the user graded similar calls. Receipts, promotions, newsletters, automated notices and FYIs are never `now`.
-5. **Interrupt calls.** If the user is in a mode (focus, away, offline, vacation) and an item is `now`, call `notify` with one sentence: who, what, why it can't wait. In shadow mode the server logs it as a would-interrupt for the user to grade, which is expected. Never call `notify` for the same item twice.
-6. **Draft, never send.** For `you_owe` replies where the answer is clear from context, create a draft in the user's own Gmail (reply in-thread) in their voice, then `log_event` type `draft`. Never send anything.
+5. **Interrupt calls.** If the user is in a mode (focus, away, offline, vacation) and an item is `now`, call `notify` with one sentence: who, what, why it can't wait, and its `loop_id` so the alert opens that item. In shadow mode the server logs it as a would-interrupt for the user to grade, which is expected. Never call `notify` for the same item twice.
+6. **Draft, never send.** For `you_owe` replies where the answer is clear from context, create a draft in the user's own Gmail (reply in-thread) in their voice and any `voice` lessons, then save its text on the loop (`upsert_loops` with `draft_text` and `draft_url`) so the user can approve it from triage, and `log_event` type `draft`. Never send anything.
 7. **Handle the rest quietly.** Only take actions the profile allows (for example archiving promotions or labeling receipts). `log_event` type `handled` for each, batched ("Archived 11 promotions in kevin@…").
 8. **Publish** with `post_brief` (morning and back-from-away only):
    - `headline`: "3 things need you. I handled 19."

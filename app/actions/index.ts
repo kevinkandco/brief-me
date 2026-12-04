@@ -121,6 +121,8 @@ export async function setMode(formData: FormData) {
   }
   revalidatePath("/away");
   revalidatePath("/");
+  const { redirect } = await import("next/navigation");
+  redirect("/");
 }
 
 export async function saveProfile(formData: FormData) {
@@ -184,4 +186,13 @@ export async function setTheme(formData: FormData) {
   if (v === "light" || v === "dark") jar.set("bm_theme", v, { maxAge: 60 * 60 * 24 * 365, path: "/", sameSite: "lax" });
   else jar.delete("bm_theme");
   revalidatePath("/", "layout");
+}
+
+/** "I'm caught up": remember which brief Kevin finished (this device), then go back to calm. */
+export async function caughtUp(formData: FormData) {
+  const { cookies } = await import("next/headers");
+  const { redirect } = await import("next/navigation");
+  const id = String(formData.get("brief") ?? "");
+  if (id) (await cookies()).set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
+  redirect("/");
 }

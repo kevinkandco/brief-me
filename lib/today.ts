@@ -1,0 +1,99 @@
+import { after } from "next/server";
+import { synthesize } from "@/lib/audio";
+import { sinceBrief } from "@/lib/compose";
+import { awayState, heartbeat, trustRecord } from "@/lib/away";
+import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
+import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
+import type { RowCall, RowItem } from "@/app/rows";
+
+export const TZ = "America/Los_Angeles";
+export const ago = (d: Date) => {
+  const h = (Date.now() - new Date(d).getTime()) / 3600_000;
+  if (h < 1) return "just now";
+  if (h < 24) return `${Math.round(h)}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+};
+export const partOfDay = () => {
+  const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
+  return h < 12 ? "morning" : h < 18 ? "afternoon" : "evening";
+};
+export const clock = (d: Date | string) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+export const plural = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+
+// Closed by Kevin's own tap (triage in the app, in Claude, or on his phone), vs. closed by Brief Me with evidence.
+export const closedByKevin = (reason: string | null) => !!reason && /^(Done |Draft approved |Not important \(you said)/.test(reason);
+
+/** Everything the calm, brief and triage screens need, loaded once. */
+export async function loadToday() {
+  const db = sql();
+  const profile = await getProfile();
+  const [brief] = await db<Brief[]>`
+    select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
+    from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
+  const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5), awayState(), trustRecord()]);
+  const beat = heartbeat(profile);
+
+  // Briefs written by the check-in arrive without audio: voice the newest one once, in the background.
+  if (brief && !brief.has_audio && brief.spoken_text && process.env.ELEVENLABS_API_KEY) {
+    const id = brief.id, text = brief.spoken_text;
+    after(async () => {
+      const [claimed] = await db<{ n: number }[]>`
+        insert into events (user_id, type, summary) select ${USER_ID}, 'run', ${`voicing:${id}`}
+        where not exists (select 1 from events where user_id = ${USER_ID} and type = 'run' and summary = ${`voicing:${id}`})
+        returning 1 as n`;
+      if (claimed) await synthesize(id, text).catch(() => false);
+    });
+  }
+
+  const newer = brief ? await sinceBrief(brief.created_at) : [];
+  const filtered = await db<{ summary: string; created_at: Date }[]>`
+    select summary, created_at from events where user_id = ${USER_ID} and type = 'handled'
+    and summary not like 'Sent your%' and summary not like 'Posted your%'
+    and created_at > now() - interval '36 hours' order by created_at desc limit 10`;
+  const sent = await db<{ summary: string; created_at: Date }[]>`
+    select summary, created_at from events where user_id = ${USER_ID} and type = 'handled'
+    and (summary like 'Sent your%' or summary like 'Posted your%')
+    and created_at > now() - interval '36 hours' order by created_at desc limit 10`;
+  const closed = await db<{ id: string; title: string; closed_reason: string | null; source_url: string | null; counterparty: string | null; source: string | null; did: string | null }[]>`
+    select id, title, closed_reason, source_url, counterparty, source, context->>'did' as did from loops where user_id = ${USER_ID} and status in ('closed','dropped')
+    and closed_at > now() - interval '36 hours' order by closed_at desc limit 16`;
+
+  const all: RowItem[] = queue.map((l) => ({
+    id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
+    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
+    due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
+    age: ago(l.first_seen_at),
+    context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
+  }));
+  // One row per topic: the most urgent item leads, the rest ride along as connected sources.
+  const byTopic = new Map<string, RowItem>();
+  const grouped: RowItem[] = [];
+  for (const it of all) {
+    const t = it.context?.topic?.trim().toLowerCase();
+    const lead = t ? byTopic.get(t) : undefined;
+    if (lead) {
+      (lead.linked ??= []).push({ id: it.id, title: it.title, source: it.source, source_url: it.source_url, counterparty: it.counterparty });
+      continue;
+    }
+    if (t) byTopic.set(t, it);
+    grouped.push(it);
+  }
+  const isAgent = (i: { source: string | null }) => i.source === "claude";
+  const items = grouped.filter((i) => !(isAgent(i) && i.kind === "fyi"));
+  const agentMoving = grouped.filter((i) => isAgent(i) && i.kind === "fyi");
+  const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
+
+  // People and AI sessions Kevin is waiting on, in plain words.
+  const waitingRows = [
+    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: w.title, age: ago(w.first_seen_at), url: w.source_url })),
+    ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${m.title}`, age: m.age, url: m.source_url })),
+  ];
+
+  return {
+    profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
+    filtered, sent,
+    closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),
+    closedAuto: closed.filter((c) => !closedByKevin(c.closed_reason)),
+    name: profile.display_name?.split(" ")[0] ?? "Kevin",
+  };
+}

@@ -51,7 +51,7 @@ export function Listen({ text, label }: { text: string; label?: string }) {
         )}
       </button>
       <span className="wave" aria-hidden="true">{bars.map((h, i) => <i key={i} style={{ height: h, animationDelay: `${i * 70}ms` }} />)}</span>
-      <span className="fine" style={{ color: "var(--sub)" }}>{state === "paused" ? "Paused" : label ?? "Listen"}</span>
+      <span className="lbl">{state === "paused" ? "Paused" : label ?? "Listen"}</span>
     </div>
   );
 }

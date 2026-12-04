@@ -77,88 +77,95 @@ export function Deck({ items, calls, focus }: { items: DeckItem[]; calls: DeckCa
 
   if (!card) {
     return (
-      <div className="card" style={{ textAlign: "center", padding: "34px 20px" }}>
-        <div className="eyebrow">{cards.length ? "All clear" : "Nothing needs you"}</div>
-        <h2 style={{ fontSize: 22, margin: "10px 0 6px" }}>{cards.length ? `Cleared ${cleared}.` : "Go do something else."}</h2>
-        <p className="fine" style={{ margin: 0 }}>
-          {cards.length
-            ? learned ? `Learned ${learned} new ${learned === 1 ? "thing" : "things"} about what matters to you.` : "I'll keep watch and only interrupt if something can't wait."
-            : "I'll keep watch and only interrupt if something can't wait."}
+      <div style={{ padding: "34px 0 10px" }}>
+        <div className="label" style={{ marginTop: 0 }}>{cards.length ? "All clear" : "Nothing needs you"}</div>
+        <h2 style={{ fontSize: 26, fontWeight: 800, letterSpacing: "-.03em", margin: "0 0 6px" }}>{cards.length ? `Cleared ${cleared}.` : "Go do something else."}</h2>
+        <p className="sub">
+          {cards.length && learned ? `Learned ${learned} new ${learned === 1 ? "thing" : "things"} about what matters to you.` : "I'll keep watch and only interrupt if something can't wait."}
         </p>
       </div>
     );
   }
 
+  const upNext = cards.slice(i + 1, i + 4);
   return (
     <div>
-      <div className="label" style={{ marginTop: 26 }}>
+      <div className="label">
         {card.t === "item" ? "Needs you" : "Grade my call"}
+        <span className="prog">{cards.length <= 12 ? cards.map((_, n) => <i key={n} className={n <= i ? "on" : ""} />) : <i className="on" style={{ flex: `0 0 ${Math.round(((i + 1) / cards.length) * 100)}%` }} />}</span>
         <span className="n">{i + 1}/{cards.length}</span>
-        <span className="more" style={{ color: "var(--faint)" }}>{cleared ? `${cleared} cleared` : ""}</span>
       </div>
 
       {card.t === "item" ? (
-        <div className={`card item-card ${out ? "out" : ""}`} style={{ display: "flex", flexDirection: "column", gap: 14, padding: 22, transition: "opacity .18s, transform .18s", opacity: out ? 0 : 1, transform: out ? "translateX(20px)" : "none" }}>
-          <div className="tri-meta" style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 12.5, color: "var(--mute)", paddingBottom: 12, borderBottom: "1px solid var(--line)" }}>
-            <span>{SRC[card.item.source ?? ""] ?? card.item.source ?? "Item"}</span>
-            <span style={{ opacity: .4 }}>·</span><span>{card.item.age}</span>
-            {card.item.due ? <><span style={{ opacity: .4 }}>·</span><span style={{ color: "var(--hi)" }}>Due {card.item.due}</span></> : null}
-            <span className={`tag ${card.item.urgency}`} style={{ marginLeft: "auto" }}>{card.item.urgency === "now" ? "Now" : card.item.kind === "prep" ? "Prep" : card.item.urgency === "later" ? "Later" : "Today"}</span>
+        <div className="card item-card" style={{ transition: "opacity .18s, transform .18s", opacity: out ? 0 : 1, transform: out ? "translateX(20px)" : "none" }}>
+          <div className="meta">
+            <span>{SRC[card.item.source ?? ""] ?? card.item.source ?? "Item"} · {card.item.age}</span>
+            <span className={`tag ${card.item.urgency === "now" || card.item.due ? "now" : ""}`}>{card.item.due ? `Due ${card.item.due}` : card.item.urgency === "now" ? "Now" : card.item.kind === "prep" ? "Prep" : card.item.urgency === "later" ? "Later" : "Today"}</span>
           </div>
-          <h2 style={{ fontSize: 22, lineHeight: 1.25, letterSpacing: "-.02em", margin: 0 }}>{card.item.title}</h2>
-          {card.item.counterparty ? (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, color: "var(--sub)", fontWeight: 500, fontSize: 14 }}>
-              <span className="av">{initials(card.item.counterparty)}</span>{card.item.counterparty}
-            </div>
-          ) : null}
-          {card.item.summary ? <p style={{ margin: 0, color: "var(--sub)", fontSize: 14.5 }}>{card.item.summary}</p> : null}
-          {card.item.why ? <p style={{ margin: 0, fontSize: 13, color: "var(--mute)", borderLeft: "2px solid var(--line2)", paddingLeft: 12 }}><b style={{ color: "var(--sub)", fontWeight: 600 }}>Why this: </b>{card.item.why}</p> : null}
+          <h2>{card.item.title}</h2>
+          {card.item.counterparty ? <div className="person"><span className="av">{initials(card.item.counterparty)}</span>{card.item.counterparty}</div> : null}
+          {card.item.summary ? <p className="summary">{card.item.summary}</p> : null}
+          {card.item.why ? <p className="why"><b>Why this: </b>{card.item.why}</p> : null}
           {card.item.draft_text ? (
-            draft ? (
-              <div className="draftcta" style={{ flexDirection: "column", alignItems: "stretch" }}>
-                <div className="h">Draft reply · waiting in your Gmail drafts</div>
-                <pre style={{ margin: 0, whiteSpace: "pre-wrap", font: "14px/1.6 Inter, sans-serif", color: "var(--sub)" }}>{card.item.draft_text}</pre>
-              </div>
-            ) : (
-              <button type="button" className="draftcta" onClick={() => setDraft(true)} style={{ textAlign: "left", borderRadius: 14, width: "100%" }}>
-                <span style={{ flex: 1, overflow: "hidden" }}><span className="h">Draft reply ready</span><p>{card.item.draft_text}</p></span>
-                <kbd>R</kbd>
-              </button>
-            )
+            <button type="button" className="draftcta" onClick={() => setDraft((v) => !v)}>
+              <span className="h">Draft · in your Gmail</span>
+              {draft ? <pre>{card.item.draft_text}</pre> : <p>{card.item.draft_text}</p>}
+            </button>
           ) : null}
-          {card.item.source_url ? <a href={card.item.source_url} target="_blank" rel="noreferrer" style={{ fontSize: 12.5, color: "var(--tealtxt)", textDecoration: "none" }}>Open in {SRC[card.item.source ?? ""] ?? "source"} ↗</a> : null}
+          {card.item.source_url ? <a className="src" href={card.item.source_url} target="_blank" rel="noreferrer">Open in {SRC[card.item.source ?? ""] ?? "source"} ↗</a> : null}
         </div>
       ) : (
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 10, padding: 22, transition: "opacity .18s", opacity: out ? 0 : 1 }}>
-          <div className="eyebrow" style={{ color: "var(--tealtxt)" }}>{card.call.type === "draft" ? "I drafted a reply" : card.call.type === "notified" ? "I interrupted you" : "I would have interrupted you"} · {card.call.when}</div>
-          <h2 style={{ fontSize: 19, lineHeight: 1.3, margin: 0 }}>{card.call.summary}</h2>
-          {card.call.reason ? <p className="fine" style={{ margin: 0 }}>{card.call.reason}</p> : null}
+        <div className="card item-card" style={{ transition: "opacity .18s", opacity: out ? 0 : 1 }}>
+          <div className="meta"><span>{card.call.type === "draft" ? "I drafted a reply" : card.call.type === "notified" ? "I interrupted you" : "I would have interrupted you"} · {card.call.when}</span></div>
+          <h2>{card.call.summary}</h2>
+          {card.call.reason ? <p className="why">{card.call.reason}</p> : null}
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 12 }}>
+      <div className="acts">
         {card.t === "item" ? (
           <>
-            {card.item.draft_text ? <button className="primary" onClick={() => act("approve_draft")}>Looks good, I&apos;ll send it <kbd>A</kbd></button> : null}
-            <button className={card.item.draft_text ? "" : "primary"} onClick={() => act("done")}>Done <kbd>D</kbd></button>
-            <button onClick={() => act("snooze")}>Snooze <kbd>S</kbd></button>
-            <button onClick={() => act("not_important")}>Not important <kbd>X</kbd></button>
-            <button onClick={() => act("keep")} style={{ marginLeft: "auto", border: 0 }}>Skip →</button>
+            <button className="primary big" onClick={() => act(card.item.draft_text ? "approve_draft" : "done")}>
+              {card.item.draft_text ? <>Looks good, I&apos;ll send it <kbd>A</kbd></> : <>Done <kbd>D</kbd></>}
+            </button>
+            <div className="three">
+              {card.item.draft_text ? <button onClick={() => act("done")}>Done <kbd>D</kbd></button> : null}
+              <button onClick={() => act("snooze")}>Later <kbd>S</kbd></button>
+              <button onClick={() => act("not_important")}>Not for me <kbd>X</kbd></button>
+              <button onClick={() => act("keep")}>Skip <kbd>J</kbd></button>
+            </div>
+            {snz ? (
+              <div className="snooze">
+                <button onClick={() => act("snooze", "tonight")}>Tonight, 6 PM <kbd>1</kbd></button>
+                <button onClick={() => act("snooze", "tomorrow")}>Tomorrow, 9 AM <kbd>2</kbd></button>
+                <button onClick={() => act("snooze", "next_week")}>Monday <kbd>3</kbd></button>
+              </div>
+            ) : null}
           </>
         ) : (
           <>
-            <button className="primary" onClick={() => rate("right")}>Right call <kbd>Y</kbd></button>
-            <button onClick={() => rate("wrong")}>{card.call.type === "draft" ? "Not my voice" : "Didn't need me"} <kbd>N</kbd></button>
-            <button onClick={() => next()} style={{ marginLeft: "auto", border: 0 }}>Skip →</button>
+            <button className="primary big" onClick={() => rate("right")}>Right call <kbd>Y</kbd></button>
+            <div className="three">
+              <button onClick={() => rate("wrong")}>{card.call.type === "draft" ? "Not my voice" : "Didn't need me"} <kbd>N</kbd></button>
+              <button onClick={() => next()}>Skip</button>
+            </div>
           </>
         )}
+        <div className="hint">Every tap teaches me what matters to you.</div>
       </div>
-      {snz ? (
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
-          <button onClick={() => act("snooze", "tonight")}>Tonight, 6 PM <kbd>1</kbd></button>
-          <button onClick={() => act("snooze", "tomorrow")}>Tomorrow, 9 AM <kbd>2</kbd></button>
-          <button onClick={() => act("snooze", "next_week")}>Monday, 9 AM <kbd>3</kbd></button>
-        </div>
+
+      {upNext.length ? (
+        <>
+          <div className="label">Up next</div>
+          <ul className="rows">
+            {upNext.map((c) => (
+              <li className="row" key={c.t === "item" ? c.item.id : c.call.id}>
+                <div className="main"><div className="t">{c.t === "item" ? c.item.title : `Grade: ${c.call.summary}`}</div></div>
+                {c.t === "item" ? <span className={`when ${c.item.urgency === "now" || c.item.due ? "now" : ""}`}>{c.item.due ?? (c.item.urgency === "now" ? "Now" : c.item.urgency === "later" ? "Later" : "Today")}</span> : null}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
       {toast ? <div className="toast" role="status">{toast}</div> : null}
     </div>

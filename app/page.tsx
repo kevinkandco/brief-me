@@ -16,8 +16,10 @@ const ago = (d: Date) => {
   return `${Math.round(h / 24)}d ago`;
 };
 const greet = () => {
-  const h = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  const now = new Date();
+  const h = Number(now.toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
+  const day = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: TZ }).replace(",", " ·");
+  return `${day} · ${h < 12 ? "Morning" : h < 18 ? "Afternoon" : "Evening"}`;
 };
 
 export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
@@ -39,7 +41,6 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     age: ago(l.first_seen_at),
   }));
   const deckCalls: DeckCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
-  const name = profile.display_name?.split(" ")[0] ?? "";
   const headline = items.length
     ? `${items.length} ${items.length === 1 ? "thing needs" : "things need"} you.`
     : "Nothing needs you.";
@@ -47,7 +48,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   return (
     <main className="shell">
       <Nav on="today" profile={profile} />
-      <div className="eyebrow">{greet()}{name ? `, ${name}` : ""}</div>
+      <div className="eyebrow">{greet()}</div>
       <h1>{headline}</h1>
       <p className="sub">
         {handled.length ? `I handled ${handled.length} without you. ` : ""}
@@ -61,7 +62,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
           ) : brief.spoken_text && process.env.ELEVENLABS_API_KEY ? (
             <form action={makeAudio}><input type="hidden" name="id" value={brief.id} /><button className="primary" type="submit">Make the audio brief</button></form>
           ) : brief.spoken_text ? (
-            <Listen text={brief.spoken_text} label="Listen to your brief · 1 min" />
+            <Listen text={brief.spoken_text} label="Listen · 1 min" />
           ) : null}
         </div>
       ) : null}
@@ -97,7 +98,7 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
         </details>
       ) : null}
 
-      <p className="fine" style={{ marginTop: 36, textAlign: "center" }}>
+      <p className="fine" style={{ marginTop: 36 }}>
         You can also say &ldquo;triage&rdquo; to Claude. Every choice, here or there, teaches Brief Me what matters.
       </p>
     </main>

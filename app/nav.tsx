@@ -9,7 +9,7 @@ export function Logo() {
   return (
     <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true">
       {[3, 7, 11, 5, 13, 8, 4, 10, 6].map((h, i) => (
-        <rect key={i} x={i * 2.5} y={(14 - h) / 2} width="1.4" height={h} rx=".7" fill={i === 4 ? "#4ECDC4" : "currentColor"} />
+        <rect key={i} x={i * 2.5} y={(14 - h) / 2} width="1.4" height={h} rx=".7" fill="currentColor" opacity={i === 4 ? 1 : 0.55} />
       ))}
     </svg>
   );
@@ -24,7 +24,7 @@ export function Nav({ on, profile }: { on: Tab; profile: Profile }) {
     <nav>
       <Link className="brand" href="/"><Logo />Brief Me</Link>
       <Link className={`tab ${on === "settings" ? "on" : ""}`} href="/settings">What I know</Link>
-      <Link className={`status ${mode ?? ""}`} href="/away"><i />{mode ? LABEL[mode] + until : profile.shadow_mode ? "Shadow mode" : "Keeping watch"}</Link>
+      <Link className={`status ${mode ?? ""}`} href="/away"><i />{mode ? LABEL[mode] + until : profile.shadow_mode ? "Shadow mode" : "Watching"}</Link>
     </nav>
   );
 }

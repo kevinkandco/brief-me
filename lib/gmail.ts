@@ -1,4 +1,29 @@
+import { sql, USER_ID } from "./db";
 import { getIntegration, saveIntegration, type Incoming } from "./realtime";
+
+/**
+ * Several Gmail accounts can be connected. Each is an integrations row: the first is provider
+ * 'google', each extra one 'google:<email>'. A loop's context.account (an email) says which
+ * account its thread lives in; no account means the first one.
+ */
+export type Acct = string;
+export const PRIMARY: Acct = "google";
+
+export async function gmailAccounts(): Promise<{ acct: Acct; email: string | null; watchExpires: number | null }[]> {
+  const rows = await sql()<{ provider: string; data: GoogleData }[]>`
+    select provider, data from integrations where user_id = ${USER_ID} and (provider = 'google' or provider like 'google:%') order by (provider <> 'google'), provider`;
+  return rows.filter((r) => r.data?.refresh_token).map((r) => ({ acct: r.provider, email: r.data.email ?? null, watchExpires: r.data.watch_expires ?? null }));
+}
+
+/** The account for an email address (from a push or a loop), falling back to the first one. */
+export async function acctFor(email?: string | null): Promise<Acct> {
+  if (!email) return PRIMARY;
+  const all = await gmailAccounts();
+  return all.find((a) => a.email?.toLowerCase() === email.toLowerCase())?.acct ?? PRIMARY;
+}
+
+export const threadUrl = (threadId: string, email?: string | null) =>
+  `https://mail.google.com/mail/${email ? `?authuser=${encodeURIComponent(email)}` : "u/0/"}#all/${threadId}`;
 
 /**
  * Gmail push. Kevin connects once (read + compose scopes), Brief Me calls users.watch so Gmail
@@ -39,15 +64,22 @@ export async function exchangeCode(code: string) {
   });
   if (!res.ok) throw new Error(`token exchange ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const t = (await res.json()) as { access_token: string; refresh_token?: string; expires_in: number };
-  await saveIntegration("google", {
+  const prof = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", { headers: { Authorization: `Bearer ${t.access_token}` } }).then((r) => r.json() as Promise<{ emailAddress?: string }>);
+  const email = prof.emailAddress ?? null;
+  const all = await gmailAccounts();
+  const same = all.find((a) => email && a.email?.toLowerCase() === email.toLowerCase());
+  const acct: Acct = same?.acct ?? (all.length ? `google:${(email ?? "other").toLowerCase()}` : PRIMARY);
+  await saveIntegration(acct, {
+    email,
     access_token: t.access_token,
     access_expires: Date.now() + (t.expires_in - 60) * 1000,
     ...(t.refresh_token ? { refresh_token: t.refresh_token } : {}),
   });
+  return acct;
 }
 
-async function accessToken(): Promise<string> {
-  const g = await getIntegration<GoogleData>("google");
+async function accessToken(acct: Acct): Promise<string> {
+  const g = await getIntegration<GoogleData>(acct);
   if (!g?.refresh_token) throw new Error("Gmail not connected");
   if (g.access_token && g.access_expires && g.access_expires > Date.now()) return g.access_token;
   const res = await fetch("https://oauth2.googleapis.com/token", {
@@ -60,30 +92,30 @@ async function accessToken(): Promise<string> {
   });
   if (!res.ok) throw new Error(`refresh ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const t = (await res.json()) as { access_token: string; expires_in: number };
-  await saveIntegration("google", { access_token: t.access_token, access_expires: Date.now() + (t.expires_in - 60) * 1000 });
+  await saveIntegration(acct, { access_token: t.access_token, access_expires: Date.now() + (t.expires_in - 60) * 1000 });
   return t.access_token;
 }
 
-async function gmail<T>(path: string, init?: RequestInit): Promise<T> {
+async function gmail<T>(acct: Acct, path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
     ...init,
-    headers: { Authorization: `Bearer ${await accessToken()}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: { Authorization: `Bearer ${await accessToken(acct)}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },
   });
   if (!res.ok) throw new Error(`gmail ${path} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   return res.json() as Promise<T>;
 }
 
 /** Start or renew the Gmail watch. Safe to call repeatedly. */
-export async function startWatch() {
+export async function startWatch(acct: Acct = PRIMARY) {
   const topic = process.env.GMAIL_PUBSUB_TOPIC;
   if (!topic) throw new Error("GMAIL_PUBSUB_TOPIC is not set");
-  const prof = await gmail<{ emailAddress: string; historyId: string }>("profile");
-  const w = await gmail<{ historyId: string; expiration: string }>("watch", {
+  const prof = await gmail<{ emailAddress: string; historyId: string }>(acct, "profile");
+  const w = await gmail<{ historyId: string; expiration: string }>(acct, "watch", {
     method: "POST",
     body: JSON.stringify({ topicName: topic, labelIds: ["INBOX"], labelFilterBehavior: "INCLUDE" }),
   });
-  const existing = await getIntegration<GoogleData>("google");
-  await saveIntegration("google", {
+  const existing = await getIntegration<GoogleData>(acct);
+  await saveIntegration(acct, {
     email: prof.emailAddress,
     watch_expires: Number(w.expiration),
     // Keep our cursor if we have one so nothing between renewals is skipped.
@@ -98,8 +130,8 @@ type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string
 const SKIP_LABELS = ["SENT", "DRAFT", "SPAM", "TRASH", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
 /** New inbox messages since our stored cursor, then advance the cursor. */
-export async function newMessagesSince(pushedHistoryId?: string): Promise<Incoming[]> {
-  const g = await getIntegration<GoogleData>("google");
+export async function newMessagesSince(acct: Acct, pushedHistoryId?: string): Promise<Incoming[]> {
+  const g = await getIntegration<GoogleData>(acct);
   if (!g?.refresh_token) return [];
   const start = g.history_id ?? pushedHistoryId;
   if (!start) return [];
@@ -109,7 +141,7 @@ export async function newMessagesSince(pushedHistoryId?: string): Promise<Incomi
   try {
     do {
       const q = new URLSearchParams({ startHistoryId: start, historyTypes: "messageAdded", labelId: "INBOX", ...(pageToken ? { pageToken } : {}) });
-      const h = await gmail<{ history?: { messagesAdded?: { message: Msg }[] }[]; historyId: string; nextPageToken?: string }>(`history?${q}`);
+      const h = await gmail<{ history?: { messagesAdded?: { message: Msg }[] }[]; historyId: string; nextPageToken?: string }>(acct, `history?${q}`);
       for (const rec of h.history ?? []) for (const a of rec.messagesAdded ?? []) ids.add(a.message.id);
       latest = h.historyId ?? latest;
       pageToken = h.nextPageToken;
@@ -117,16 +149,16 @@ export async function newMessagesSince(pushedHistoryId?: string): Promise<Incomi
   } catch (e) {
     // A cursor older than about a week is rejected (404). Reset to the pushed one; the hourly sweep covers the gap.
     if (String((e as Error).message).includes(" 404")) {
-      await saveIntegration("google", { history_id: pushedHistoryId ?? null });
+      await saveIntegration(acct, { history_id: pushedHistoryId ?? null });
       return [];
     }
     throw e;
   }
-  await saveIntegration("google", { history_id: latest });
+  await saveIntegration(acct, { history_id: latest });
 
   const out: Incoming[] = [];
   for (const id of ids) {
-    const m = await gmail<Msg>(`messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To`).catch(() => null);
+    const m = await gmail<Msg>(acct, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To`).catch(() => null);
     if (!m || m.labelIds?.some((l) => SKIP_LABELS.includes(l))) continue;
     const head = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
     const from = head("From");
@@ -138,7 +170,8 @@ export async function newMessagesSince(pushedHistoryId?: string): Promise<Incomi
       from,
       subject: head("Subject"),
       text: m.snippet ?? "",
-      sourceUrl: `https://mail.google.com/mail/u/0/#all/${m.threadId}`,
+      sourceUrl: threadUrl(m.threadId, acct === PRIMARY ? null : g.email),
+      account: acct === PRIMARY ? undefined : g.email ?? undefined,
     });
   }
   return out;
@@ -147,8 +180,8 @@ export async function newMessagesSince(pushedHistoryId?: string): Promise<Incomi
 // ---------- drafts, and sending only when Kevin confirms in the app ----------
 
 export async function gmailConnected() {
-  const g = await getIntegration<GoogleData>("google").catch(() => null);
-  return g?.refresh_token ? { email: g.email ?? null, watchExpires: g.watch_expires ?? null } : null;
+  const all = await gmailAccounts().catch(() => []);
+  return all.length ? { email: all[0].email, watchExpires: all[0].watchExpires, accounts: all } : null;
 }
 
 type FullHeaders = { id: string; threadId: string; labelIds?: string[]; payload?: { headers?: Header[] } };
@@ -162,10 +195,12 @@ const enc = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.f
  * Put a reply in Gmail drafts, threaded under the latest message someone else sent.
  * Updates the existing Brief Me draft for this thread when there is one. Never sends.
  */
-export async function upsertReplyDraft(threadId: string, body: string, existingDraftId?: string | null) {
-  const g = await getIntegration<GoogleData>("google");
+export async function upsertReplyDraft(threadId: string, body: string, existingDraftId?: string | null, account?: string | null) {
+  const acct = await acctFor(account);
+  const g = await getIntegration<GoogleData>(acct);
   const me = (g?.email ?? "").toLowerCase();
   const t = await gmail<{ messages: FullHeaders[] }>(
+    acct,
     `threads/${threadId}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=To&metadataHeaders=Cc&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References`
   );
   const head = (m: FullHeaders, n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
@@ -188,16 +223,17 @@ export async function upsertReplyDraft(threadId: string, body: string, existingD
   ].join("\r\n");
   const payload = JSON.stringify({ message: { raw: b64url(raw), threadId } });
   let d: { id: string; message: { id: string } } | null = null;
-  if (existingDraftId) d = await gmail<{ id: string; message: { id: string } }>(`drafts/${existingDraftId}`, { method: "PUT", body: payload }).catch(() => null);
-  if (!d) d = await gmail<{ id: string; message: { id: string } }>("drafts", { method: "POST", body: payload });
-  return { draftId: d.id, url: `https://mail.google.com/mail/u/0/#drafts?compose=${d.message.id}`, to };
+  if (existingDraftId) d = await gmail<{ id: string; message: { id: string } }>(acct, `drafts/${existingDraftId}`, { method: "PUT", body: payload }).catch(() => null);
+  if (!d) d = await gmail<{ id: string; message: { id: string } }>(acct, "drafts", { method: "POST", body: payload });
+  return { draftId: d.id, url: `https://mail.google.com/mail/${acct === PRIMARY ? "u/0/" : `?authuser=${encodeURIComponent(g?.email ?? "")}`}#drafts?compose=${d.message.id}`, to };
 }
 
 /** Who a reply in this thread would go to, so the app can show it before Kevin confirms. */
-export async function replyRecipient(threadId: string) {
-  const g = await getIntegration<GoogleData>("google");
+export async function replyRecipient(threadId: string, account?: string | null) {
+  const acct = await acctFor(account);
+  const g = await getIntegration<GoogleData>(acct);
   const me = (g?.email ?? "").toLowerCase();
-  const t = await gmail<{ messages: FullHeaders[] }>(`threads/${threadId}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To`);
+  const t = await gmail<{ messages: FullHeaders[] }>(acct, `threads/${threadId}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To`);
   const head = (m: FullHeaders, n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
   const theirs = t.messages.filter((m) => !m.labelIds?.includes("DRAFT") && !(me && head(m, "From").toLowerCase().includes(me)));
   const last = theirs[theirs.length - 1];
@@ -205,6 +241,6 @@ export async function replyRecipient(threadId: string) {
 }
 
 /** Send a Brief Me draft. Only ever called from Kevin's explicit, confirmed tap in the app. */
-export async function sendDraft(draftId: string) {
-  return gmail<{ id: string; threadId: string }>("drafts/send", { method: "POST", body: JSON.stringify({ id: draftId }) });
+export async function sendDraft(draftId: string, account?: string | null) {
+  return gmail<{ id: string; threadId: string }>(await acctFor(account), "drafts/send", { method: "POST", body: JSON.stringify({ id: draftId }) });
 }

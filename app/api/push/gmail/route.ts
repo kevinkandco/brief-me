@@ -1,6 +1,6 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
-import { newMessagesSince } from "@/lib/gmail";
+import { acctFor, newMessagesSince } from "@/lib/gmail";
 import { handleIncoming } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
@@ -18,14 +18,16 @@ export async function POST(req: NextRequest) {
   if (!tokenOk(req.nextUrl.searchParams.get("token"))) return new NextResponse("forbidden", { status: 403 });
   const body = (await req.json().catch(() => null)) as { message?: { data?: string } } | null;
   let historyId: string | undefined;
+  let email: string | undefined;
   try {
-    const d = JSON.parse(Buffer.from(body?.message?.data ?? "", "base64").toString("utf8")) as { historyId?: number | string };
+    const d = JSON.parse(Buffer.from(body?.message?.data ?? "", "base64").toString("utf8")) as { historyId?: number | string; emailAddress?: string };
     historyId = d.historyId ? String(d.historyId) : undefined;
+    email = d.emailAddress;
   } catch { /* malformed: ack anyway so Pub/Sub doesn't retry forever */ }
 
   after(async () => {
     try {
-      const items = await newMessagesSince(historyId);
+      const items = await newMessagesSince(await acctFor(email), historyId);
       for (const it of items) await handleIncoming(it);
     } catch (e) {
       console.error("gmail push", (e as Error).message);

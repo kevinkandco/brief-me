@@ -19,6 +19,8 @@ export type Incoming = {
   subject?: string;
   text: string;
   sourceUrl: string | null;
+  /** Gmail only: the address of a non-primary account this came from. */
+  account?: string;
 };
 
 export type Verdict = {
@@ -109,11 +111,12 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
   const kind = v.bucket === "fyi" ? "fyi" : v.kind;
   const status = kind === "they_owe" ? "waiting" : "open";
   const [loop] = await db<{ id: string }[]>`
-    insert into loops (user_id, dedupe_key, kind, title, why, summary, category, counterparty, source, source_url, urgency, status)
+    insert into loops (user_id, dedupe_key, kind, title, why, summary, category, counterparty, source, source_url, urgency, status, context)
     values (${USER_ID}, ${item.dedupeKey}, ${kind}, ${v.title}, ${v.why}, ${v.summary}, ${v.category}, ${v.counterparty || item.from},
-            ${item.provider}, ${item.sourceUrl}, ${urgency}, ${status})
+            ${item.provider}, ${item.sourceUrl}, ${urgency}, ${status}, ${db.json(item.account ? { account: item.account } : {})})
     on conflict (user_id, dedupe_key) do update set
       title = excluded.title, why = excluded.why, summary = excluded.summary, urgency = excluded.urgency,
+      context = coalesce(loops.context, '{}'::jsonb) || excluded.context,
       status = case when loops.status in ('closed','dropped','snoozed') then 'open' else loops.status end,
       last_seen_at = now()
     returning id`;

@@ -10,8 +10,8 @@ export async function GET(req: NextRequest) {
     return new NextResponse("That sign-in link expired. Start again from Settings.", { status: 400 });
   }
   try {
-    await exchangeCode(code);
-    const w = await startWatch();
+    const acct = await exchangeCode(code);
+    const w = await startWatch(acct);
     const res = NextResponse.redirect(new URL(`/settings?live=gmail&email=${encodeURIComponent(w.email)}`, req.url));
     res.cookies.delete("bm_g_state");
     return res;

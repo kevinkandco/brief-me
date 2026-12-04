@@ -69,7 +69,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </details>
 
       <details className="brief" style={{ marginTop: 10 }} open={!!live}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Live</span>{gmail ? `Listening to ${gmail.email ?? "Gmail"} in real time` : "Hear about new mail the moment it lands"}</summary>
+        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Live</span>{gmail ? `Listening to ${gmail.accounts.map((a) => a.email ?? "Gmail").join(", ")} in real time` : "Hear about new mail the moment it lands"}</summary>
         <p>
           {gmail
             ? `Gmail is connected. New mail is sorted within seconds, and replies you save go straight into your Gmail drafts. Nothing is ever sent.${gmail.watchExpires ? ` Watch renews daily (current one runs to ${new Date(gmail.watchExpires).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" })}).` : ""}`
@@ -77,7 +77,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               ? "Connect Gmail once. Brief Me can read your mail and write drafts. It can't send."
               : "Waiting on the Google setup in Vercel (GOOGLE_CLIENT_ID). The hourly check-in keeps running meanwhile."}
         </p>
-        {!gmail && process.env.GOOGLE_CLIENT_ID ? <p style={{ paddingBottom: 14 }}><a className="btn primary" href="/api/google/connect">Connect Gmail</a></p> : null}
+        {process.env.GOOGLE_CLIENT_ID ? <p style={{ paddingBottom: 14 }}>{gmail ? <a className="btn" href="/api/google/connect?add=1">Add another Gmail account</a> : <a className="btn primary" href="/api/google/connect">Connect Gmail</a>}</p> : null}
         <p className="fine" style={{ paddingBottom: 14 }}>Slack: {process.env.SLACK_SIGNING_SECRET ? "listening for DMs and mentions." : "waiting on the Slack app setup (SLACK_SIGNING_SECRET)."}</p>
       </details>
 

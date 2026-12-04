@@ -55,7 +55,7 @@ export async function saveReply(loopId: string, text: string): Promise<{ ok: boo
   const thread = row?.dedupe_key?.startsWith("gmail:") ? row.dedupe_key.slice(6) : null;
   if (thread && (await gmailConnected())) {
     try {
-      const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null);
+      const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null, (row.context?.account as string | undefined) ?? null);
       await db`update loops set draft_url = ${d.url},
         context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ draft_save: "done", gmail_draft_id: d.draftId })}
         where id = ${loopId} and user_id = ${USER_ID}`;
@@ -139,7 +139,7 @@ export async function sendTarget(loopId: string): Promise<Target> {
   }
   if (!row.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   if (!(await gmailConnected())) return { ok: false, error: "Connect Gmail in Settings first" };
-  const to = await replyRecipient(row.dedupe_key.slice(6)).catch(() => null);
+  const to = await replyRecipient(row.dedupe_key.slice(6), (row.context?.account as string | undefined) ?? null).catch(() => null);
   return to ? { ok: true, channel: "gmail", to } : { ok: false, error: "Couldn't find who to reply to" };
 }
 
@@ -187,14 +187,14 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
   }
   if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   const thread = row.dedupe_key.slice(6);
-  const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null);
+  const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null, (row.context?.account as string | undefined) ?? null);
   // The recipient must still be the one Kevin confirmed; otherwise leave it as a draft.
   if (d.to.trim() !== confirmedTo.trim()) {
     await db`update loops set draft_text = ${body}, draft_url = ${d.url},
       context = coalesce(context, '{}'::jsonb) || ${db.json({ draft_save: "done", gmail_draft_id: d.draftId })} where id = ${loopId}`;
     return { ok: false, error: `The recipient changed to ${d.to}. Saved as a draft instead; check it in Gmail.` };
   }
-  await sendDraft(d.draftId);
+  await sendDraft(d.draftId, (row.context?.account as string | undefined) ?? null);
   await db`update loops set draft_text = ${body}, draft_url = null, kind = 'they_owe', status = 'waiting', snooze_until = null,
     context = (coalesce(context, '{}'::jsonb) - 'gmail_draft_id' - 'draft_request') || ${db.json({ draft_save: "sent", sent_at: new Date().toISOString(), sent_to: d.to })}
     where id = ${loopId} and user_id = ${USER_ID}`;

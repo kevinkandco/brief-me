@@ -1,7 +1,8 @@
 import { Nav } from "./nav";
 import { makeAudio } from "./actions";
 import { Listen } from "./listen";
-import { Deck, type DeckCall, type DeckItem } from "./deck";
+import { Rows, Calls, type RowCall, type RowItem } from "./rows";
+import { awayState, fmtTime, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import { renderMarkdown } from "@/lib/md";
@@ -19,7 +20,7 @@ const greet = () => {
   const now = new Date();
   const h = Number(now.toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
   const day = now.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: TZ }).replace(",", " ·");
-  return `${day} · ${h < 12 ? "Morning" : h < 18 ? "Afternoon" : "Evening"}`;
+  return `${h < 12 ? "Morning" : h < 18 ? "Afternoon" : "Evening"} briefing · ${day}`;
 };
 
 export default async function Today({ searchParams }: { searchParams: Promise<{ item?: string }> }) {
@@ -29,18 +30,20 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const [brief] = await db<Brief[]>`
     select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
     from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
-  const [queue, waiting, calls] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5)]);
+  const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5), awayState(), trustRecord()]);
+  const beat = heartbeat(profile);
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled'
     and created_at > now() - interval '36 hours' order by created_at desc limit 8`;
 
-  const items: DeckItem[] = queue.map((l) => ({
+  const items: RowItem[] = queue.map((l) => ({
     id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
     source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
     due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
     age: ago(l.first_seen_at),
+    context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
   }));
-  const deckCalls: DeckCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
+  const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
   const headline = items.length
     ? `${items.length} ${items.length === 1 ? "thing needs" : "things need"} you.`
     : "Nothing needs you.";
@@ -49,25 +52,56 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
     <main className="shell">
       <Nav on="today" profile={profile} />
       <div className="eyebrow">{greet()}</div>
-      <h1>{headline}</h1>
-      <p className="sub">
-        {handled.length ? `I handled ${handled.length} without you. ` : ""}
-        {profile.last_run_at ? `Last checked ${new Date(profile.last_run_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ })}.` : ""}
+      {away?.live ? (
+        <div className="calm">
+          <span className="pulse" />
+          <div className="eyebrow" style={{ color: "var(--green)" }}>Watching</div>
+          <h1 style={{ margin: 0 }}>You&apos;re offline{away.session.planned_until ? ` until ${fmtTime(away.session.planned_until)}` : ""}.</h1>
+          <p className="sub">Put the phone down. I&apos;ll only reach you if something can&apos;t wait.</p>
+          <p className="meta-line">{away.watched} watched · {away.interrupts} interrupted you · {away.held} held for you</p>
+        </div>
+      ) : (
+        <>
+          <h1>{headline}</h1>
+          <p className="sub">{handled.length ? `I handled ${handled.length} without you.` : "I'm keeping watch."}</p>
+        </>
+      )}
+      <p className={`meta-line ${beat.late ? "late" : ""}`}>
+        {beat.last ? `Checked ${fmtTime(beat.last)}` : "No check yet"} · Next {fmtTime(beat.next)}{beat.late ? " · A check is late" : ""}
       </p>
 
-      {brief ? (
-        <div className="hero">
+      {away && !away.live ? (
+        <>
+          <div className="label">While you were away · {fmtTime(away.session.started_at)} to {fmtTime(away.end)}</div>
+          <div className="receipt" style={{ marginTop: 0 }}>
+            <div className="r"><b>{away.watched}</b>things watched</div>
+            <div className="r"><b className="g">{away.interrupts}</b>{away.interrupts === 1 ? "interruption" : "interruptions"}{away.notified[0] ? `: ${away.notified[0].summary}` : ""}</div>
+            <div className="r"><b>{away.held}</b>held for you, below</div>
+            <div className="r"><b>{away.handled}</b>filed quietly</div>
+          </div>
+          {trust ? <p className="meta-line" style={{ marginTop: 10 }}>{trust.hours}h offline this month · {trust.accuracy == null ? "no graded interrupts yet" : `${Math.round(trust.accuracy * 100)}% interrupts right`} · {trust.missed} {trust.missed === 1 ? "miss" : "misses"} reported</p> : null}
+        </>
+      ) : null}
+
+      {brief && !away?.live ? (
+        <div className="hero" style={{ marginTop: 18 }}>
           {brief.has_audio ? (
             <audio controls preload="none" src={`/audio/${brief.id}`} />
           ) : brief.spoken_text && process.env.ELEVENLABS_API_KEY ? (
             <form action={makeAudio}><input type="hidden" name="id" value={brief.id} /><button className="primary" type="submit">Make the audio brief</button></form>
           ) : brief.spoken_text ? (
-            <Listen text={brief.spoken_text} label="Listen · 1 min" />
+            <Listen text={brief.spoken_text} label="Listen to your brief" />
           ) : null}
         </div>
       ) : null}
 
-      <Deck items={items} calls={deckCalls} focus={focus} />
+      {away?.live ? null : (
+        <>
+          <div className="label">Needs you <span className="n">{items.length}</span></div>
+          <Rows items={items} focus={focus} />
+          <Calls calls={rowCalls} />
+        </>
+      )}
 
       {waiting.length ? (
         <>
@@ -85,10 +119,10 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
       ) : null}
 
       {handled.length ? (
-        <details className="brief" style={{ marginTop: 28 }}>
-          <summary><span className="eyebrow" style={{ marginRight: 10 }}>Handled</span>{handled[0].summary}{handled.length > 1 ? ` +${handled.length - 1} more` : ""}</summary>
-          <ul>{handled.map((h, i) => <li key={i}>{h.summary}</li>)}</ul>
-        </details>
+        <>
+          <div className="label">Handled for you</div>
+          <p className="sub" style={{ color: "var(--sub)", lineHeight: "23px" }}>{handled.map((h) => h.summary.replace(/\.$/, "")).join(". ")}.</p>
+        </>
       ) : null}
 
       {brief ? (

@@ -1,0 +1,100 @@
+import { sql, USER_ID, type Profile } from "./db";
+
+/**
+ * Heartbeat, away sessions, the away receipt and the trust record.
+ * Everything here tolerates the 0005 migration not being applied yet: it returns null instead of failing the page.
+ */
+
+const TZ = "America/Los_Angeles";
+// Matches the check-in schedule: minute 37, 8 AM to 9 PM Pacific.
+const CHECK_MINUTE = 37, FIRST_HOUR = 8, LAST_HOUR = 21;
+
+function ptParts(d: Date) {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-US", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value])
+  );
+  return { h: +p.hour, m: +p.minute };
+}
+
+export const fmtTime = (d: Date | string) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+
+/** Last check, next scheduled check, and whether a check is overdue. */
+export function heartbeat(p: Profile) {
+  const now = new Date();
+  const { h, m } = ptParts(now);
+  let addMin: number;
+  if (h < FIRST_HOUR) addMin = (FIRST_HOUR - h) * 60 + (CHECK_MINUTE - m);
+  else if (h > LAST_HOUR || (h === LAST_HOUR && m >= CHECK_MINUTE)) addMin = (24 - h + FIRST_HOUR) * 60 + (CHECK_MINUTE - m);
+  else addMin = m < CHECK_MINUTE ? CHECK_MINUTE - m : 60 - m + CHECK_MINUTE;
+  const next = new Date(now.getTime() + addMin * 60_000);
+  const last = p.last_run_at ? new Date(p.last_run_at) : null;
+  const inHours = h >= FIRST_HOUR && (h < LAST_HOUR || (h === LAST_HOUR && m <= CHECK_MINUTE + 20));
+  const late = !!last && inHours && now.getTime() - last.getTime() > 90 * 60_000;
+  return { last, next, late };
+}
+
+type Session = { id: string; mode: string; started_at: Date; planned_until: Date | null; ended_at: Date | null };
+
+export async function startAway(mode: string, until: Date | null) {
+  try {
+    const db = sql();
+    await db`update away_sessions set ended_at = now() where user_id = ${USER_ID} and ended_at is null`;
+    await db`insert into away_sessions (user_id, mode, planned_until) values (${USER_ID}, ${mode}, ${until})`;
+  } catch { /* migration not applied yet */ }
+}
+
+export async function endAway() {
+  try {
+    await sql()`update away_sessions set ended_at = least(now(), coalesce(planned_until, now())) where user_id = ${USER_ID} and ended_at is null`;
+  } catch { /* migration not applied yet */ }
+}
+
+async function windowCounts(from: Date, to: Date) {
+  const db = sql();
+  const [r] = await db<{ watched: number; interrupts: number; handled: number }[]>`
+    select coalesce(sum(scanned) filter (where type = 'run'), 0)::int as watched,
+           count(*) filter (where type = 'notified')::int as interrupts,
+           count(*) filter (where type = 'handled')::int as handled
+    from events where user_id = ${USER_ID} and created_at between ${from} and ${to}`;
+  const notified = await db<{ summary: string; created_at: Date }[]>`
+    select summary, created_at from events where user_id = ${USER_ID} and type = 'notified' and created_at between ${from} and ${to} order by created_at limit 3`;
+  const [held] = await db<{ n: number }[]>`
+    select count(*)::int as n from loops where user_id = ${USER_ID} and kind <> 'they_owe' and status = 'open' and first_seen_at between ${from} and ${to}`;
+  return { ...r, held: held.n, notified };
+}
+
+/** While away: the live session and what's been watched so far. After: the receipt for the last session, if it ended in the last 8 hours. */
+export async function awayState() {
+  try {
+    const db = sql();
+    const [s] = await db<Session[]>`select * from away_sessions where user_id = ${USER_ID} order by started_at desc limit 1`;
+    if (!s) return null;
+    const now = new Date();
+    const plannedOver = s.planned_until && new Date(s.planned_until) < now;
+    const end = s.ended_at ? new Date(s.ended_at) : plannedOver ? new Date(s.planned_until!) : null;
+    if (!end) return { live: true as const, session: s, ...(await windowCounts(new Date(s.started_at), now)) };
+    if (now.getTime() - end.getTime() > 8 * 3600_000) return null;
+    return { live: false as const, session: s, end, ...(await windowCounts(new Date(s.started_at), end)) };
+  } catch {
+    return null;
+  }
+}
+
+/** Hours offline in 30 days, interrupt accuracy and reported misses. */
+export async function trustRecord() {
+  try {
+    const db = sql();
+    const [o] = await db<{ hours: number }[]>`
+      select coalesce(sum(extract(epoch from (coalesce(ended_at, least(now(), coalesce(planned_until, now()))) - started_at))) / 3600, 0)::float as hours
+      from away_sessions where user_id = ${USER_ID} and started_at > now() - interval '30 days'`;
+    const [g] = await db<{ right: number; wrong: number; missed: number }[]>`
+      select count(*) filter (where grade = 'right' and type in ('notified','would_interrupt'))::int as right,
+             count(*) filter (where grade = 'wrong' and type in ('notified','would_interrupt'))::int as wrong,
+             count(*) filter (where type = 'missed' and created_at > now() - interval '30 days')::int as missed
+      from events where user_id = ${USER_ID}`;
+    const graded = g.right + g.wrong;
+    return { hours: Math.round(o.hours), accuracy: graded ? g.right / graded : null, missed: g.missed };
+  } catch {
+    return null;
+  }
+}

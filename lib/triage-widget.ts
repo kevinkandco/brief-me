@@ -48,7 +48,7 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const initials = (n) => String(n || "?").split(/\\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const toast = (t) => { const el = $("#toast"); el.textContent = t; el.classList.add("on"); setTimeout(() => el.classList.remove("on"), 1600); };
-function theme(ctx) { document.body.classList.toggle("dark", ctx?.theme === "dark"); }
+function theme() { /* light, like the app */ }
 
 function render() {
   const root = $("#root");

@@ -105,6 +105,16 @@ export function registerTools(server: McpServer) {
               draft_text: z.string().optional().describe("If you created a reply draft, its full text"),
               draft_url: z.string().optional().describe("Where the draft lives (the Gmail thread URL)"),
               category: z.enum(["bills", "scheduling", "investors", "legal", "team", "customer", "personal", "admin", "other"]).optional(),
+              context: z
+                .object({
+                  did: z.string().optional().describe("What the work (e.g. a Claude session) has done so far, 1-2 sentences"),
+                  decided: z.string().optional().describe("What's already settled, so the user doesn't re-litigate it"),
+                  needs: z.string().optional().describe("The one thing it needs from the user, if anything"),
+                  next: z.string().optional().describe("What happens next, and who does it"),
+                  last_active: z.string().optional().describe("ISO time of the last activity"),
+                })
+                .optional()
+                .describe("Re-entry brief: where this piece of work stands, so the user can pick it up cold. Required for source 'claude'."),
             })
           )
           .max(100),
@@ -133,6 +143,7 @@ export function registerTools(server: McpServer) {
             closed_reason = case when loops.status = 'dropped' then loops.closed_reason else null end
           returning id, dedupe_key, title`;
         saved.push(row);
+        if (l.context) await db`update loops set context = ${db.json(l.context)} where id = ${row.id}`.catch(() => {});
       }
       return json({ saved });
     }
@@ -260,6 +271,7 @@ export function registerTools(server: McpServer) {
         audio_error = (e as Error).message;
       }
       if (loop_ids_shown.length) await db`select bump_briefs_seen(${loop_ids_shown}::uuid[])`;
+      if (stats.scanned) await db`insert into events (user_id, type, summary, scanned) values (${USER_ID}, 'run', ${`Brief: scanned ${stats.scanned}`}, ${stats.scanned})`.catch(() => {});
       await db`update profiles set last_run_at = now() where user_id = ${USER_ID}`;
       return json({
         brief_id: row.id, url: `${base()}/`, audio, audio_error,
@@ -298,7 +310,11 @@ export function registerTools(server: McpServer) {
     },
     async ({ scanned, note }) => {
       const db = sql();
-      await db`insert into events (user_id, type, summary) values (${USER_ID}, 'run', ${note ?? `Scanned ${scanned} items`})`;
+      try {
+        await db`insert into events (user_id, type, summary, scanned) values (${USER_ID}, 'run', ${note ?? `Scanned ${scanned} items`}, ${scanned})`;
+      } catch {
+        await db`insert into events (user_id, type, summary) values (${USER_ID}, 'run', ${note ?? `Scanned ${scanned} items`})`;
+      }
       await db`update profiles set last_run_at = now() where user_id = ${USER_ID}`;
       return json({ ok: true });
     }

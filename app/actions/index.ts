@@ -1,5 +1,6 @@
 "use server";
 
+import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
@@ -59,8 +60,10 @@ export async function setMode(formData: FormData) {
   if (["focus", "away", "offline", "vacation"].includes(mode)) {
     const until = minutes > 0 ? new Date(Date.now() + minutes * 60_000) : null;
     await sql()`update profiles set mode = ${mode}, mode_until = ${until} where user_id = ${USER_ID}`;
+    await startAway(mode, until);
   } else {
     await sql()`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
+    await endAway();
   }
   revalidatePath("/away");
   revalidatePath("/");

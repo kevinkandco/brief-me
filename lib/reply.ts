@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { sql, USER_ID } from "./db";
 import { getItem } from "./triage";
 import { gmailConnected, replyRecipient, sendDraft, upsertReplyDraft } from "./gmail";
+import { notionPageId, notionReady, postNotionComment } from "./notion";
 
 /**
  * Replies for any item, drafted on demand. Brief Me never sends: a saved reply is flagged
@@ -115,26 +116,74 @@ export async function pingClaude(only?: string) {
   return { model, text: m.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim() };
 }
 
-/** Can this item be sent from the app? Gmail items only, once Gmail is connected. Returns the recipient to confirm. */
-export async function sendTarget(loopId: string): Promise<{ ok: boolean; to?: string; error?: string }> {
-  const [row] = await sql()<{ dedupe_key: string }[]>`select dedupe_key from loops where id = ${loopId} and user_id = ${USER_ID}`;
-  if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "Only email replies can be sent from here" };
+type Target = { ok: boolean; to?: string; channel?: "gmail" | "notion" | "claude"; later?: boolean; error?: string };
+
+/**
+ * What a send would do for this item, so the app can show it before Kevin confirms.
+ * Gmail: reply in the thread (needs Gmail connected). Notion: comment on the page, now with
+ * NOTION_TOKEN, otherwise at the next check-in through Kevin's Notion connector.
+ */
+export async function sendTarget(loopId: string): Promise<Target> {
+  const [row] = await sql()<{ dedupe_key: string; source: string | null; source_url: string | null; counterparty: string | null; context: Record<string, unknown> | null }[]>`
+    select dedupe_key, source, source_url, counterparty, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
+  if (!row) return { ok: false, error: "No such item" };
+  if (row.source === "claude" && row.dedupe_key?.startsWith("claude:")) {
+    const name = row.counterparty?.replace(/^Claude: /, "") ?? "that session";
+    return { ok: true, channel: "claude", later: true, to: `a reply to Claude in "${name}"` };
+  }
+  if (row.source === "notion") {
+    const page = notionPageId(row.dedupe_key, row.source_url, row.context?.page_url as string | undefined);
+    const who = row.counterparty ? `${row.counterparty}'s comment` : "the comment";
+    const now = notionReady() && !!page;
+    return { ok: true, channel: "notion", later: !now, to: `a reply to ${who} in Notion` };
+  }
+  if (!row.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   if (!(await gmailConnected())) return { ok: false, error: "Connect Gmail in Settings first" };
   const to = await replyRecipient(row.dedupe_key.slice(6)).catch(() => null);
-  return to ? { ok: true, to } : { ok: false, error: "Couldn't find who to reply to" };
+  return to ? { ok: true, channel: "gmail", to } : { ok: false, error: "Couldn't find who to reply to" };
+}
+
+/** Notion: post the confirmed reply now, or hand it to the next check-in to post as Kevin. */
+async function postToNotion(loopId: string, body: string): Promise<{ ok: boolean; later?: boolean; error?: string }> {
+  const db = sql();
+  const [row] = await db<{ dedupe_key: string; source_url: string | null; title: string; context: Record<string, unknown> | null }[]>`
+    select dedupe_key, source_url, title, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
+  if (!row) return { ok: false, error: "No such item" };
+  const page = notionPageId(row.dedupe_key, row.source_url, row.context?.page_url as string | undefined);
+  if (notionReady() && page) {
+    const c = await postNotionComment(page, body, (row.context?.discussion_id as string | undefined) ?? null);
+    await db`update loops set draft_text = ${body}, kind = 'they_owe', status = 'waiting', snooze_until = null,
+      context = (coalesce(context, '{}'::jsonb) - 'comment_post' - 'draft_request') || ${db.json({ draft_save: "sent", sent_at: new Date().toISOString(), discussion_id: c.discussionId })}
+      where id = ${loopId} and user_id = ${USER_ID}`;
+    await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`Posted your Notion reply: ${row.title}`}, ${loopId}, 'notion')`;
+    return { ok: true };
+  }
+  // Confirmed by Kevin; the check-in posts exactly this text with his Notion connector.
+  await db`update loops set draft_text = ${body},
+    context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ comment_post: "pending", comment_confirmed_at: new Date().toISOString() })}
+    where id = ${loopId} and user_id = ${USER_ID}`;
+  return { ok: true, later: true };
 }
 
 /**
- * Send Kevin's reply. Called only after he taps Send and then confirms the recipient.
- * Puts the exact text in the thread's draft first, then sends that draft, then records it.
+ * Send Kevin's reply. Called only after he taps Send and then confirms the target on screen.
+ * Gmail: the exact text goes into the thread's draft, then that draft is sent. Notion: see postToNotion.
  */
-export async function sendReply(loopId: string, text: string, confirmedTo: string): Promise<{ ok: boolean; error?: string }> {
+export async function sendReply(loopId: string, text: string, confirmedTo: string): Promise<{ ok: boolean; later?: boolean; error?: string }> {
   const body = text.trim();
   if (!body) return { ok: false, error: "Nothing to send" };
   const db = sql();
-  const [row] = await db<{ dedupe_key: string; title: string; context: Record<string, unknown> | null }[]>`
-    select dedupe_key, title, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
-  if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "Only email replies can be sent from here" };
+  const [row] = await db<{ dedupe_key: string; source: string | null; title: string; context: Record<string, unknown> | null }[]>`
+    select dedupe_key, source, title, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
+  if (row?.source === "notion") return postToNotion(loopId, body);
+  if (row?.source === "claude" && row.dedupe_key?.startsWith("claude:")) {
+    // Kevin confirmed; the check-in delivers exactly this text to that Claude session as his message.
+    await db`update loops set draft_text = ${body},
+      context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ session_reply: "pending", session_reply_confirmed_at: new Date().toISOString() })}
+      where id = ${loopId} and user_id = ${USER_ID}`;
+    return { ok: true, later: true };
+  }
+  if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   const thread = row.dedupe_key.slice(6);
   const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null);
   // The recipient must still be the one Kevin confirmed; otherwise leave it as a draft.

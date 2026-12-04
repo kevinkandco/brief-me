@@ -3,6 +3,8 @@ import { Nav } from "./nav";
 import { setMode } from "./actions";
 import { Player } from "./player";
 import { Freshness } from "./freshness";
+import { after } from "next/server";
+import { synthesize } from "@/lib/audio";
 import { sinceBrief } from "@/lib/compose";
 import { Listen } from "./listen";
 import { Alerts } from "./alerts";
@@ -40,6 +42,18 @@ export default async function Today({ searchParams }: { searchParams: Promise<{ 
   const beat = heartbeat(profile);
   const vapidKey = await vapidPublicKey();
   const peek = !!away?.live && peekParam !== undefined;
+  // Briefs written by the check-in arrive without audio: voice the newest one once, in the background.
+  if (brief && !brief.has_audio && brief.spoken_text && process.env.ELEVENLABS_API_KEY) {
+    const id = brief.id, text = brief.spoken_text;
+    after(async () => {
+      const [claimed] = await db<{ n: number }[]>`
+        insert into events (user_id, type, summary) select ${USER_ID}, 'run', ${`voicing:${id}`}
+        where not exists (select 1 from events where user_id = ${USER_ID} and type = 'run' and summary = ${`voicing:${id}`})
+        returning 1 as n`;
+      if (claimed) await synthesize(id, text).catch(() => false);
+    });
+  }
+
   const newer = brief ? await sinceBrief(brief.created_at) : [];
   const fresh = { n: newer.length };
   const handled = await db<{ summary: string }[]>`

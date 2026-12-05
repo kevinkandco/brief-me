@@ -45,3 +45,12 @@ export async function slackBack() {
     call("dnd.endSnooze", {}),
   ]);
 }
+
+/** Whether the token can actually set status and DND (Slack lists granted scopes in a response header). */
+export async function slackStatusCheck(): Promise<"ok" | "no_token" | "missing_scopes"> {
+  const token = process.env.SLACK_USER_TOKEN;
+  if (!token) return "no_token";
+  const r = await fetch("https://slack.com/api/auth.test", { method: "POST", headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+  const scopes = r?.headers.get("x-oauth-scopes") ?? "";
+  return scopes.includes("users.profile:write") && scopes.includes("dnd:write") ? "ok" : "missing_scopes";
+}

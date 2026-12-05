@@ -1,0 +1,27 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { sql } from "@/lib/db";
+import { pollAll } from "@/lib/gmail";
+import { handleIncoming } from "@/lib/realtime";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+// Notification emails from tools are pointers, not items. The hourly check-in folds them into the tool's item.
+const POINTER = /notion\.so|notifications@github\.com|linear\.app|asana\.com/i;
+
+/** Called every minute by pg_cron in Supabase with a token that only the database and the app know. */
+export async function POST(req: NextRequest) {
+  const got = req.headers.get("x-poll-token") ?? "";
+  const [row] = await sql()<{ value: string }[]>`select value from app_secrets where key = 'poll_token'`;
+  const ok = !!row && got.length === row.value.length && timingSafeEqual(Buffer.from(got), Buffer.from(row.value));
+  if (!ok) return new NextResponse("forbidden", { status: 403 });
+  const items = await pollAll();
+  let handled = 0;
+  for (const it of items) {
+    if (POINTER.test(it.from)) continue;
+    const r = await handleIncoming(it).catch((e) => { console.error("live", (e as Error).message); return null; });
+    if (r) handled++;
+  }
+  return NextResponse.json({ ok: true, seen: items.length, handled });
+}

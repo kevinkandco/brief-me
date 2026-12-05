@@ -6,6 +6,7 @@ import { getProfile } from "@/lib/db";
 import { getLessons } from "@/lib/triage";
 import { gmailConnected } from "@/lib/gmail";
 import { toolStatus } from "@/lib/comments";
+import { slackStatusCheck } from "@/lib/slackstatus";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ const KIND: Record<string, string> = { noise: "Noise", matters: "Matters", inter
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string; live?: string }> }) {
   const { alert, live } = await searchParams;
-  const [gmail, tools] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => [])]);
+  const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => []), slackStatusCheck().catch(() => "no_token" as const)]);
   const profile = await getProfile();
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
   const lessons = await getLessons();
@@ -94,7 +95,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               : "Waiting on the Google setup in Vercel (GOOGLE_CLIENT_ID). The hourly check-in keeps running meanwhile."}
         </p>
         {process.env.GOOGLE_CLIENT_ID ? <p style={{ paddingBottom: 14 }}>{gmail ? <a className="btn" href="/api/google/connect?add=1">Add another Gmail account</a> : <a className="btn primary" href="/api/google/connect">Connect Gmail</a>}</p> : null}
-        <p className="fine" style={{ paddingBottom: 14 }}>Slack status: {process.env.SLACK_USER_TOKEN ? "✓ follows Focus, Offline and Vacation (status + Do Not Disturb)." : "to have your Slack status and Do Not Disturb follow your modes, add a Slack user token (scopes users.profile:write, dnd:write) as SLACK_USER_TOKEN in Vercel."}</p>
+        <p className="fine" style={{ paddingBottom: 14 }}>Slack status: {slackSt === "ok" ? "✓ follows Focus, Offline and Vacation (status + Do Not Disturb)." : slackSt === "missing_scopes" ? "your Slack token is missing two permissions. In your Slack app, add the user scopes users.profile:write and dnd:write, reinstall the app, and paste the new token into SLACK_USER_TOKEN in Vercel." : "to have your Slack status and Do Not Disturb follow your modes, add a Slack user token (scopes users.profile:write, dnd:write) as SLACK_USER_TOKEN in Vercel."}</p>
         <p className="fine" style={{ paddingBottom: 14 }}>Slack: {process.env.SLACK_SIGNING_SECRET ? "listening for DMs and mentions." : "waiting on the Slack app setup (SLACK_SIGNING_SECRET)."}</p>
         {tools.map((t) => <p key={t.tool} className="fine" style={{ paddingBottom: 14 }}>{t.ok ? "✓ " : ""}{t.line}</p>)}
       </details>

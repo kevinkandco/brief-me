@@ -129,6 +129,24 @@ type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string
 
 const SKIP_LABELS = ["SENT", "DRAFT", "SPAM", "TRASH", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
+/**
+ * Poll every account (called each minute by the database's scheduler, so mail is triaged within
+ * about a minute even when Pub/Sub push isn't delivering). The first poll only sets the cursor to now.
+ */
+export async function pollAll(): Promise<Incoming[]> {
+  const out: Incoming[] = [];
+  for (const a of await gmailAccounts()) {
+    const g = await getIntegration<GoogleData & { polling?: boolean }>(a.acct);
+    if (!g?.polling) {
+      const prof = await gmail<{ historyId: string }>(a.acct, "profile").catch(() => null);
+      if (prof) await saveIntegration(a.acct, { history_id: prof.historyId, polling: true });
+      continue;
+    }
+    out.push(...(await newMessagesSince(a.acct).catch((e) => { console.error("poll", a.acct, (e as Error).message); return [] as Incoming[]; })));
+  }
+  return out;
+}
+
 /** New inbox messages since our stored cursor, then advance the cursor. */
 export async function newMessagesSince(acct: Acct, pushedHistoryId?: string): Promise<Incoming[]> {
   const g = await getIntegration<GoogleData>(acct);

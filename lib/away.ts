@@ -55,7 +55,12 @@ export async function endAway() {
 async function windowCounts(from: Date, to: Date) {
   const db = sql();
   const [r] = await db<{ watched: number; interrupts: number; handled: number }[]>`
-    select coalesce(sum(scanned) filter (where type = 'run'), 0)::int as watched,
+    -- "Watched" means new messages that arrived, not everything a sweep re-read.
+    -- Live messages are counted once in seen_messages; sweeps say "N new" in their summary.
+    select greatest(
+             (select count(*) from seen_messages s where s.user_id = ${USER_ID} and s.created_at between ${from} and ${to}),
+             coalesce(sum((substring(summary from '(\d+) new'))::int) filter (where type = 'run' and summary !~ '^Live '), 0)
+           )::int as watched,
            count(*) filter (where type = 'notified')::int as interrupts,
            count(*) filter (where type = 'handled')::int as handled
     from events where user_id = ${USER_ID} and created_at between ${from} and ${to}`;

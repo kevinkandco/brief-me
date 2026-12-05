@@ -663,3 +663,28 @@ html[data-theme=dark] .ents button.ent.doc i{background:rgba(255,255,255,.1)}
 .upnext .k{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--green)}
 .upnext .t{font-weight:600;font-size:14.5px}
 .upnext .s{font-size:13px;color:var(--muted,#6b7280)}
+/* guard v2: always cinematic. Photo full-bleed, dark gradient veil, white type, in both themes. */
+.guard{height:100dvh;min-height:100vh;background:#0b0f11;color:#fff;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+.guard .g-light{display:none!important}
+.guard .g-dark{display:block!important}
+.guard .g-veil,html[data-theme=dark] .guard .g-veil{background:
+  radial-gradient(120% 70% at 50% 45%,rgba(8,12,14,.18) 0%,rgba(8,12,14,.55) 70%),
+  linear-gradient(180deg,rgba(8,12,14,.35) 0%,rgba(8,12,14,.15) 35%,rgba(8,12,14,.55) 75%,rgba(8,12,14,.85) 100%)}
+.guard .g-in{max-width:440px;padding:24px 28px 8vh}
+.guard .g-ic{font-size:40px;margin-bottom:26px;filter:drop-shadow(0 2px 12px rgba(0,0,0,.35))}
+.guard.m-away .g-ic{color:#f2c14e}.guard.m-focus .g-ic{color:#7fd6ad}.guard.m-offline .g-ic{color:#cfd8dc}.guard.m-vacation .g-ic{color:#ffb37a}
+.guard .g-timer{gap:8px;margin-bottom:26px}
+.guard .g-timer span{color:rgba(255,255,255,.7);font-size:11px}
+.guard .g-timer b,html[data-theme=dark] .guard .g-timer b{color:#fff;font:300 56px/1 var(--mono);letter-spacing:-.01em;text-shadow:0 2px 24px rgba(0,0,0,.35)}
+.guard h1{color:#fff;font-size:30px;font-weight:700;letter-spacing:-.01em;margin:0 0 12px;text-shadow:0 2px 18px rgba(0,0,0,.3)}
+.guard .g-sub{color:rgba(255,255,255,.88);font-size:16px;line-height:1.5;margin:0 0 6px}
+.guard .g-next{color:rgba(255,255,255,.66);font-size:14px;margin:0 0 34px}
+.guard .g-btns{max-width:320px;gap:12px}
+.guard .g-btns form button{background:#fff;color:#0b0f11;border:0;font-weight:700;font-size:16px;padding:15px 18px;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+.guard .g-btns form button:hover{background:#eef5f2}
+.guard .g-pill{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.28);color:#fff;font-weight:600;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.guard .g-ext button,html[data-theme=dark] .guard .g-ext button{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);color:#fff;box-shadow:none;font-weight:600;padding:9px 14px;font-size:13px}
+.guard .g-ext .ghost{color:rgba(255,255,255,.7);background:transparent;border-color:transparent}
+.guard .g-peek{color:rgba(255,255,255,.8);font-size:14px;font-weight:500;margin-top:6px}
+.guard .g-peek:hover{color:#fff}
+.guard .g-stats{margin-top:34px;padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.28);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:rgba(255,255,255,.78);font-size:10.5px;letter-spacing:.08em}

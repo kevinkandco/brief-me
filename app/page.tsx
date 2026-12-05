@@ -53,7 +53,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
         <p className="sub">{sp.back !== undefined ? "Welcome back. Nothing changed while you were away." : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
-        <p className="meta">Next check at {fmtTime(beat.next)} · Watching for anything urgent</p>
+        <p className="meta">Watching your email live · Full sweep at {fmtTime(beat.next)}</p>
 
         {rec ? (
           <Link className="rec" href={rec.href}>

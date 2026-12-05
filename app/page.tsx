@@ -6,6 +6,7 @@ import { setMode } from "./actions";
 import { Alerts } from "./alerts";
 import { Ask } from "./ask";
 import { Guard } from "./guard";
+import { AwayReceipt, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
@@ -21,7 +22,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   if (sp.item || sp.triage !== undefined) redirect(`/triage${sp.item ? `?item=${sp.item}` : "?one"}`);
 
   const t = await loadToday();
-  const { profile, brief, beat, away, items, name, upNext } = t;
+  const { profile, brief, beat, away, items, name, upNext, newer } = t;
   const seen = (await cookies()).get("bm_seen")?.value;
   const fresh = !!brief && seen !== brief.id && Date.now() - new Date(brief.created_at).getTime() < 12 * 3600_000;
   const vapidKey = await vapidPublicKey();
@@ -39,11 +40,15 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     );
   }
 
+  // Just back from offline: lead with what happened while away, not with an older brief.
+  const back = !!away && !away.live;
+  const newNeeds = back ? away.needs.length : 0;
   // The one recommendation: listen to a brief you haven't heard, else triage, else protect the time.
-  const rec = fresh
+  // Right after a return, only push the brief if it actually changed while away.
+  const rec = fresh && (!back || newer.length > 0)
     ? { href: "/brief", icon: "▶", label: `Listen to your ${briefName.toLowerCase()}`, detail: `${clock(brief!.created_at)} · ${n ? plural(n, "thing needs", "things need") + " you" : "nothing urgent"}` }
     : n
-      ? { href: "/triage", icon: "☰", label: `Go through ${plural(n, "thing")} that need you`, detail: `About ${Math.max(2, Math.round(n * 0.7))} min · one at a time or as a list` }
+      ? { href: "/triage", icon: "☰", label: `Go through ${plural(n, "thing")} that need you`, detail: back && !newNeeds ? `All from before you left · about ${Math.max(2, Math.round(n * 0.7))} min` : `About ${Math.max(2, Math.round(n * 0.7))} min · one at a time or as a list` }
       : null;
 
   return (
@@ -52,8 +57,10 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{sp.back !== undefined ? "Welcome back. Nothing changed while you were away." : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
-        <p className="meta">Watching your email live · Full sweep at {fmtTime(beat.next)}</p>
+        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
+        {back ? <AwayReceipt r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} /> : (
+          <p className="meta">Watching your email live · Full sweep at {fmtTime(beat.next)}</p>
+        )}
 
         {rec ? (
           <Link className="rec" href={rec.href}>
@@ -87,9 +94,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
             <span>{briefName} · {clock(brief.created_at)}</span><b>{fresh ? "Open" : "Reopen"}</b>
           </Link>
         ) : null}
-        {away && !away.live ? (
-          <p className="meta" style={{ marginTop: 18 }}>Back from offline · {away.watched} watched · {plural(away.interrupts, "interruption")}</p>
-        ) : null}
+        {back ? <p className="meta" style={{ marginTop: 18 }}>Watching your email live · Full sweep at {fmtTime(beat.next)}</p> : null}
       </div>
       {vapidKey ? <div style={{ marginTop: 40 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
     </main>

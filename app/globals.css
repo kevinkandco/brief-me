@@ -688,3 +688,19 @@ html[data-theme=dark] .ents button.ent.doc i{background:rgba(255,255,255,.1)}
 .guard .g-peek{color:rgba(255,255,255,.8);font-size:14px;font-weight:500;margin-top:6px}
 .guard .g-peek:hover{color:#fff}
 .guard .g-stats{margin-top:34px;padding:8px 14px;border-radius:999px;background:rgba(0,0,0,.28);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);color:rgba(255,255,255,.78);font-size:10.5px;letter-spacing:.08em}
+
+/* Away receipt: what happened while you were gone (home after return + top of brief) */
+.receipt{width:100%;max-width:520px;margin:14px auto 6px;padding:16px 18px;border:1px solid var(--line);border-radius:16px;background:var(--card);text-align:left}
+.receipt .h{font:500 10.5px/1.4 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--green);margin-bottom:10px}
+.receipt ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:7px}
+.receipt li{font-size:14.5px;line-height:1.5;color:var(--ink);padding-left:16px;position:relative}
+.receipt li::before{content:"";position:absolute;left:2px;top:.62em;width:5px;height:5px;border-radius:50%;background:var(--mute)}
+.receipt .kept{margin-top:12px}
+.receipt .kept summary{cursor:pointer;font-size:13px;color:var(--sub);list-style:none}
+.receipt .kept summary::-webkit-details-marker{display:none}
+.receipt .kept summary::after{content:" ▾";color:var(--mute)}
+.receipt .kept ul{margin-top:8px;gap:5px}
+.receipt .kept li{font-size:13px;color:var(--sub)}
+.receipt .bline{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:13.5px;line-height:1.5;color:var(--sub)}
+.receipt .bline a{color:var(--ink);font-weight:500;white-space:nowrap}
+.receipt.on-brief{max-width:none;margin:4px 0 22px}

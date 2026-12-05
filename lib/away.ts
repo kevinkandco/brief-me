@@ -59,7 +59,7 @@ async function windowCounts(from: Date, to: Date) {
     -- Live messages are counted once in seen_messages; sweeps say "N new" in their summary.
     select greatest(
              (select count(*) from seen_messages s where s.user_id = ${USER_ID} and s.created_at between ${from} and ${to}),
-             coalesce(sum((substring(summary from '(\d+) new'))::int) filter (where type = 'run' and summary !~ '^Live '), 0)
+             coalesce(sum((substring(summary from '([0-9]+) new'))::int) filter (where type = 'run' and summary !~ '^Live '), 0)
            )::int as watched,
            count(*) filter (where type = 'notified')::int as interrupts,
            count(*) filter (where type = 'handled')::int as handled
@@ -68,7 +68,23 @@ async function windowCounts(from: Date, to: Date) {
     select summary, created_at from events where user_id = ${USER_ID} and type = 'notified' and created_at between ${from} and ${to} order by created_at limit 3`;
   const [held] = await db<{ n: number }[]>`
     select count(*)::int as n from loops where user_id = ${USER_ID} and kind <> 'they_owe' and status = 'open' and first_seen_at between ${from} and ${to}`;
-  return { ...r, held: held.n, notified };
+  // What was kept out of the brief, in the check-in's own words ("Kept 2 automated notices out (...)").
+  const kept = await db<{ summary: string }[]>`
+    select summary from events where user_id = ${USER_ID} and type = 'handled' and created_at between ${from} and ${to} order by created_at`;
+  // Items that came in or moved while away. Kevin's own closes don't count as "came in".
+  const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean }[]>`
+    select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh from loops
+    where user_id = ${USER_ID} and coalesce(last_seen_at, first_seen_at) between ${from} and ${to} and status <> 'dropped'
+    order by first_seen_at desc limit 40`;
+  const keptN = kept.reduce((a, k) => a + (+(k.summary.match(/Kept (\d+)/)?.[1] ?? 1)), 0);
+  const needs = moved.filter((m) => m.fresh && m.status === "open" && m.kind !== "fyi" && m.kind !== "they_owe");
+  return {
+    ...r, held: held.n, notified,
+    kept: kept.map((k) => k.summary), keptN,
+    needs, fyis: moved.filter((m) => m.fresh && m.kind === "fyi"),
+    waits: moved.filter((m) => m.fresh && m.kind === "they_owe"),
+    updated: moved.filter((m) => !m.fresh),
+  };
 }
 
 /** While away: the live session and what's been watched so far. After: the receipt for the last session, if it ended in the last 8 hours. */

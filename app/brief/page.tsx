@@ -7,6 +7,7 @@ import { Rows } from "../rows";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { NextSteps } from "../next";
+import { AwayReceipt } from "../receipt";
 import { BriefLog, type LogEntry } from "./log";
 import { fmtTime } from "@/lib/away";
 import { renderMarkdown } from "@/lib/md";
@@ -37,7 +38,7 @@ const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried:
 export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string }> }) {
   const { v, back, log } = await searchParams;
   const t = await loadToday();
-  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, ahead, name } = t;
+  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, ahead, name, away } = t;
   const onLog = log !== undefined || !!v;
 
   const tabs = (
@@ -140,7 +141,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       <Nav on="today" profile={profile} />
       {tabs}
       <header className="b-hero">
-        <div className="b-eyebrow">{back !== undefined ? "Welcome back · here\u2019s what changed" : "Living brief"} <span className="live sm" /></div>
+        <div className="b-eyebrow">{back !== undefined || (away && !away.live) ? "Welcome back · here\u2019s what changed" : "Living brief"} <span className="live sm" /></div>
         <h1>Good {partOfDay()}, {name}</h1>
         <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>
         <p className="b-meta">Kept up to date every check · last {beat.last ? fmtTime(beat.last) : "—"} · next {fmtTime(beat.next)}</p>
@@ -150,6 +151,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           <div style={{ marginTop: 12 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
         ) : null}
       </header>
+
+      {away && !away.live ? <AwayReceipt onBrief r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} /> : null}
 
       {summary && since ? (
         <section className="b-changed">

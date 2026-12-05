@@ -1,0 +1,70 @@
+import Link from "next/link";
+import { fmtTime } from "@/lib/away";
+import { plural } from "@/lib/today";
+
+type Row = { id: string; title: string };
+export type Receipt = {
+  session: { started_at: Date | string };
+  end?: Date | string;
+  watched: number;
+  interrupts: number;
+  notified: { summary: string }[];
+  kept: string[];
+  keptN: number;
+  needs: Row[];
+  fyis: Row[];
+  waits: Row[];
+  updated: Row[];
+};
+
+const tidy = (s: string) => s.replace(/\.$/, "");
+
+/** One line for the headline: what, if anything, the time away left for Kevin. */
+export function receiptLead(r: Receipt, stillOpen: number) {
+  if (r.needs.length) return `${plural(r.needs.length, "new thing needs", "new things need")} you.`;
+  const older = stillOpen ? ` The ${plural(stillOpen, "thing")} from before ${stillOpen === 1 ? "is" : "are"} still on your list.` : "";
+  return `Nothing new needs you.${older}`;
+}
+
+/**
+ * The away receipt: exactly what came in while Kevin was gone, what happened to it, and whether
+ * his brief is still current. Shown on the home screen after "I'm back" and at the top of the brief.
+ */
+export function AwayReceipt({ r, briefAt, newSinceBrief, onBrief = false }: { r: Receipt; briefAt: Date | string | null; newSinceBrief: number; onBrief?: boolean }) {
+  const window = `${fmtTime(r.session.started_at)}–${fmtTime(r.end ?? new Date())}`;
+  const n = Math.max(r.watched, r.keptN + r.needs.length + r.fyis.length + r.waits.length);
+  const added = r.fyis.length + r.waits.length;
+  const lines: string[] = [];
+  if (!n && !r.updated.length) lines.push("Nothing came in. Your email, Slack, Notion and calendar were quiet.");
+  else {
+    if (n) lines.push(r.keptN && r.keptN >= n ? `${plural(n, "new message")} came in. ${n === 1 ? "It was" : "All were"} noise, so I kept ${n === 1 ? "it" : "them"} out of your brief.`
+      : `${plural(n, "new message")} came in.${r.keptN ? ` I kept ${r.keptN} noise out of your brief.` : ""}`);
+    if (r.needs.length) lines.push(`Needs you: ${r.needs.slice(0, 3).map((x) => tidy(x.title)).join("; ")}${r.needs.length > 3 ? `, and ${r.needs.length - 3} more` : ""}.`);
+    if (added) lines.push(`Added to your brief to read when you like: ${[r.fyis.length && plural(r.fyis.length, "FYI"), r.waits.length && plural(r.waits.length, "reply you're waiting on", "replies you're waiting on")].filter(Boolean).join(" and ")}.`);
+    if (r.updated.length) lines.push(`New activity on ${plural(r.updated.length, "item")} already in your brief.`);
+  }
+  lines.push(r.interrupts ? `I interrupted you ${r.interrupts === 1 ? "once" : `${r.interrupts} times`}: ${r.notified.map((x) => tidy(x.summary)).join("; ")}.` : "I didn't need to interrupt you.");
+
+  const briefLine = !briefAt ? null
+    : newSinceBrief ? `Your brief has ${plural(newSinceBrief, "update")} since ${fmtTime(briefAt)}, marked New or Updated.`
+    : `Your ${fmtTime(briefAt)} brief is still current. Nothing in it changed while you were away.`;
+
+  return (
+    <section className={`receipt${onBrief ? " on-brief" : ""}`}>
+      <div className="h">While you were away · {window}</div>
+      <ul>{lines.map((l) => <li key={l}>{l}</li>)}</ul>
+      {r.kept.length ? (
+        <details className="kept">
+          <summary>What I kept out ({r.keptN})</summary>
+          <ul>{r.kept.map((k, i) => <li key={i}>{tidy(k)}</li>)}</ul>
+        </details>
+      ) : null}
+      {briefLine ? (
+        <p className="bline">
+          {briefLine}
+          {!onBrief ? <> <Link href="/brief">{newSinceBrief ? "See what changed →" : "Open it anyway →"}</Link></> : null}
+        </p>
+      ) : null}
+    </section>
+  );
+}

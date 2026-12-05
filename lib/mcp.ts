@@ -248,7 +248,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Publish a brief",
       description:
-        "Publish the brief (morning, or when the user is back from away/focus). body_md: Needs you (3-5 to-dos with who/why), Waiting on others (only what's slipping), Handled (one line per category), Today (meetings needing prep). spoken_text: the same brief as plain spoken sentences, under 2 minutes; it becomes audio. Also marks the run complete.",
+        "Publish the brief (morning, or when the user is back from away/focus). body_md: Needs you (3-5 to-dos with who/why), Waiting on others (only what's slipping), Handled (one line per category), Today (meetings needing prep). spoken_text: the same brief as plain spoken sentences, under 2 minutes; it becomes audio. Open and close it for the moment it will be heard, in Pacific time: greet by time of day (morning, afternoon, evening, late) and situation (back from focus/away/vacation and for how long, first brief of the day, or a quick mid-day update), and end with a matching wrap-up (e.g. 'Have a good day' in the morning, 'Enjoy your evening' at night). The server adds a fitting greeting and sign-off if yours are missing. Also marks the run complete.",
       inputSchema: {
         kind: z.enum(["morning", "back_from_away", "adhoc"]).default("morning"),
         headline: z.string().describe("One line, e.g. '3 things need you. I handled 19.'"),
@@ -262,8 +262,10 @@ export function registerTools(server: McpServer) {
         audio_url: z.string().url().optional().describe("If you generated the spoken brief yourself (e.g. with the ElevenLabs connector), its audio URL"),
       },
     },
-    async ({ kind, headline, body_md, spoken_text, stats, loop_ids_shown, audio_url }) => {
+    async ({ kind, headline, body_md, spoken_text: raw, stats, loop_ids_shown, audio_url }) => {
       const db = sql();
+      const { briefFrame, applyFrame } = await import("./framing");
+      const spoken_text = applyFrame(raw, await briefFrame());
       const [row] = await db<{ id: string }[]>`
         insert into briefs (user_id, kind, headline, body_md, spoken_text, stats)
         values (${USER_ID}, ${kind}, ${headline}, ${body_md}, ${spoken_text}, ${db.json(stats)})
@@ -271,7 +273,8 @@ export function registerTools(server: McpServer) {
       let audio = false;
       let audio_error: string | undefined;
       try {
-        if (audio_url) audio = (await attachAudio(row.id, { audio_url })).stored !== "nothing";
+        // If the greeting or sign-off was added here, the caller's audio no longer matches: re-voice when we can.
+        if (audio_url && (spoken_text === raw.trim() || !process.env.ELEVENLABS_API_KEY)) audio = (await attachAudio(row.id, { audio_url })).stored !== "nothing";
         else audio = await synthesize(row.id, spoken_text);
       } catch (e) {
         audio_error = (e as Error).message;

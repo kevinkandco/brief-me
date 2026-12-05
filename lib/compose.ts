@@ -1,4 +1,5 @@
 import { sql, USER_ID } from "./db";
+import { briefFrame } from "./framing";
 
 const TZ = "America/Los_Angeles";
 const time = (d: Date) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
@@ -42,7 +43,8 @@ export async function composeBrief() {
   const now = time(new Date());
 
   const headline = needs.length ? `${needs.length} ${needs.length === 1 ? "thing needs" : "things need"} you.` : "Nothing needs you.";
-  const spoken: string[] = [`Here's where things stand as of ${now}.`, headline];
+  const frame = await briefFrame();
+  const spoken: string[] = [frame.open, `As of ${now}, ${headline[0].toLowerCase()}${headline.slice(1)}`];
   const ord = ["First", "Next", "Then", "Also", "And"];
   top.forEach((l, i) => {
     const why = clean(l.why);
@@ -54,7 +56,7 @@ export async function composeBrief() {
   if (wait.length) spoken.push(`You're waiting on ${wait.slice(0, 3).join("; ")}.`);
   finished.forEach((f) => spoken.push(`${(f.counterparty ?? "Claude").replace(/^Claude: /, "Claude finished ")}${f.did ? `: ${clean(f.did)}` : ""}.`));
   if (handled.length) spoken.push(`I handled the rest. ${handled.map((h) => clean(h.summary)).join(". ")}.`);
-  spoken.push("That's everything.");
+  spoken.push(frame.close);
 
   const md = [
     `## Needs you`,
@@ -65,7 +67,7 @@ export async function composeBrief() {
 
   const [row] = await db<{ id: string }[]>`
     insert into briefs (user_id, kind, headline, body_md, spoken_text, stats)
-    values (${USER_ID}, 'adhoc', ${headline}, ${md}, ${spoken.join(" ")}, ${db.json({ needs_you: needs.length, handled: handled.length })})
+    values (${USER_ID}, ${frame.situation.startsWith("back_from") ? "back_from_away" : frame.situation === "first_of_day" && frame.part !== "evening" && frame.part !== "late" ? "morning" : "adhoc"}, ${headline}, ${md}, ${spoken.join(" ")}, ${db.json({ needs_you: needs.length, handled: handled.length })})
     returning id`;
   if (top.length) await db`select bump_briefs_seen(${top.map((l) => l.id)}::uuid[])`.catch(() => {});
   return row.id;

@@ -22,7 +22,11 @@ export type RowItem = {
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
-    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise"; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean } } | null;
+    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise"; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean };
+    /** Claude work: where it runs (a project thread, a cloud session, or Claude Code on the Mac). */
+    where?: "mac" | "project" | "cloud"; cwd?: string; project?: string;
+    /** A decision card in a Claude project thread that is still waiting on Kevin. */
+    card?: { question?: string; options?: { label?: string; consequence?: string }[]; recommended?: number; asked_at?: string } } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
@@ -60,6 +64,27 @@ function Quote({ it }: { it: RowItem }) {
     </figure>
   );
 }
+
+/** A decision a Claude thread put to Kevin. He answers it in Claude: Brief Me can't tap the card for him. */
+function Card({ it }: { it: RowItem }) {
+  const c = it.context?.card;
+  if (!c?.question) return null;
+  return (
+    <figure className="quote card-ask">
+      <figcaption>Claude asked you to decide{it.context?.project ? <> · <b>{it.context.project}</b></> : null}</figcaption>
+      <blockquote>{c.question}</blockquote>
+      {c.options?.length ? (
+        <ol className="opts">
+          {c.options.map((o, i) => <li key={i}><b>{o.label}</b>{i === c.recommended ? <em className="rec"> · recommended</em> : null}{o.consequence ? <span>{o.consequence}</span> : null}</li>)}
+        </ol>
+      ) : null}
+      {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">Choose in Claude ↗</a> : null}
+    </figure>
+  );
+}
+/** Claude Code on the Mac has no link and no way to receive a reply from here: answer it there. */
+const onMac = (it: RowItem) => it.source === "claude" && it.context?.where === "mac";
+const openLabel = (it: RowItem) => (it.source === "claude" && it.context?.where === "project" ? "Open the thread in Claude" : `Open in ${SRC[it.source ?? ""] ?? "source"}`);
 
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
@@ -102,7 +127,7 @@ const chipFor = (it: RowItem) =>
  * Reply to anything, whether or not it was drafted. Save puts the text in Gmail drafts (now, when Gmail is
  * connected) or Slack drafts (next check-in). Email can also be sent, only after Kevin confirms the recipient.
  */
-const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || it.source === "claude" || it.source === "slack";
+const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || (it.source === "claude" && !onMac(it)) || it.source === "slack";
 
 function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { it: RowItem; canWrite: boolean; canSend: boolean; autoAsk?: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
   const [text, setText] = useState(it.draft_text ?? "");
@@ -255,7 +280,7 @@ function Chips({ it }: { it: RowItem }) {
     <div className="ents">
       {who && isAgent ? (
         <Chip cls="agent" icon="✳" label={who}>
-          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>Claude session</small></span></span>
+          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>{c?.where === "mac" ? "Claude Code on your Mac" : c?.where === "project" ? "Claude project thread" : "Claude session"}</small></span></span>
           {c?.needs ? <><H t="On its mind" /><span className="hc-p">{c.needs}</span></> : c?.next ? <><H t="On its mind" /><span className="hc-p">{c.next}</span></> : null}
           {c?.change || c?.did ? <><H t="Recent context" /><span className="hc-p dim">{c.change ?? c.did}</span></> : null}
           {c?.last_active || it.last ? <span className="hc-foot">Last active: {stamp(c?.last_active ?? it.last)}</span> : null}
@@ -365,15 +390,17 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 {cur.why ? <p className="why">{cur.why}</p> : null}
               </>
             )}
+            <Card it={cur} />
             <Linked it={cur} />
+            {onMac(cur) ? <p className="why">On your Mac{cur.context?.cwd ? ` · ${cur.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it in Claude Code there.</p> : null}
             {replying === cur.id ? (
               <Reply it={cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
               <button type="button" className="draft" onClick={() => setReplying(cur.id)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
-            {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">Open in {SRC[cur.source ?? ""] ?? "source"} ↗</a> : null}
+            {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">{openLabel(cur)} ↗</a> : null}
             <div className="tri-btns">
-              <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>
+              {onMac(cur) ? null : <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>}
               {cur.draft_text && canSendIt(cur, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
@@ -441,20 +468,22 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                       {it.why ? <p className="why">{it.why}</p> : null}
                     </>
                   )}
+                  <Card it={it} />
                   <Linked it={it} />
+                  {onMac(it) ? <p className="why">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it in Claude Code there.</p> : null}
                   {replying === it.id ? (
                     <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
                   ) : it.draft_text ? (
                     <button type="button" className="draft" onClick={() => setReplying(it.id)}><div className="h">Draft{where(it) ? ` · ${where(it)}` : ""} · tap to edit</div><pre>{it.draft_text}</pre></button>
                   ) : null}
                   <div className="btns">
-                    {replying === it.id ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
+                    {replying === it.id || onMac(it) ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
                     {it.draft_text && canSendIt(it, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(it.id); setReplying(it.id); }}>{isTool(it.source) || it.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
                     <button onClick={() => setLater(later === it.id ? null : it.id)}>Later</button>
                     <button onClick={() => act(it, "not_important")}>Not for me</button>
-                    {it.source_url ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">Open in {SRC[it.source ?? ""] ?? "source"} ↗</a> : null}
+                    {it.source_url ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
                   </div>
                   {later === it.id ? (
                     <div className="btns">

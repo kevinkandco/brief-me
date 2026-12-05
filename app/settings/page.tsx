@@ -2,7 +2,7 @@ import { Nav } from "../nav";
 import { forget, saveProfile, saveSchedule, teach, testAlert } from "../actions";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
 import { Alerts } from "../alerts";
-import { getProfile } from "@/lib/db";
+import { getProfile, sql } from "@/lib/db";
 import { getLessons } from "@/lib/triage";
 import { gmailConnected } from "@/lib/gmail";
 import { toolStatus } from "@/lib/comments";
@@ -18,6 +18,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const profile = await getProfile();
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
   const lessons = await getLessons();
+  const [hook] = await sql()<{ token: string | null; last: Date | null; n: number }[]>`
+    select (select value from app_secrets where key = 'claude_hook_token') as token,
+           max(last_seen_at) as last, count(*)::int as n from loops where dedupe_key like 'claude-local:%'`.catch(() => [{ token: null, last: null, n: 0 }]);
   const sched = profile.brief_schedule ?? { mode: "set", morning: "06:45", evening: null, weekends: false };
   const t12 = (h: string) => { const [a, b] = h.split(":").map(Number); return `${a % 12 || 12}${b ? `:${String(b).padStart(2, "0")}` : ""} ${a < 12 ? "AM" : "PM"}`; };
   const host = process.env.PUBLIC_BASE_URL || "https://brief-me-beige.vercel.app";
@@ -98,6 +101,18 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <p className="fine" style={{ paddingBottom: 14 }}>Slack status: {slackSt === "ok" ? "✓ follows Focus, Offline and Vacation (status + Do Not Disturb)." : slackSt === "missing_scopes" ? "your Slack token is missing two permissions. In your Slack app, add the user scopes users.profile:write and dnd:write, reinstall the app, and paste the new token into SLACK_USER_TOKEN in Vercel." : "to have your Slack status and Do Not Disturb follow your modes, add a Slack user token (scopes users.profile:write, dnd:write) as SLACK_USER_TOKEN in Vercel."}</p>
         <p className="fine" style={{ paddingBottom: 14 }}>Slack: {process.env.SLACK_SIGNING_SECRET ? "listening for DMs and mentions." : "waiting on the Slack app setup (SLACK_SIGNING_SECRET)."}</p>
         {tools.map((t) => <p key={t.tool} className="fine" style={{ paddingBottom: 14 }}>{t.ok ? "✓ " : ""}{t.line}</p>)}
+      </details>
+
+      <details className="brief" style={{ marginTop: 10 }}>
+        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Claude</span>{hook?.last ? `Hearing Claude Code on your Mac (last ${new Date(hook.last).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : "Track your Claude work like a coworker"}</summary>
+        <p>Each check-in reads your threads in this Claude project (including decisions waiting on you) and your cloud and Remote Control sessions. Claude Code on your Mac reports itself the moment it needs you, starts work or finishes.</p>
+        {hook?.token ? (
+          <>
+            <p className="fine">{hook.last ? "To reconnect, or on another Mac," : "To connect Claude Code on your Mac,"} run this once in Terminal from the brief-me repo:</p>
+            <p><code style={{ wordBreak: "break-all", userSelect: "all", fontSize: 12.5 }}>mac/claude-hooks.sh {hook.token}</code></p>
+            <p className="fine" style={{ paddingBottom: 14 }}>Not reachable yet: regular claude.ai chats, Cowork, and threads in your other Claude projects. Claude doesn&apos;t offer a way to read those from outside.</p>
+          </>
+        ) : <p className="fine" style={{ paddingBottom: 14 }}>One database update is still needed (migration 0009).</p>}
       </details>
 
       <details className="brief" style={{ marginTop: 10 }}>

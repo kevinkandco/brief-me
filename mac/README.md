@@ -12,3 +12,13 @@ Build once on your Mac (needs Xcode command line tools: `xcode-select --install`
     cd mac && ./build.sh && open "Brief Me.app"
 
 To start it at login: System Settings → General → Login Items → add Brief Me.
+
+## Claude Code on this Mac
+
+Brief Me can hear your local Claude Code sessions (terminal, IDE and the desktop app's Code tab) as they happen: when you ask for something it shows under Waiting on others, when Claude asks you a question or needs a permission it shows under Needs you, and when it finishes it moves to Handled as "Claude finished".
+
+Run once, with the token shown in Brief Me → What I know → Claude:
+
+    mac/claude-hooks.sh <token>
+
+It adds HTTP hooks to `~/.claude/settings.json` (a backup is saved next to it) and leaves your other settings alone. Remove with `mac/claude-hooks.sh --remove`.

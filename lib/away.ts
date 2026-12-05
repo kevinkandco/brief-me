@@ -76,7 +76,7 @@ async function windowCounts(from: Date, to: Date) {
     select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh from loops
     where user_id = ${USER_ID} and coalesce(last_seen_at, first_seen_at) between ${from} and ${to} and status <> 'dropped'
     order by first_seen_at desc limit 40`;
-  const keptN = kept.reduce((a, k) => a + (+(k.summary.match(/Kept (\d+)/)?.[1] ?? 1)), 0);
+  const keptN = kept.reduce((a, k) => a + ((k.summary.split("(")[0].match(/\d+/g) ?? ["1"]).reduce((x, d) => x + +d, 0)), 0);
   const needs = moved.filter((m) => m.fresh && m.status === "open" && m.kind !== "fyi" && m.kind !== "they_owe");
   return {
     ...r, held: held.n, notified,

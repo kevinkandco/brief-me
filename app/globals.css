@@ -761,3 +761,59 @@ html[data-theme=dark] .hc-sheet-wrap{background:rgba(0,0,0,.55)}
 .chaplist .ttl{flex:1;font-size:13.5px}
 .chaplist button.on .ttl{color:var(--green);font-weight:600}
 .chaplist .at{font:500 10.5px/1 var(--mono);color:var(--mute)}
+
+/* ---- Attention firewall (Paper page "Attention firewall (Dec 6)") ---- */
+:root{--agent:#D97757;--chg:#0F8A65}
+html[data-theme=dark]{--agent:#E8906F;--chg:#4FAF83}
+/* Agent work on an item: offered, under way, done (keep / change / throw out). */
+.agentw{display:flex;flex-direction:column;gap:6px;margin:4px 0 2px}
+.agent-line{display:flex;align-items:center;gap:6px;margin:2px 0;font-size:12.5px;font-weight:600;line-height:16px;color:var(--agent)}
+.agent-line a{color:inherit}
+.agent-dot{width:6px;height:6px;border-radius:3px;background:var(--agent);flex-shrink:0}
+.agent-sub{margin:0;font-size:13px;line-height:18px;color:var(--mute)}
+.agentw .btns{margin-top:2px}
+button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!important;background:transparent!important;font-weight:600}
+/* Back from being held for the right moment. */
+.backnow{margin:4px 0;padding:6px 9px;border-radius:8px;background:var(--mint);font-size:12.5px;line-height:17px;color:var(--green)}
+.ahead-tag.knock_on{color:var(--hi)}
+.ahead-tag.quiet{color:var(--vac)}
+.ahead-tag.drift{color:var(--away)}
+.ahead-tag.said{color:var(--green)}
+/* Scorecard on the away receipt. */
+.score{width:100%;max-width:520px;margin:12px auto 6px;padding:18px 20px;border:1px solid var(--line2);border-radius:18px;background:var(--card);text-align:left;display:flex;flex-direction:column;gap:14px}
+.score-h{display:flex;justify-content:space-between;align-items:baseline;font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--green)}
+.score-h .dim{font-family:inherit;letter-spacing:0;text-transform:none;font-size:12px;color:var(--faint)}
+.score-grid{display:flex;flex-wrap:wrap;row-gap:14px}
+.score-grid>div{width:50%;display:flex;flex-direction:column;gap:2px;padding-right:8px}
+.score-grid b{font-size:22px;font-weight:800;line-height:28px;color:var(--ink)}
+.score-grid span{font-size:12.5px;line-height:16px;color:var(--mute)}
+.score-vs{border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:6px}
+.score-vs .vs-h{display:flex;justify-content:space-between;font-size:13.5px;font-weight:600;color:var(--ink)}
+.score-vs .vs-h b.up{color:var(--chg)}
+.score-vs .vs-h b.down{color:var(--hi)}
+.score-vs .bar{display:flex;align-items:center;gap:6px}
+.score-vs .bar .k{font-family:var(--mono);font-size:10px;text-transform:uppercase;width:64px;color:var(--mute)}
+.score-vs .bar .track{flex:1;height:6px;border-radius:3px;background:var(--card2);display:flex}
+.score-vs .bar .fill{height:6px;border-radius:3px;background:var(--faint)}
+.score-vs .bar .fill.me{background:var(--green)}
+.score-vs .bar .v{font-size:12px;width:34px;text-align:right;color:var(--sub)}
+.score-vs .dim,.score .dim{margin:0;font-size:12px;line-height:16px;color:var(--faint)}
+.score-vs a{color:var(--green)}
+/* Blind grading card. */
+.blind{margin-top:28px;display:flex;flex-direction:column;gap:12px;scroll-margin-top:20px}
+.blind-q{margin:0;font-size:24px;font-weight:700;letter-spacing:-.02em;line-height:30px;color:var(--ink)}
+.blind .sub{margin:0}
+.blind-item{background:var(--mint2);border-radius:16px;padding:16px 18px;display:flex;flex-direction:column;gap:6px}
+.blind-item .meta{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.blind-item .t{font-size:15.5px;font-weight:600;line-height:21px;color:var(--ink)}
+.blind-item .s{font-size:13.5px;line-height:19px;color:var(--mute)}
+.blind-call{border:1px solid var(--line2);border-radius:14px;padding:14px 16px;display:flex;gap:12px;align-items:flex-start}
+.blind-call .k{width:26px;height:26px;border-radius:13px;background:var(--card2);display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:12px;font-weight:600;color:var(--sub);flex-shrink:0}
+.blind-call .t{font-size:14.5px;font-weight:600;line-height:19px;color:var(--ink)}
+.blind-call .r{font-size:13px;line-height:18px;color:var(--mute);margin-top:3px}
+.blind-btns{display:flex;flex-direction:column;gap:8px;padding-top:4px}
+.blind-btns .row{display:flex;gap:8px}
+.blind-btns button{flex:1;border:1px solid var(--line2);border-radius:999px;padding:10px;background:transparent;font:inherit;font-size:14px;font-weight:500;color:var(--ink);cursor:pointer}
+.blind-btns button.solid{background:var(--green2);border-color:var(--green2);color:#FFFFFF;font-weight:600;padding:12px}
+.blind-reveal{margin:0;font-size:15px;line-height:21px;color:var(--sub)}
+.blind .btn-line{align-self:flex-start;border:1px solid var(--line2);border-radius:999px;padding:8px 16px;background:transparent;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}

@@ -9,3 +9,13 @@ Tap opens `/brief` for a fresh brief, `/triage` when something waits, `/` otherw
 
 Preview without a phone: `node ios/preview/build.js ios/BriefMeWidget.js /tmp/p.html` and open it in a browser
 (it shims just enough of the Scriptable API to render every size and state).
+
+## Tell Brief Me something (capture)
+
+Three ways to save something to remember, without opening the app:
+
+1. **A capture widget.** Add a second Scriptable widget (a lock screen circle works well), pick this script, and set its **Parameter** to `capture`. Tapping it opens "Tell Brief Me".
+2. **Run the script** in Scriptable and choose *Tell Brief Me something*.
+3. **Siri.** Make a Shortcut: *Dictate Text* → *Run Script* (BriefMeWidget, pass the dictated text as input). Say "Hey Siri, tell Brief Me" and speak.
+
+Whatever you say goes to `/api/capture`. On the next check Brief Me reads around it (prep, knock-on effects), files it in your task tool if you use one, and brings it back at the right moment with a reason. No list screen.

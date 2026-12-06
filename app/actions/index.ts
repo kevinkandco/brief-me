@@ -250,8 +250,38 @@ export async function subscribePush(sub: { endpoint: string; keys?: Record<strin
 }
 
 export async function ask(question: string) {
+  // "Remind me…", "I need to…": that's something to remember, not a question.
+  const { CAPTURE_RE, capture } = await import("@/lib/firewall");
+  if (CAPTURE_RE.test(question)) {
+    const r = await capture(question, "app");
+    revalidatePath("/");
+    return r.ok ? { ok: true, answer: `Got it. I'll bring "${r.title}" back at the right time, with a reason.` } : { ok: false, error: r.error };
+  }
   const { askBrief } = await import("@/lib/ask");
   return askBrief(question);
+}
+
+/** Blind shadow test: Kevin picks the right call without knowing which system made it. */
+export async function gradeBlindCall(runId: string, itemKey: string, aSystem: "briefme" | "baseline", answer: "a" | "b" | "both" | "neither" | "right" | "wrong") {
+  const { gradeBlind, nextBlindPair } = await import("@/lib/firewall");
+  const r = await gradeBlind(runId, itemKey, aSystem, answer);
+  return { ...r, next: await nextBlindPair() };
+}
+
+/** "Have an agent do it": queued for the next check-in to start. The agent never sends anything for Kevin. */
+export async function dispatchItem(loopId: string) {
+  const { requestDispatch } = await import("@/lib/firewall");
+  const r = await requestDispatch(loopId);
+  revalidatePath("/");
+  return r;
+}
+
+/** Kevin's verdict on agent work. This is the dispatch record that earns agents more freedom. */
+export async function reviewAgentWork(dispatchId: string, verdict: "accepted" | "edited" | "rejected" | "cancelled") {
+  const { reviewDispatch } = await import("@/lib/firewall");
+  const r = await reviewDispatch(dispatchId, verdict);
+  revalidatePath("/");
+  return r;
 }
 
 /** Light, dark, or follow the system. Stored in a cookie so the server renders the right theme. */

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { draftReply, grade, prepareSend, saveDraft, sendNow, triage } from "./actions";
+import { dispatchItem, draftReply, grade, prepareSend, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
@@ -23,11 +23,21 @@ export type RowItem = {
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
-    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise"; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean };
+    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise" | "knock_on" | "quiet" | "drift" | "said";
+    /** Looking around corners: what Brief Me inferred, and from what. */
+    inferred?: { corner?: string; evidence?: string; norm_days?: number; silent_days?: number; rolled_days?: number; because?: string };
+    /** Something Kevin said (widget, Claude, the Ask box, email to himself), and where Brief Me filed it. */
+    captured?: { said?: string; via?: string; at?: string; pending?: boolean }; filed?: { tool?: string; url?: string; when?: string };
+    /** Held for the right moment: when it comes back, and why then. */
+    resurface?: { at?: string; reason?: string };
+    /** Linked task in Kevin's task tool (Sunsama, Notion, Todoist). */
+    task?: { source?: string; id?: string; title?: string; url?: string; timebox?: { start?: string; end?: string } }; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean };
     /** Claude work: where it runs (a project thread, a cloud session, or Claude Code on the Mac). */
     where?: "mac" | "project" | "cloud"; cwd?: string; project?: string;
     /** A decision card in a Claude project thread that is still waiting on Kevin. */
     card?: { question?: string; options?: { label?: string; consequence?: string }[]; recommended?: number; asked_at?: string } } | null;
+  /** Work handed to an agent for this item, and where it stands. */
+  dispatch?: { id: string; status: string; agent: string; result: string | null; result_url: string | null; user_part: string | null; session_url: string | null; started_by: string } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
@@ -45,6 +55,10 @@ function aheadTag(it: RowItem): string | null {
   if (!c?.ahead) return null;
   if (c.ahead === "meeting" && c.meeting?.start) return `Meeting · ${dayTime(c.meeting.start)}${c.meeting.minutes ? ` · ${c.meeting.minutes} min` : ""}`;
   if (c.ahead === "conflict") return `Conflict · ${dayTime(c.conflict?.when)}${c.conflict?.a && c.conflict?.b ? ` · ${c.conflict.a} overlaps ${c.conflict.b}` : ""}`;
+  if (c.ahead === "knock_on") return `Knock-on${c.inferred?.because ? ` · ${c.inferred.because}` : ""}`;
+  if (c.ahead === "quiet") return `Going quiet${c.inferred?.silent_days ? ` · ${c.inferred.silent_days} days` : ""}${c.inferred?.norm_days ? ` · usually ${c.inferred.norm_days}` : ""}`;
+  if (c.ahead === "drift") return `Plan vs reality${c.inferred?.rolled_days ? ` · rolled over ${c.inferred.rolled_days} days` : ""}`;
+  if (c.ahead === "said") return `You said${c.captured?.via ? ` · via ${c.captured.via === "app" ? "the app" : c.captured.via}` : ""}${c.captured?.at ? ` · ${dayTime(c.captured.at)}` : ""}${c.filed?.tool ? ` · saved to ${c.filed.tool}` : ""}`;
   if (c.ahead === "promise") return `You said you'd${c.promise?.to ? ` · to ${c.promise.to}` : ""}${c.promise?.said_at ? `, ${dayTime(c.promise.said_at).replace(/ \d.*$/, "")}` : ""}${c.promise?.due ? ` · due ${dayTime(c.promise.due).replace(/ \d.*$/, "")}` : ""}${c.promise?.started === false ? " · not started" : ""}`;
   return null;
 }
@@ -349,6 +363,57 @@ function Chips({ it }: { it: RowItem }) {
 const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
+const AGENT: Record<string, string> = { claude_code: "Claude Code", claude: "Claude", other: "An agent" };
+
+/** Back from being held for the right moment: say why now. */
+function BackNow({ it }: { it: RowItem }) {
+  const r = it.context?.resurface;
+  if (!r?.reason || (r.at && new Date(r.at).getTime() > Date.now())) return null;
+  return <p className="backnow"><b>Back now:</b> {r.reason}</p>;
+}
+
+/** Agent work on this item: offered, under way, or done and waiting for Kevin's verdict (the dispatch record). */
+function AgentWork({ it, onDone }: { it: RowItem; onDone: (msg: string) => void }) {
+  const d = it.dispatch;
+  const [state, setState] = useState<string | null>(null);
+  const [, start] = useTransition();
+  if (!d || state === "gone") return null;
+  const who = AGENT[d.agent] ?? "An agent";
+  const verdict = (v: "accepted" | "edited" | "rejected" | "cancelled", msg: string) => {
+    setState("gone"); onDone(msg);
+    start(async () => { await reviewAgentWork(d.id, v); });
+  };
+  if (d.status === "proposed" && state !== "queued") {
+    return (
+      <div className="agentw">
+        <p className="agent-sub">{who} can do this. Nothing gets sent. The result comes back in your next brief, never as a ping.</p>
+        <div className="btns">
+          <button className="agent-go" onClick={() => { setState("queued"); start(async () => { await dispatchItem(it.id); }); }}>Have an agent do it</button>
+          <button onClick={() => verdict("cancelled", "OK, it's yours")}>I&apos;ll do it</button>
+        </div>
+      </div>
+    );
+  }
+  if (d.status === "queued" || d.status === "running" || state === "queued") {
+    return <p className="agent-line"><span className="agent-dot" />{who} is on it{d.status === "queued" || state === "queued" ? " · starts at the next check" : ""}. You&apos;ll see the result in your next brief.</p>;
+  }
+  if (d.status === "done") {
+    return (
+      <div className="agentw">
+        <p className="agent-line"><span className="agent-dot" />{who} did this{d.started_by === "brief_me" ? " on its own" : ""}{d.result_url ? <> · <a href={d.result_url} target="_blank" rel="noreferrer">open result ↗</a></> : null}</p>
+        {d.result ? <p className="agent-sub">{d.result}{d.user_part ? ` Your part: ${d.user_part}` : ""}</p> : null}
+        <div className="btns">
+          <button className="primary" onClick={() => verdict("accepted", "Kept as is. Agents earn more room from this.")}>Looks good</button>
+          <button onClick={() => verdict("edited", "Kept with your changes")}>I changed it</button>
+          <button onClick={() => verdict("rejected", "Thrown out. I'll be more careful handing this kind off.")}>Throw it out</button>
+        </div>
+      </div>
+    );
+  }
+  if (d.status === "failed") return <p className="agent-line"><span className="agent-dot" />{who} couldn&apos;t finish this. It&apos;s back with you.</p>;
+  return null;
+}
+
 export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
@@ -479,6 +544,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               </button>
               {brief && aheadTag(it) ? <p className={`ahead-tag ${it.context?.ahead}`}>{aheadTag(it)}</p> : null}
               {brief && it.change ? <p className="chg">{it.change}</p> : null}
+              <BackNow it={it} />
+              <AgentWork it={it} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
               {brief && !isOpen && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}
               {!isOpen && chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
@@ -512,6 +579,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                       : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
                     <button onClick={() => setLater(later === it.id ? null : it.id)}>Later</button>
                     <button onClick={() => act(it, "not_important")}>Not for me</button>
+                    {!it.dispatch && it.source !== "claude" && !onMac(it) ? (
+                      <button className="agent-go" onClick={() => { setToast("An agent will start at the next check. Results come back in your next brief."); setTimeout(() => setToast(null), 2200); start(async () => { await dispatchItem(it.id); }); }}>Have an agent do it</button>
+                    ) : null}
                     {it.source_url ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
                   </div>
                   {later === it.id ? (

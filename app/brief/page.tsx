@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Nav } from "../nav";
-import { Player } from "../player";
+import { Player, type Mark } from "../player";
+import { Chapters, type Section } from "../chapters";
+import { momentNow, waitsForMonday } from "@/lib/week";
 import { Listen } from "../listen";
 import { Ask } from "../ask";
 import { Rows } from "../rows";
@@ -136,49 +138,96 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   ].filter(Boolean).join(" ");
   const made = brief ? clock(brief.created_at) : "";
 
+  // Where in the week this is (lib/week.ts). Friday afternoon and the weekend split what needs you into
+  // what can't wait and what can wait till Monday; Friday also recaps the week; Monday looks at the week.
+  const moment = momentNow();
+  const light = waitsForMonday(moment);
+  const urgentNow = (i: (typeof marked)[number]) => i.urgency === "now" || i.urgency === "today";
+  const firstUp = light ? marked.filter(urgentNow) : marked;
+  const canWait = light ? marked.filter((i) => !urgentNow(i)) : [];
+  const firstLabel = moment.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can\u2019t wait" : "Needs you";
+  const aheadLabel = moment.key === "monday_morning" || moment.key === "sunday_evening" ? "Your week ahead" : moment.key === "friday_wrap" ? "Coming up, incl. the weekend" : "Coming up";
+  const KEV = "^(Done |Draft approved |Not important \\(you said)";
+  const [week] = moment.key === "friday_wrap" && moment.recapFrom ? await sql()<{ mine: number; auto: number; quiet: number }[]>`
+    select (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${moment.recapFrom} and closed_reason ~ ${KEV})::int as mine,
+           (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${moment.recapFrom} and coalesce(closed_reason, '') !~ ${KEV})::int as auto,
+           (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${moment.recapFrom})::int as quiet`.catch(() => []) : [];
+  const chapters = ((brief?.stats as unknown as { chapters?: Mark[] } | undefined)?.chapters ?? []).filter((c) => c && c.key);
+  const sections: Section[] = [
+    ...(summary && since ? [{ id: "changed", label: "What changed", audio: ["changed"] }] : []),
+    { id: "needs", label: firstLabel, n: firstUp.length, audio: light ? ["priorities"] : ["priorities", "later"] },
+    ...(week ? [{ id: "week", label: "Your week", audio: ["week"] }] : []),
+    ...(ahead.length ? [{ id: "ahead", label: aheadLabel.replace(/,.*/, ""), n: ahead.length, audio: moment.key === "monday_morning" || moment.key === "sunday_evening" ? ["week", "ahead"] : ["ahead"] }] : []),
+    ...(canWait.length ? [{ id: "later", label: "Can wait till Monday", n: canWait.length, audio: ["later"] }] : []),
+    ...(peopleWaiting.length || agents.length ? [{ id: "waiting", label: "Waiting", n: peopleWaiting.length + agents.length, audio: ["waiting"] }] : []),
+    ...(resolved.length ? [{ id: "resolved", label: "Resolved", n: resolved.length, audio: ["handled"] }] : []),
+  ];
+  // Spoken chapters with no section on the page still need a way in (e.g. "Handled" when nothing resolved since).
+  for (const c of chapters) if (!sections.some((x) => x.audio.includes(c.key))) sections.push({ id: c.key, label: c.title, audio: [c.key] });
+
   return (
     <main className="shell brief-page">
       <Nav on="today" profile={profile} />
       {tabs}
       <header className="b-hero">
-        <div className="b-eyebrow">{back !== undefined || (away && !away.live) ? "Welcome back · here\u2019s what changed" : "Living brief"} <span className="live sm" /></div>
+        <div className="b-eyebrow">{back !== undefined || (away && !away.live) ? "Welcome back · here\u2019s what changed" : moment.label} <span className="live sm" /></div>
         <h1>Good {partOfDay()}, {name}</h1>
         <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>
         <p className="b-meta">Kept up to date every check · last {beat.last ? fmtTime(beat.last) : "—"} · next {fmtTime(beat.next)}</p>
         {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
-          <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} n={newer.length} />
+          <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} n={newer.length} chapters={chapters} />
         ) : brief?.spoken_text ? (
           <div style={{ marginTop: 12 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
         ) : null}
+        <Chapters sections={sections} />
       </header>
 
       {away && !away.live ? <AwayReceipt onBrief r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} /> : null}
 
       {summary && since ? (
-        <section className="b-changed">
+        <section className="b-changed" id="ch-changed">
           <div className="h">What&apos;s changed since your last brief · {made}</div>
           <p>{summary}</p>
         </section>
       ) : null}
 
-      <section className="lb">
-        <div className="b-label">Needs you <span className="n">{items.length}</span></div>
+      <section className="lb" id="ch-needs">
+        <div className="b-label">{firstLabel} <span className="n">{firstUp.length}</span></div>
         <p className="b-digest">{items.length} on you · {peopleWaiting.length + agents.length} waiting · {resolved.length} resolved{since && changes.length ? ` — ${[nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(" and ") || "nothing new"} since your last briefing` : ""}</p>
-        {items.length ? (
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={marked} />
-        ) : <p className="hint">You&apos;re clear.</p>}
+        {firstUp.length ? (
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={firstUp} />
+        ) : <p className="hint">{light && canWait.length ? "Nothing that can\u2019t wait. The rest is below, for Monday." : "You\u2019re clear."}</p>}
       </section>
 
+      {week ? (
+        <section className="lb" id="ch-week">
+          <div className="b-label">Your week</div>
+          <p className="b-week">
+            {week.mine || week.auto ? `You closed ${plural(week.mine, "thing")} this week, and ${week.auto} more wrapped up without you.` : "A quiet week."}
+            {week.quiet ? ` Brief Me handled ${plural(week.quiet, "thing")} quietly.` : ""}
+            {` ${items.length ? `${plural(items.length, "thing is", "things are")} still open going into next week.` : "Nothing is rolling into next week."}`}
+          </p>
+        </section>
+      ) : null}
+
       {ahead.length ? (
-        <section className="lb">
-          <div className="b-label">Coming up <span className="n">{ahead.length}</span></div>
+        <section className="lb" id="ch-ahead">
+          <div className="b-label">{aheadLabel} <span className="n">{ahead.length}</span></div>
           <p className="b-digest">Meetings to prep, clashes, and things you said you&apos;d do.</p>
           <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={withPeople(decorate(ahead))} />
         </section>
       ) : null}
 
+      {canWait.length ? (
+        <section className="lb" id="ch-later">
+          <div className="b-label">Can wait till Monday <span className="n">{canWait.length}</span></div>
+          <p className="b-digest">Nothing here needs you before then. It&apos;ll be at the top of Monday&apos;s brief.</p>
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={canWait} />
+        </section>
+      ) : null}
+
       {peopleWaiting.length || agents.length ? (
-        <section className="lb">
+        <section className="lb" id="ch-waiting">
           <div className="b-label">Waiting on others <span className="n">{peopleWaiting.length + agents.length}</span></div>
           {agents.length ? <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={agents} /> : null}
           <ul className="lb-list">
@@ -198,7 +247,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       ) : null}
 
       {resolved.length ? (
-        <section className="lb">
+        <section className="lb" id="ch-resolved">
           <div className="b-label">Resolved since {made} <span className="n">{resolved.length}</span></div>
           <ul className="lb-list done">
             {resolved.map((c) => (
@@ -240,7 +289,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         />
       </footer>
 
-      <Ask floating placeholder="Ask about this brief…" chip="Living brief" suggestions={["What changed since this morning?", "What needs me most right now?", "What can wait until tomorrow?"]} />
+      <Ask floating placeholder="Ask about this brief…" chip="Living brief" suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]
+          : moment.key === "monday_morning" ? ["What happened over the weekend?", "What should I focus on this week?", "Which meetings need prep?"]
+          : light ? ["Does anything really need me this weekend?", "What's first on Monday?"]
+          : ["What changed since this morning?", "What needs me most right now?", "What can wait until tomorrow?"]} />
     </main>
   );
 }

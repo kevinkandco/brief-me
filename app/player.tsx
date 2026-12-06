@@ -60,7 +60,10 @@ export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src:
 
   // Chapter starts in seconds: ElevenLabs timings when we have them, else the chapter's share of the text.
   const known = Number.isFinite(d) && d > 0;
-  const marks = known && chapters.length > 1 ? chapters.map((c, i) => ({ ...c, s: i === 0 ? 0 : c.at ?? (c.frac ?? 0) * d })) : [];
+  // Timed chapters don't need the duration, so they show before the audio loads (iPhone Safari won't load
+  // metadata until you press play). Untimed ones wait for the duration.
+  const timed = chapters.length > 1 && chapters.every((c, i) => i === 0 || Number.isFinite(c.at));
+  const marks = chapters.length > 1 && (timed || known) ? chapters.map((c, i) => ({ ...c, s: i === 0 ? 0 : c.at ?? (c.frac ?? 0) * d })) : [];
   const ci = marks.length ? Math.max(0, marks.findLastIndex((c) => t >= c.s - 0.25)) : -1;
   const cur = ci >= 0 ? marks[ci] : null;
 
@@ -91,7 +94,7 @@ export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src:
   const len = fmt(d);
 
   // The track: one segment per chapter, each filling as it plays.
-  const track = marks.length ? (
+  const track = marks.length && known ? (
     <div className="track chaps" onClick={seek} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
       {marks.map((c, i) => {
         const end = marks[i + 1]?.s ?? d;

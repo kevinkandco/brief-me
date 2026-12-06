@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { sql, USER_ID } from "./db";
 import { briefFrame } from "./framing";
 
@@ -14,6 +15,11 @@ type L = { id: string; title: string; why: string | null; counterparty: string |
  * does that), so this is fast and always matches what the home page shows.
  */
 export async function composeBrief() {
+  return (await composeBriefIfChanged({ force: true }))!;
+}
+
+/** What a brief written right now would say. Its fingerprint covers the content, not the greeting or the time. */
+async function buildBrief() {
   const db = sql();
   const open = await db<L[]>`
     select id, title, why, counterparty, source, kind, urgency, context from loops
@@ -65,12 +71,45 @@ export async function composeBrief() {
     ...(finished.length || handled.length ? [``, `## Handled`, ...finished.map((f) => `- ${(f.counterparty ?? "Claude").replace(/^Claude: /, "Claude finished ")}${f.did ? `: ${clean(f.did)}` : ""}`), ...handled.map((h) => `- ${clean(h.summary)}`)] : []),
   ].join("\n");
 
+  const kind = frame.situation.startsWith("back_from") ? "back_from_away" : frame.situation === "first_of_day" && frame.part !== "evening" && frame.part !== "late" ? "morning" : "adhoc";
+  const fp = createHash("sha1").update(md).digest("hex").slice(0, 16);
+  return { kind, headline, md, spoken: spoken.join(" "), fp, top, needs: needs.length, handled: handled.length, frame };
+}
+
+/**
+ * Save a new brief, unless it would say the same thing as the latest one. Returns the new brief's id,
+ * or null when nothing changed. Only the content counts: a new greeting or time alone is never worth
+ * a new brief (or a new ElevenLabs voicing).
+ */
+export async function composeBriefIfChanged({ force = false } = {}): Promise<string | null> {
+  const db = sql();
+  const b = await buildBrief();
+  if (!force) {
+    const [last] = await db<{ created_at: Date; fp: string | null }[]>`
+      select created_at, stats->>'fp' as fp from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
+    if (last && !(await changedSince(last, b.fp))) return null;
+  }
   const [row] = await db<{ id: string }[]>`
     insert into briefs (user_id, kind, headline, body_md, spoken_text, stats)
-    values (${USER_ID}, ${frame.situation.startsWith("back_from") ? "back_from_away" : frame.situation === "first_of_day" && frame.part !== "evening" && frame.part !== "late" ? "morning" : "adhoc"}, ${headline}, ${md}, ${spoken.join(" ")}, ${db.json({ needs_you: needs.length, handled: handled.length })})
+    values (${USER_ID}, ${b.kind}, ${b.headline}, ${b.md}, ${b.spoken}, ${db.json({ needs_you: b.needs, handled: b.handled, fp: b.fp })})
     returning id`;
-  if (top.length) await db`select bump_briefs_seen(${top.map((l) => l.id)}::uuid[])`.catch(() => {});
+  if (b.top.length) await db`select bump_briefs_seen(${b.top.map((l) => l.id)}::uuid[])`.catch(() => {});
   return row.id;
+}
+
+/**
+ * Would a new brief say something the latest one doesn't? Briefs the app wrote carry a fingerprint of
+ * their content, so compare that. Briefs the check-in wrote don't, so look for anything that came in,
+ * moved or was handled after it was written.
+ */
+async function changedSince(last: { created_at: Date; fp: string | null }, fp: string) {
+  if (last.fp) return last.fp !== fp;
+  const at = new Date(last.created_at);
+  const [c] = await sql()<{ n: number }[]>`
+    select (select count(*) from loops where user_id = ${USER_ID}
+              and (first_seen_at > ${at} or closed_at > ${at} or (status in ('open','waiting') and last_seen_at > ${at})))
+         + (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${at}) as n`;
+  return Number(c?.n ?? 0) > 0;
 }
 
 /** Items that arrived after the brief was made, so the player can say whether it's still current. */

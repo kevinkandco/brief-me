@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { BackButton } from "./back";
-import { extendMode, setMode } from "./actions";
+import { autoRefresh, extendMode, setMode } from "./actions";
 
 const BG: Record<string, { dark: string; light?: string }> = {
   focus: { dark: "https://images.unsplash.com/photo-1448375240586-882707db888b?w=1920&q=80" },
@@ -30,6 +31,14 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
   const [ext, setExt] = useState(false);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = until ? new Date(until).getTime() - now : null;
+  // When the time runs out with the app open, come back online: close out the mode and refresh the brief.
+  const router = useRouter();
+  const ended = useRef(false);
+  useEffect(() => {
+    if (left == null || left > 0 || ended.current) return;
+    ended.current = true;
+    void autoRefresh("expired").catch(() => null).then((r) => router.push(r?.state === "composed" ? "/brief?back" : "/?back"));
+  }, [left, router]);
   const timerLabel = mode === "focus" && left != null ? "Remaining" : mode === "offline" && untilLabel ? "Back" : "Time away";
   const timer = mode === "focus" && left != null ? fmt(left) : mode === "offline" && untilLabel ? `Until ${untilLabel}` : span(now - new Date(startedAt).getTime());
   const next = mode === "focus" ? "When your focus ends, your brief will be ready with everything that happened."

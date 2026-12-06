@@ -88,7 +88,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <label className="opt"><input type="radio" name="mode" value="off" defaultChecked={cleanMode === "off"} /><span><b>Off</b><small>Leave my inbox as it is.</small></span></label>
           <p className="fine">Archiving only takes mail out of the inbox and labels it Brief Me/Cleared. Nothing is deleted or marked read, and every move has an Undo in your brief.{gmail ? <> <a href={clearedSearchUrl(null)} target="_blank" rel="noreferrer">See everything I cleared</a>.</> : null}</p>
           {gmail && gmail.accounts.some((a) => !a.canArchive) ? (
-            <p className="fine">To archive in {gmail.accounts.filter((a) => !a.canArchive).map((a) => a.email ?? "Gmail").join(", ")}, reconnect it once. Google will ask for permission to manage (not delete) mail. <a className="btn" href="/api/google/connect?add=1">Reconnect Gmail</a></p>
+            <p className="fine">To archive in {gmail.accounts.filter((a) => !a.canArchive).map((a) => a.email ?? "Gmail").join(", ")}, reconnect it once. Google will ask for permission to manage (not delete) mail, and to read (not change) your calendar so your welcome-back brief can say where you were. <a className="btn" href="/api/google/connect?add=1">Reconnect Gmail</a></p>
+          ) : gmail && gmail.accounts.some((a) => !a.canCalendar) ? (
+            <p className="fine">So your welcome-back brief can say where you were and what meetings you had, reconnect once to let me read (not change) your calendar. <a className="btn" href="/api/google/connect?add=1">Reconnect Google</a></p>
           ) : null}
           <button className="primary" type="submit">Save</button>
         </form>

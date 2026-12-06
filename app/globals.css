@@ -737,16 +737,27 @@ html[data-theme=dark] .hc-sheet-wrap{background:rgba(0,0,0,.55)}
 .hc-sheet .hc-open{font-size:14px;padding:10px 0 2px}
 @keyframes hcUp{from{transform:translateY(100%)}to{transform:none}}
 @keyframes hcFade{from{opacity:0}to{opacity:1}}
-/* Chapters: one quiet row under the player. Tap to jump the page (and the audio, once it's playing). */
-.track .tick{position:absolute;top:4px;width:2px;height:6px;margin-left:-1px;border-radius:1px;background:var(--card);box-shadow:0 0 0 1px var(--line2)}
-.strip .chap{color:var(--green);max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.chapters{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;margin:14px 0 0;padding-bottom:2px;scrollbar-width:none}
-.chapters::-webkit-scrollbar{display:none}
-.chapters button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:0;height:auto;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:none;box-shadow:none;cursor:pointer;font:500 10px/14px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
-.chapters button .n{color:var(--faint)}
-.chapters button:hover{color:var(--ink);border-color:var(--line2);background:none}
-.chapters button.on{color:var(--green);border-color:var(--ring);background:var(--mint2)}
-.chapters button.on .n{color:var(--green)}
 .b-week{margin:0;font-size:13.5px;line-height:1.6;color:var(--sub)}
-[id^="ch-"]{scroll-margin-top:16px}
-@media (max-width:520px){.strip .chap{display:none}}
+.b-changed p+p{margin-top:6px}
+
+/* Audio chapters, podcast style: segmented track, previous/next, and a chapter list under the player. */
+.track.chaps{gap:3px}
+.track.chaps::before{display:none}
+.track .seg{position:relative;flex:1 1 0;height:2px;border-radius:1px;background:var(--line2);overflow:hidden}
+.track .seg i{position:absolute;left:0;top:0;bottom:0;background:var(--green)}
+.strip .skip{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;min-height:0;padding:0;border:0;border-radius:11px;background:none;box-shadow:none;color:var(--mute);cursor:pointer;flex:none}
+.strip .skip:hover{color:var(--green);background:var(--mint)}
+.strip .skip:disabled{opacity:.35;cursor:default;background:none}
+.chapterbar{display:flex;flex-direction:column;gap:2px}
+.chapterbar .chapnow{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;min-height:0;height:auto;padding:2px 0;border:0;background:none;box-shadow:none;cursor:pointer;font:500 10.5px/16px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.chapterbar .chapnow b{font-weight:600;color:var(--green)}
+.chapterbar .chapnow .caret{color:var(--faint)}
+.chapterbar .chapnow:hover{color:var(--ink);background:none}
+.chaplist{list-style:none;margin:4px 0 0;padding:4px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+.chaplist button{display:flex;align-items:center;gap:10px;width:100%;min-height:0;height:auto;padding:7px 8px;border:0;border-radius:8px;background:none;box-shadow:none;cursor:pointer;text-align:left;font:inherit;color:var(--ink)}
+.chaplist button:hover{background:var(--mint2)}
+.chaplist button.on{background:var(--mint)}
+.chaplist .num{font:500 10px/1 var(--mono);color:var(--faint);width:14px}
+.chaplist .ttl{flex:1;font-size:13.5px}
+.chaplist button.on .ttl{color:var(--green);font-weight:600}
+.chaplist .at{font:500 10.5px/1 var(--mono);color:var(--mute)}

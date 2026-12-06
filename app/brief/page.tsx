@@ -11,6 +11,8 @@ import { gmailConnected } from "@/lib/gmail";
 import { NextSteps } from "../next";
 import { AwayReceipt } from "../receipt";
 import { BriefLog, type LogEntry } from "./log";
+import { Inbox, type InboxRow } from "./inbox";
+import { inboxState, KIND_LABEL, TRUST_AFTER, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
 import { renderMarkdown } from "@/lib/md";
 import { sql, USER_ID } from "@/lib/db";
@@ -137,6 +139,11 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     resolved.length ? `Resolved: ${names(resolved)}.` : "",
   ].filter(Boolean).join(" ");
   const made = brief ? clock(brief.created_at) : "";
+  const inbox = await inboxState().catch(() => null);
+  const ibRow = (c: Cleanup): InboxRow => ({
+    id: c.id, who: c.sender_name ?? c.sender, subject: c.subject ?? "", kind: KIND_LABEL[c.kind] ?? "Bulk mail", reason: c.reason, url: c.source_url,
+    when: isToday(c.acted_at ?? c.created_at) ? clock(c.acted_at ?? c.created_at) : tabLabel(c.acted_at ?? c.created_at), by: c.archived_by,
+  });
 
   // Where in the week this is (lib/week.ts). Friday afternoon and the weekend split what needs you into
   // what can't wait and what can wait till Monday; Friday also recaps the week; Monday looks at the week.
@@ -262,6 +269,14 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         </section>
       ) : null}
 
+      {inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length) ? (
+        <>
+          <div className="b-label">Inbox <span className="n">{inbox.suggested.length + inbox.archived.length}</span></div>
+          <Inbox mode={inbox.mode} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
+            reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} trustAfter={TRUST_AFTER} trusted={inbox.trusted.length} />
+        </>
+      ) : null}
+
       {sent.length || filtered.length ? (
         <section className="b-sec">
           {sent.length ? (
@@ -273,7 +288,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           {filtered.length ? (
             <details>
               <summary><span>Kept out of your brief</span><span className="n">{filtered.length}</span></summary>
-              <p className="hint">Low-signal mail I didn&apos;t bring to you. Nothing was archived, labeled or deleted. It&apos;s all still in your inbox.</p>
+              <p className="hint">Low-signal mail I didn&apos;t bring to you. I didn&apos;t move these: they&apos;re still in your inbox. Anything I archived is listed under Inbox above.</p>
               <ul>{filtered.map((h, i) => <li key={i}>{h.summary.replace(/\.$/, "")}<small>{clock(h.created_at)}</small></li>)}</ul>
             </details>
           ) : null}

@@ -175,7 +175,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Log a call or action",
       description:
-        "Log every decision so the user can grade it: would_interrupt (you'd have interrupted them; always use this in shadow mode), draft (you created a reply draft in their own account), handled (you archived, labeled or filed something the profile allows). One-sentence reason. Include which model you are.",
+        "Log every decision so the user can grade it: would_interrupt (you'd have interrupted them; always use this in shadow mode), draft (you created a reply draft in their own account), handled (low-signal mail you left out of the brief). Never archive, label or move mail yourself: suggest it with suggest_cleanup, and the app archives it with an undo. One-sentence reason. Include which model you are.",
       inputSchema: {
         events: z
           .array(
@@ -200,6 +200,42 @@ export function registerTools(server: McpServer) {
                          ${e.source ?? null}, ${e.source_url ?? null}, ${e.model ?? null})`;
       }
       return json({ logged: events.length });
+    }
+  );
+
+  server.registerTool(
+    "suggest_cleanup",
+    {
+      title: "Suggest mail to clear from the inbox",
+      description:
+        "Gmail threads still in the inbox that are bulk or automated (newsletters, receipts and order/shipping notices, automated notifications, promotions) and need nothing from the user. They appear in the brief as 'I'd archive these' with Archive and Keep buttons; the app does the archiving (out of the inbox + a 'Brief Me/Cleared' label, never deleted) and earns per-sender autonomy from the user's taps. Never suggest mail a real person wrote to them, anything with a question or deadline, security alerts, or bills to pay. It archives right away only for senders the user has already approved enough times; everything else waits for their tap.",
+      inputSchema: {
+        threads: z
+          .array(
+            z.object({
+              thread_id: z.string(),
+              account: z.string().optional().describe("Email of a non-primary Gmail account; omit for the main one"),
+              from: z.string().describe("The From header, e.g. 'Stripe <receipts@stripe.com>'"),
+              subject: z.string(),
+              kind: z.enum(["newsletter", "receipt", "notification", "promo"]),
+              reason: z.string().describe("One short line on why it doesn't need them"),
+            })
+          )
+          .max(100),
+      },
+    },
+    async ({ threads }) => {
+      const { considerCleanup } = await import("./cleanup");
+      const { threadUrl } = await import("./gmail");
+      let n = 0;
+      for (const t of threads) {
+        const ok = await considerCleanup(
+          { provider: "gmail", msgId: t.thread_id, dedupeKey: `gmail:${t.thread_id}`, from: t.from, subject: t.subject, text: "", sourceUrl: threadUrl(t.thread_id, t.account ?? null), account: t.account },
+          { bucket: "noise", kind: "fyi", title: t.subject, summary: "", why: t.reason, category: "other", counterparty: t.from, clear: t.kind }
+        ).catch(() => false);
+        if (ok) n++;
+      }
+      return json({ recorded: n });
     }
   );
 

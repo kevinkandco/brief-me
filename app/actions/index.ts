@@ -272,3 +272,23 @@ export async function caughtUp(formData: FormData) {
   if (id) (await cookies()).set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
   redirect("/");
 }
+
+// ---------- inbox cleanup (archive + label only; every move can be undone) ----------
+
+export async function cleanupAct(ids: string[], act: "archive" | "keep" | "undo") {
+  const { approveCleanup, keepCleanup, undoCleanup } = await import("@/lib/cleanup");
+  const fn = act === "archive" ? approveCleanup : act === "keep" ? keepCleanup : undoCleanup;
+  let done = 0; let error: string | null = null;
+  for (const id of ids.slice(0, 100)) {
+    try { await fn(id); done++; } catch (e) { error = (e as Error).message.slice(0, 160); }
+  }
+  revalidatePath("/brief");
+  return { ok: !error, done, error };
+}
+
+export async function saveCleanupMode(formData: FormData) {
+  const { setCleanupMode } = await import("@/lib/cleanup");
+  await setCleanupMode(String(formData.get("mode") ?? ""));
+  revalidatePath("/settings");
+  revalidatePath("/brief");
+}

@@ -1,5 +1,7 @@
 import { Nav } from "../nav";
-import { forget, saveProfile, saveSchedule, teach, testAlert } from "../actions";
+import { forget, saveCleanupMode, saveProfile, saveSchedule, teach, testAlert } from "../actions";
+import { TRUST_AFTER } from "@/lib/cleanup";
+import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
 import { Alerts } from "../alerts";
 import { getProfile, sql } from "@/lib/db";
@@ -21,6 +23,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const [hook] = await sql()<{ token: string | null; last: Date | null; n: number }[]>`
     select (select value from app_secrets where key = 'claude_hook_token') as token,
            max(last_seen_at) as last, count(*)::int as n from loops where dedupe_key like 'claude-local:%'`.catch(() => [{ token: null, last: null, n: 0 }]);
+  const cleanMode = (profile as { inbox_cleanup?: string }).inbox_cleanup ?? "earn";
   const sched = profile.brief_schedule ?? { mode: "set", morning: "06:45", evening: null, weekends: false };
   const t12 = (h: string) => { const [a, b] = h.split(":").map(Number); return `${a % 12 || 12}${b ? `:${String(b).padStart(2, "0")}` : ""} ${a < 12 ? "AM" : "PM"}`; };
   const host = process.env.PUBLIC_BASE_URL || "https://brief-me-beige.vercel.app";
@@ -77,6 +80,20 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         </form>
       </details>
 
+      <details className="brief" style={{ marginTop: 10 }}>
+        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Inbox</span>{cleanMode === "off" ? "I leave your inbox alone" : cleanMode === "suggest" ? "I suggest what to archive" : "I suggest, then archive senders you've approved"}</summary>
+        <form action={saveCleanupMode} className="sched">
+          <label className="opt"><input type="radio" name="mode" value="earn" defaultChecked={cleanMode === "earn"} /><span><b>Suggest, then earn it</b><small>I list newsletters, receipts and notices I&apos;d archive. Once you&apos;ve archived {TRUST_AFTER} from a sender and never kept one, I archive that sender on my own.</small></span></label>
+          <label className="opt"><input type="radio" name="mode" value="suggest" defaultChecked={cleanMode === "suggest"} /><span><b>Only suggest</b><small>I never move anything unless you tap Archive.</small></span></label>
+          <label className="opt"><input type="radio" name="mode" value="off" defaultChecked={cleanMode === "off"} /><span><b>Off</b><small>Leave my inbox as it is.</small></span></label>
+          <p className="fine">Archiving only takes mail out of the inbox and labels it Brief Me/Cleared. Nothing is deleted or marked read, and every move has an Undo in your brief.{gmail ? <> <a href={clearedSearchUrl(null)} target="_blank" rel="noreferrer">See everything I cleared</a>.</> : null}</p>
+          {gmail && gmail.accounts.some((a) => !a.canArchive) ? (
+            <p className="fine">To archive in {gmail.accounts.filter((a) => !a.canArchive).map((a) => a.email ?? "Gmail").join(", ")}, reconnect it once. Google will ask for permission to manage (not delete) mail. <a className="btn" href="/api/google/connect?add=1">Reconnect Gmail</a></p>
+          ) : null}
+          <button className="primary" type="submit">Save</button>
+        </form>
+      </details>
+
       <details className="brief" style={{ marginTop: 10 }} open={!!alert}>
         <summary><span className="eyebrow" style={{ marginRight: 10 }}>Alerts</span>{devices ? `On for ${devices} ${devices === 1 ? "device" : "devices"}` : "Buzz my phone when something can't wait"}</summary>
         {devices === null ? <p>One database update is still needed before alerts can be saved.</p> : null}
@@ -92,9 +109,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <summary><span className="eyebrow" style={{ marginRight: 10 }}>Live</span>{gmail ? `Listening to ${gmail.accounts.map((a) => a.email ?? "Gmail").join(", ")} in real time` : "Hear about new mail the moment it lands"}</summary>
         <p>
           {gmail
-            ? `Gmail is connected. New mail is sorted within seconds, and replies you save go straight into your Gmail drafts. Nothing is ever sent.${gmail.watchExpires ? ` Watch renews daily (current one runs to ${new Date(gmail.watchExpires).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" })}).` : ""}`
+            ? `Gmail is connected. New mail is sorted within seconds, and replies you save go straight into your Gmail drafts. Nothing is sent unless you confirm it.${gmail.watchExpires ? ` Watch renews daily (current one runs to ${new Date(gmail.watchExpires).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" })}).` : ""}`
             : process.env.GOOGLE_CLIENT_ID
-              ? "Connect Gmail once. Brief Me can read your mail and write drafts. It can't send."
+              ? "Connect Gmail once. Brief Me can read your mail, write drafts and archive noise (never delete). It only sends when you confirm."
               : "Waiting on the Google setup in Vercel (GOOGLE_CLIENT_ID). The hourly check-in keeps running meanwhile."}
         </p>
         {process.env.GOOGLE_CLIENT_ID ? <p style={{ paddingBottom: 14 }}>{gmail ? <a className="btn" href="/api/google/connect?add=1">Add another Gmail account</a> : <a className="btn primary" href="/api/google/connect">Connect Gmail</a>}</p> : null}

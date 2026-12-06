@@ -9,10 +9,13 @@ import { getIntegration, saveIntegration, type Incoming } from "./realtime";
 export type Acct = string;
 export const PRIMARY: Acct = "google";
 
-export async function gmailAccounts(): Promise<{ acct: Acct; email: string | null; watchExpires: number | null }[]> {
+export async function gmailAccounts(): Promise<{ acct: Acct; email: string | null; watchExpires: number | null; canArchive: boolean }[]> {
   const rows = await sql()<{ provider: string; data: GoogleData }[]>`
     select provider, data from integrations where user_id = ${USER_ID} and (provider = 'google' or provider like 'google:%') order by (provider <> 'google'), provider`;
-  return rows.filter((r) => r.data?.refresh_token).map((r) => ({ acct: r.provider, email: r.data.email ?? null, watchExpires: r.data.watch_expires ?? null }));
+  return rows.filter((r) => r.data?.refresh_token).map((r) => ({
+    acct: r.provider, email: r.data.email ?? null, watchExpires: r.data.watch_expires ?? null,
+    canArchive: (r.data.scope ?? "").split(" ").includes(MODIFY),
+  }));
 }
 
 /** The account for an email address (from a push or a loop), falling back to the first one. */
@@ -32,12 +35,14 @@ export const threadUrl = (threadId: string, email?: string | null) =>
  * Env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GMAIL_PUBSUB_TOPIC (projects/<id>/topics/<name>).
  */
 
-type GoogleData = { refresh_token?: string; access_token?: string; access_expires?: number; history_id?: string; email?: string; watch_expires?: number };
+type GoogleData = { refresh_token?: string; access_token?: string; access_expires?: number; history_id?: string; email?: string; watch_expires?: number; scope?: string; cleared_label?: string };
 
 const BASE = process.env.PUBLIC_BASE_URL ?? "https://brief-me-beige.vercel.app";
 export const GOOGLE_REDIRECT = `${BASE}/api/google/callback`;
-// Read to listen; compose to put reply drafts straight into Gmail. Brief Me never calls send.
-export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose"].join(" ");
+// Read to listen; compose to put reply drafts straight into Gmail; modify to archive noise (and undo it).
+// Brief Me never deletes, and only sends from Kevin's confirmed tap.
+const MODIFY = "https://www.googleapis.com/auth/gmail.modify";
+export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", MODIFY].join(" ");
 
 export function googleAuthUrl(state: string) {
   const p = new URLSearchParams({
@@ -63,7 +68,7 @@ export async function exchangeCode(code: string) {
     }),
   });
   if (!res.ok) throw new Error(`token exchange ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const t = (await res.json()) as { access_token: string; refresh_token?: string; expires_in: number };
+  const t = (await res.json()) as { access_token: string; refresh_token?: string; expires_in: number; scope?: string };
   const prof = await fetch("https://gmail.googleapis.com/gmail/v1/users/me/profile", { headers: { Authorization: `Bearer ${t.access_token}` } }).then((r) => r.json() as Promise<{ emailAddress?: string }>);
   const email = prof.emailAddress ?? null;
   const all = await gmailAccounts();
@@ -73,6 +78,7 @@ export async function exchangeCode(code: string) {
     email,
     access_token: t.access_token,
     access_expires: Date.now() + (t.expires_in - 60) * 1000,
+    ...(t.scope ? { scope: t.scope } : {}),
     ...(t.refresh_token ? { refresh_token: t.refresh_token } : {}),
   });
   return acct;
@@ -91,8 +97,8 @@ async function accessToken(acct: Acct): Promise<string> {
     }),
   });
   if (!res.ok) throw new Error(`refresh ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  const t = (await res.json()) as { access_token: string; expires_in: number };
-  await saveIntegration(acct, { access_token: t.access_token, access_expires: Date.now() + (t.expires_in - 60) * 1000 });
+  const t = (await res.json()) as { access_token: string; expires_in: number; scope?: string };
+  await saveIntegration(acct, { access_token: t.access_token, access_expires: Date.now() + (t.expires_in - 60) * 1000, ...(t.scope ? { scope: t.scope } : {}) });
   return t.access_token;
 }
 
@@ -292,3 +298,48 @@ export async function replyRecipient(threadId: string, account?: string | null) 
 export async function sendDraft(draftId: string, account?: string | null) {
   return gmail<{ id: string; threadId: string }>(await acctFor(account), "drafts/send", { method: "POST", body: JSON.stringify({ id: draftId }) });
 }
+
+// ---------- inbox cleanup: archive + label, always reversible ----------
+
+export const CLEARED_LABEL = "Brief Me/Cleared";
+
+/** Can Brief Me archive in this account? Accounts connected before cleanup only have read + compose. */
+export async function canArchive(account?: string | null) {
+  const acct = await acctFor(account);
+  return (await gmailAccounts()).find((a) => a.acct === acct)?.canArchive ?? false;
+}
+
+/** The id of the "Brief Me/Cleared" label, created the first time it's needed. */
+async function clearedLabel(acct: Acct): Promise<string> {
+  const g = await getIntegration<GoogleData>(acct);
+  if (g?.cleared_label) return g.cleared_label;
+  const list = await gmail<{ labels?: { id: string; name: string }[] }>(acct, "labels");
+  let id = list.labels?.find((l) => l.name === CLEARED_LABEL)?.id;
+  if (!id) {
+    const made = await gmail<{ id: string }>(acct, "labels", {
+      method: "POST",
+      body: JSON.stringify({ name: CLEARED_LABEL, labelListVisibility: "labelShow", messageListVisibility: "show" }),
+    });
+    id = made.id;
+  }
+  await saveIntegration(acct, { cleared_label: id });
+  return id;
+}
+
+/** Take a thread out of the inbox and label it Brief Me/Cleared. Nothing is deleted or marked read. */
+export async function archiveThread(threadId: string, account?: string | null) {
+  const acct = await acctFor(account);
+  const label = await clearedLabel(acct);
+  await gmail(acct, `threads/${threadId}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: [label], removeLabelIds: ["INBOX"] }) });
+}
+
+/** Undo: put the thread back in the inbox and drop the Brief Me label. */
+export async function unarchiveThread(threadId: string, account?: string | null) {
+  const acct = await acctFor(account);
+  const label = await clearedLabel(acct);
+  await gmail(acct, `threads/${threadId}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: ["INBOX"], removeLabelIds: [label] }) });
+}
+
+/** A Gmail search link that shows everything Brief Me cleared in an account. */
+export const clearedSearchUrl = (email?: string | null) =>
+  `https://mail.google.com/mail/${email ? `?authuser=${encodeURIComponent(email)}` : "u/0/"}#search/${encodeURIComponent('label:"brief-me-cleared"')}`;

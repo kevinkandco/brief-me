@@ -585,9 +585,9 @@ html[data-theme=dark] .ents button.ent:hover,html[data-theme=dark] .hc:focus-wit
 .ents button.ent .l{max-width:160px;overflow:hidden;text-overflow:ellipsis}
 .ents button.ent.src{padding-left:6px;font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
 .ents button.ent.src i{background:transparent;color:var(--faint);width:auto}
-.hc-card{position:absolute;left:0;bottom:calc(100% + 8px);z-index:30;width:288px;display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:12px;background:#fff;border:1px solid rgba(0,0,0,.07);box-shadow:0 8px 30px -6px rgba(0,0,0,.18);text-align:left;white-space:normal;opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .15s .0s,transform .15s,visibility 0s .15s;pointer-events:none}
+.hc-card{position:absolute;left:0;bottom:calc(100% + 8px);z-index:30;width:288px;display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:12px;background:var(--card);color:var(--ink);border:1px solid var(--line);box-shadow:0 8px 30px -6px rgba(0,0,0,.18);text-align:left;white-space:normal;opacity:0;visibility:hidden;transform:translateY(4px);transition:opacity .15s .0s,transform .15s,visibility 0s .15s;pointer-events:none}
 html[data-theme=dark] .hc-card{background:#1C1E21;border-color:rgba(255,255,255,.08);box-shadow:0 8px 30px -6px rgba(0,0,0,.55)}
-.hc:hover .hc-card,.hc:focus-within .hc-card{opacity:1;visibility:visible;transform:none;pointer-events:auto;transition:opacity .15s .2s,transform .15s .2s,visibility 0s .2s}
+@media (hover:hover){.hc:hover>.hc-card,.hc:focus-within>.hc-card{opacity:1;visibility:visible;transform:none;pointer-events:auto;transition:opacity .15s .2s,transform .15s .2s,visibility 0s .2s}}
 .hc-top{display:flex;align-items:center;gap:10px;margin-bottom:2px}
 .hc-top b{display:block;font-size:13px;font-weight:600;color:var(--ink);line-height:1.3}
 .hc-top small{display:block;font-size:11px;color:var(--faint);line-height:1.4}
@@ -708,3 +708,21 @@ html[data-theme=dark] .ents button.ent.doc i{background:rgba(255,255,255,.1)}
 .card-ask .opts li{margin:2px 0}
 .card-ask .opts span{display:block;color:var(--muted,#6b7280);font-size:12px}
 .card-ask .rec{font-style:normal;color:var(--green);font-size:12px}
+
+/* chips on phones: no hover, so a tap opens the card as a bottom sheet (theme colors, scrim, swipe-free close) */
+@media (hover:none){.hc>.hc-card{display:none}.ents button.ent{padding:5px 10px 5px 5px;font-size:12.5px}.ents button.ent i{width:18px;height:18px}}
+.hc-sheet-wrap{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.32);display:flex;align-items:flex-end;justify-content:center;animation:hcFade .18s ease-out}
+html[data-theme=dark] .hc-sheet-wrap{background:rgba(0,0,0,.55)}
+.hc-card.hc-sheet{position:relative;left:auto;bottom:auto;opacity:1;visibility:visible;transform:none;pointer-events:auto;transition:none;width:100%;max-width:520px;max-height:min(70vh,560px);overflow:auto;box-sizing:border-box;border-radius:20px 20px 0 0;border-bottom:0;padding:10px 22px calc(24px + env(safe-area-inset-bottom));gap:6px;animation:hcUp .22s cubic-bezier(.2,.8,.2,1)}
+.hc-sheet .hc-grab{align-self:center;width:36px;height:4px;border-radius:999px;background:var(--line2);margin:0 0 12px}
+.hc-sheet .hc-x{all:unset;position:absolute;top:12px;right:12px;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;color:var(--mute);font-size:13px;cursor:pointer}
+.hc-sheet .hc-x:active{background:var(--mint2)}
+.hc-sheet .hc-top{padding-right:36px}
+.hc-sheet .hc-top b{font-size:16px}
+.hc-sheet .hc-top small{font-size:12.5px}
+.hc-sheet .hc-top .av{flex-basis:36px;height:36px;font-size:12px}
+.hc-sheet .hc-p{font-size:14.5px}
+.hc-sheet .hc-meta{font-size:12px}
+.hc-sheet .hc-open{font-size:14px;padding:10px 0 2px}
+@keyframes hcUp{from{transform:translateY(100%)}to{transform:none}}
+@keyframes hcFade{from{opacity:0}to{opacity:1}}

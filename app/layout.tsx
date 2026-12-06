@@ -1,6 +1,7 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
+import { AutoBrief } from "./autobrief";
 
 export const metadata: Metadata = {
   title: "Brief Me",
@@ -23,7 +24,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
       </head>
-      <body>{children}</body>
+      <body>{children}<AutoBrief /></body>
     </html>
   );
 }

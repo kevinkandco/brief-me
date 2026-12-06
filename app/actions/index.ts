@@ -59,8 +59,23 @@ export async function openCheck() {
 export async function checkDone(since: string | null) {
   const last = await lastRun();
   const done = !!last && (!since || last.getTime() > new Date(since).getTime());
-  if (done) revalidatePath("/");
-  return { done, last: last?.toISOString() ?? null };
+  let briefed = false;
+  if (done) {
+    // The check-in brought in whatever was new: fold it into the brief.
+    const { autoBrief } = await import("@/lib/autobrief");
+    briefed = (await autoBrief("check").catch(() => null))?.state === "composed";
+    revalidatePath("/");
+    revalidatePath("/brief");
+  }
+  return { done, briefed, last: last?.toISOString() ?? null };
+}
+
+/** Coming back online (opening the app, returning to it, or a timed mode running out) refreshes the brief if anything changed. */
+export async function autoRefresh(reason: "open" | "expired") {
+  const { autoBrief } = await import("@/lib/autobrief");
+  const r = await autoBrief(reason).catch((e) => { console.error("auto brief", e); return null; });
+  if (r?.state === "composed") { revalidatePath("/"); revalidatePath("/brief"); }
+  return r ?? { state: "unchanged" as const };
 }
 
 export async function grade(eventId: string, value: "right" | "wrong") {
@@ -164,32 +179,16 @@ export async function setMode(formData: FormData) {
     await slackGoQuiet(mode, until).catch(() => null);
   } else {
     const db = sql();
-    const [sess] = await db<{ started_at: Date }[]>`select started_at from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
-    const since = sess?.started_at ?? new Date(Date.now() - 3600_000);
     await db`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
     await endAway();
     const { slackBack } = await import("@/lib/slackstatus");
     await slackBack().catch(() => null);
-    // Anything new, updated or resolved while away? Then a fresh brief is waiting; otherwise straight back to calm.
-    const [c] = await db<{ n: number }[]>`
-      select count(*)::int as n from loops where user_id = ${USER_ID}
-      and (first_seen_at > ${since} or closed_at > ${since} or (status in ('open','waiting') and last_seen_at > ${since}))`;
-    const changed = (c?.n ?? 0) > 0;
-    if (changed) {
-      const { composeBrief } = await import("@/lib/compose");
-      const id = await composeBrief().catch((e) => { console.error("back brief", e); return null; });
-      const { after } = await import("next/server");
-      after(async () => {
-        if (id) {
-          const [b] = await sql()<{ spoken_text: string | null }[]>`select spoken_text from briefs where id = ${id}`;
-          if (b?.spoken_text) { const { synthesize } = await import("@/lib/audio"); await synthesize(id, b.spoken_text).catch(() => false); }
-        }
-        await checkOnOpen().catch(() => null);
-      });
-    } else {
-      const { after } = await import("next/server");
-      after(async () => { await checkOnOpen().catch(() => null); });
-    }
+    // Rewrite the brief if anything changed while away; otherwise straight back to calm.
+    const { autoBrief } = await import("@/lib/autobrief");
+    const r = await autoBrief("back").catch((e) => { console.error("back brief", e); return null; });
+    const changed = r?.state === "composed";
+    const { after } = await import("next/server");
+    after(async () => { await checkOnOpen().catch(() => null); });
     revalidatePath("/away");
     revalidatePath("/");
     revalidatePath("/brief");
@@ -272,4 +271,24 @@ export async function caughtUp(formData: FormData) {
   const id = String(formData.get("brief") ?? "");
   if (id) (await cookies()).set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
   redirect("/");
+}
+
+// ---------- inbox cleanup (archive + label only; every move can be undone) ----------
+
+export async function cleanupAct(ids: string[], act: "archive" | "keep" | "undo") {
+  const { approveCleanup, keepCleanup, undoCleanup } = await import("@/lib/cleanup");
+  const fn = act === "archive" ? approveCleanup : act === "keep" ? keepCleanup : undoCleanup;
+  let done = 0; let error: string | null = null;
+  for (const id of ids.slice(0, 100)) {
+    try { await fn(id); done++; } catch (e) { error = (e as Error).message.slice(0, 160); }
+  }
+  revalidatePath("/brief");
+  return { ok: !error, done, error };
+}
+
+export async function saveCleanupMode(formData: FormData) {
+  const { setCleanupMode } = await import("@/lib/cleanup");
+  await setCleanupMode(String(formData.get("mode") ?? ""));
+  revalidatePath("/settings");
+  revalidatePath("/brief");
 }

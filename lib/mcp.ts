@@ -48,6 +48,7 @@ export function registerTools(server: McpServer) {
       const learning = await learningStats();
       return json({
         now: new Date().toISOString(),
+        brief_moment: (({ key, weekday, part, label, guide }) => ({ key, weekday, part, label, guide }))((await import("./week")).momentNow()),
         lessons: lessons.map((l) => ({ rule: l.rule, kind: l.kind, learned: l.created_at })),
         learning,
         profile: {
@@ -174,7 +175,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Log a call or action",
       description:
-        "Log every decision so the user can grade it: would_interrupt (you'd have interrupted them; always use this in shadow mode), draft (you created a reply draft in their own account), handled (you archived, labeled or filed something the profile allows). One-sentence reason. Include which model you are.",
+        "Log every decision so the user can grade it: would_interrupt (you'd have interrupted them; always use this in shadow mode), draft (you created a reply draft in their own account), handled (low-signal mail you left out of the brief). Never archive, label or move mail yourself: suggest it with suggest_cleanup, and the app archives it with an undo. One-sentence reason. Include which model you are.",
       inputSchema: {
         events: z
           .array(
@@ -199,6 +200,42 @@ export function registerTools(server: McpServer) {
                          ${e.source ?? null}, ${e.source_url ?? null}, ${e.model ?? null})`;
       }
       return json({ logged: events.length });
+    }
+  );
+
+  server.registerTool(
+    "suggest_cleanup",
+    {
+      title: "Suggest mail to clear from the inbox",
+      description:
+        "Gmail threads still in the inbox that are bulk or automated (newsletters, receipts and order/shipping notices, automated notifications, promotions) and need nothing from the user. They appear in the brief as 'I'd archive these' with Archive and Keep buttons; the app does the archiving (out of the inbox + a 'Brief Me/Cleared' label, never deleted) and earns per-sender autonomy from the user's taps. Never suggest mail a real person wrote to them, anything with a question or deadline, security alerts, or bills to pay. It archives right away only for senders the user has already approved enough times; everything else waits for their tap.",
+      inputSchema: {
+        threads: z
+          .array(
+            z.object({
+              thread_id: z.string(),
+              account: z.string().optional().describe("Email of a non-primary Gmail account; omit for the main one"),
+              from: z.string().describe("The From header, e.g. 'Stripe <receipts@stripe.com>'"),
+              subject: z.string(),
+              kind: z.enum(["newsletter", "receipt", "notification", "promo"]),
+              reason: z.string().describe("One short line on why it doesn't need them"),
+            })
+          )
+          .max(100),
+      },
+    },
+    async ({ threads }) => {
+      const { considerCleanup } = await import("./cleanup");
+      const { threadUrl } = await import("./gmail");
+      let n = 0;
+      for (const t of threads) {
+        const ok = await considerCleanup(
+          { provider: "gmail", msgId: t.thread_id, dedupeKey: `gmail:${t.thread_id}`, from: t.from, subject: t.subject, text: "", sourceUrl: threadUrl(t.thread_id, t.account ?? null), account: t.account },
+          { bucket: "noise", kind: "fyi", title: t.subject, summary: "", why: t.reason, category: "other", counterparty: t.from, clear: t.kind }
+        ).catch(() => false);
+        if (ok) n++;
+      }
+      return json({ recorded: n });
     }
   );
 
@@ -248,7 +285,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Publish a brief",
       description:
-        "Publish the brief (morning, or when the user is back from away/focus). body_md: Needs you (3-5 to-dos with who/why), Waiting on others (only what's slipping), Handled (one line per category), Today (meetings needing prep). spoken_text: the same brief as plain spoken sentences, under 2 minutes; it becomes audio. Open and close it for the moment it will be heard, in Pacific time: greet by time of day (morning, afternoon, evening, late) and situation (back from focus/away/vacation and for how long, first brief of the day, or a quick mid-day update), and end with a matching wrap-up (e.g. 'Have a good day' in the morning, 'Enjoy your evening' at night). The server adds a fitting greeting and sign-off if yours are missing. Also marks the run complete.",
+        "Publish the brief (morning, or when the user is back from away/focus). Lead with what matters: first what changed while the user was away (new, moved, resolved), then the top 3 priorities, then the rest; no warm-up filler. Shape it for where it lands in the week (get_state.brief_moment.guide, Pacific time): Monday morning = weekend recap + week ahead; Friday afternoon = week recap, weekend heads-up, what can wait till Monday; weekends = light, only what can't wait. body_md: one '## ' section per chapter (e.g. What changed, Top priorities, Coming up, Waiting on others, Handled). spoken_text: the same brief as plain spoken sentences, under 2 minutes; it becomes audio. Start each chapter of spoken_text with a marker line '## Chapter title' followed by a newline (the marker is not read aloud; it lets the user skip to that chapter in the player). Open and close it for the moment it will be heard: greet by time of day and day of week, and situation (back from focus/away/vacation and for how long, first brief of the day, or a quick update), and end with a matching wrap-up (e.g. 'Have a good weekend' on Friday, 'Enjoy your evening' at night). The server adds a fitting greeting and sign-off if yours are missing. Also marks the run complete.",
       inputSchema: {
         kind: z.enum(["morning", "back_from_away", "adhoc"]).default("morning"),
         headline: z.string().describe("One line, e.g. '3 things need you. I handled 19.'"),
@@ -265,16 +302,21 @@ export function registerTools(server: McpServer) {
     async ({ kind, headline, body_md, spoken_text: raw, stats, loop_ids_shown, audio_url }) => {
       const db = sql();
       const { briefFrame, applyFrame } = await import("./framing");
-      const spoken_text = applyFrame(raw, await briefFrame());
+      const { splitChapters, relocate } = await import("./week");
+      const frame = await briefFrame();
+      // "## Title" lines mark chapters; they're never read aloud.
+      const split = splitChapters(raw);
+      const spoken_text = applyFrame(split.text, frame);
+      const chapters = split.chapters.length > 1 ? relocate(split.chapters, split.text.trim(), spoken_text) : [];
       const [row] = await db<{ id: string }[]>`
         insert into briefs (user_id, kind, headline, body_md, spoken_text, stats)
-        values (${USER_ID}, ${kind}, ${headline}, ${body_md}, ${spoken_text}, ${db.json(stats)})
+        values (${USER_ID}, ${kind}, ${headline}, ${body_md}, ${spoken_text}, ${db.json({ ...stats, moment: frame.moment.key, ...(chapters.length ? { chapters } : {}) } as never)})
         returning id`;
       let audio = false;
       let audio_error: string | undefined;
       try {
         // If the greeting or sign-off was added here, the caller's audio no longer matches: re-voice when we can.
-        if (audio_url && (spoken_text === raw.trim() || !process.env.ELEVENLABS_API_KEY)) audio = (await attachAudio(row.id, { audio_url })).stored !== "nothing";
+        if (audio_url && !chapters.length && (spoken_text === raw.trim() || !process.env.ELEVENLABS_API_KEY)) audio = (await attachAudio(row.id, { audio_url })).stored !== "nothing";
         else audio = await synthesize(row.id, spoken_text);
       } catch (e) {
         audio_error = (e as Error).message;

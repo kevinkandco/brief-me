@@ -34,7 +34,7 @@ All state lives on the **Brief Me connector**. The user's sources are read throu
 8. **Publish** with `post_brief` (morning and back-from-away only):
    - `headline`: "3 things need you. I handled 19."
    - `body_md`: `## Needs you` (3–5 to-dos with who and why), `## Waiting on others` (only what's slipping), `## Handled` (one line per category), `## Today` (meetings that need prep).
-   - `spoken_text`: the same brief as natural spoken sentences, no lists or URLs, under 2 minutes.
+   - `spoken_text`: the same brief as natural spoken sentences, no lists or URLs, under 2 minutes. Lead with what changed while the user was away, then the top 3 priorities; no warm-up filler. Start each chapter with a marker line `## Chapter title` (never read aloud) so the player can skip to it. Shape it for the day of the week using `get_state.brief_moment.guide` (Monday morning: weekend recap + week ahead; Friday afternoon: week recap, weekend heads-up, what can wait till Monday; weekends: light).
    - `stats` and `loop_ids_shown`.
    - **Audio:** if you have an ElevenLabs connector, generate speech from `spoken_text` with it and pass the result as `audio_url` (or call `attach_audio` afterwards with the URL or base64 MP3). If you don't, the server voices it when it has its own key.
 

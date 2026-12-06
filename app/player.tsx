@@ -30,7 +30,9 @@ function RefreshStrip({ n, madeAt }: { n: number; madeAt: string }) {
 }
 
 /** Minimal brief player after the Lite design: one quiet mono strip, a second one only when the brief is out of date. */
-export function Player({ madeAt, src, n }: { madeAt: string; src: string | null; n: number }) {
+export type Mark = { key: string; title: string; frac?: number; at?: number };
+
+export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src: string | null; n: number; chapters?: Mark[] }) {
   const a = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
@@ -47,6 +49,24 @@ export function Player({ madeAt, src, n }: { madeAt: string; src: string | null;
     ev.forEach(([k, f]) => el.addEventListener(k, f));
     return () => ev.forEach(([k, f]) => el.removeEventListener(k, f));
   }, [src]);
+
+  // Chapter starts in seconds: ElevenLabs timings when we have them, else the chapter's share of the text.
+  const marks = Number.isFinite(d) && d > 0 && chapters.length > 1 ? chapters.map((c) => ({ ...c, s: c.at ?? (c.frac ?? 0) * d })) : [];
+  const cur = marks.length ? [...marks].reverse().find((c) => t >= c.s - 0.25) ?? marks[0] : null;
+  const curKey = started && cur ? cur.key : null;
+  useEffect(() => { window.dispatchEvent(new CustomEvent("brief:chapter", { detail: curKey })); }, [curKey]);
+  useEffect(() => {
+    const f = (e: Event) => {
+      const keys = (e as CustomEvent<string[]>).detail ?? [];
+      const el = a.current;
+      const m = marks.find((c) => keys.includes(c.key));
+      if (!el || !m || !started) return;
+      el.currentTime = m.s;
+      void el.play();
+    };
+    window.addEventListener("brief:seek", f);
+    return () => window.removeEventListener("brief:seek", f);
+  });
 
   const toggle = () => { const el = a.current; if (!el) return; if (el.paused) void el.play(); else el.pause(); };
   const speed = () => { const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; setRate(r); if (a.current) a.current.playbackRate = r; };
@@ -66,13 +86,17 @@ export function Player({ madeAt, src, n }: { madeAt: string; src: string | null;
           <div className="strip on">
             <button type="button" className="orb solid" onClick={toggle} aria-label={playing ? "Pause" : "Play"}>{playing ? <PauseIcon /> : <PlayIcon fill="#fff" />}</button>
             <span className="mono">{fmt(t)}{len ? ` / ${len}` : ""}</span>
-            <div className="track" onClick={seek} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></div>
+            {cur ? <span className="mono chap">{cur.title}</span> : null}
+            <div className="track" onClick={seek} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}>
+              <i style={{ width: `${pct}%` }} />
+              {marks.slice(1).map((c) => <b key={c.key} className="tick" style={{ left: `${(c.s / d) * 100}%` }} title={c.title} />)}
+            </div>
             <button type="button" className="mono rate" onClick={speed} aria-label="Playback speed">{rate}×</button>
           </div>
         ) : (
           <button type="button" className="strip" onClick={toggle}>
             <span className="orb"><PlayIcon fill="var(--green)" /></span>
-            <span className="mono">Play briefing{len ? ` · ${len}` : ""}{n ? "" : ` · made ${madeAt}`}</span>
+            <span className="mono">Play briefing{len ? ` · ${len}` : ""}{chapters.length > 1 ? ` · ${chapters.length} chapters` : ""}{n ? "" : ` · made ${madeAt}`}</span>
             {n ? <span className="stale">Out of date</span> : null}
           </button>
         )

@@ -719,3 +719,17 @@ html[data-theme=dark] .ents button.ent.doc i{background:rgba(255,255,255,.1)}
 .card-ask .opts li{margin:2px 0}
 .card-ask .opts span{display:block;color:var(--muted,#6b7280);font-size:12px}
 .card-ask .rec{font-style:normal;color:var(--green);font-size:12px}
+
+/* Chapters: one quiet row under the player. Tap to jump the page (and the audio, once it's playing). */
+.track .tick{position:absolute;top:4px;width:2px;height:6px;margin-left:-1px;border-radius:1px;background:var(--card);box-shadow:0 0 0 1px var(--line2)}
+.strip .chap{color:var(--green);max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chapters{display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;margin:14px 0 0;padding-bottom:2px;scrollbar-width:none}
+.chapters::-webkit-scrollbar{display:none}
+.chapters button{flex:none;display:inline-flex;align-items:center;gap:6px;min-height:0;height:auto;padding:5px 10px;border-radius:999px;border:1px solid var(--line);background:none;box-shadow:none;cursor:pointer;font:500 10px/14px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.chapters button .n{color:var(--faint)}
+.chapters button:hover{color:var(--ink);border-color:var(--line2);background:none}
+.chapters button.on{color:var(--green);border-color:var(--ring);background:var(--mint2)}
+.chapters button.on .n{color:var(--green)}
+.b-week{margin:0;font-size:13.5px;line-height:1.6;color:var(--sub)}
+[id^="ch-"]{scroll-margin-top:16px}
+@media (max-width:520px){.strip .chap{display:none}}

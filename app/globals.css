@@ -733,3 +733,4 @@ html[data-theme=dark] .ents button.ent.doc i{background:rgba(255,255,255,.1)}
 .b-week{margin:0;font-size:13.5px;line-height:1.6;color:var(--sub)}
 [id^="ch-"]{scroll-margin-top:16px}
 @media (max-width:520px){.strip .chap{display:none}}
+.b-changed p+p{margin-top:6px}

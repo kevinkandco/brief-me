@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql, USER_ID } from "./db";
 import { briefFrame } from "./framing";
+import { awaySentence, calendarWhileAway, phrase, type Away } from "./calendar";
 import { ptAt, waitsForMonday, type Chapter, type ChapterKey } from "./week";
 
 const TZ = "America/Los_Angeles";
@@ -90,8 +91,14 @@ async function buildBrief() {
     const when = frame.awayFrom ? "While you were away" : ref === m.recapFrom ? "Over the weekend" : "Since your last brief";
     const sp: string[] = [];
     const md: string[] = [];
+    // Where you were: what your calendar had while you were away (or over the weekend).
+    if (frame.awayFrom || ref === m.recapFrom) {
+      const cal = await calendarWhileAway(ref, new Date()).catch(() => ({ events: [] as Away[] }));
+      const line = awaySentence(cal.events, frame.awayFrom ? "While you were out" : "Over the weekend");
+      if (line) { sp.push(line); md.push(...cal.events.slice(0, 6).map((e) => `- Calendar: ${phrase(e)}`)); }
+    }
     if (fresh.length) {
-      sp.push(`${when}, ${n(fresh.length, "new thing")} came in: ${list(fresh.slice(0, 3).map((l) => lower(clean(l.title))))}${fresh.length > 3 ? `, and ${fresh.length - 3} more` : ""}.`);
+      sp.push(`${sp.length ? "Meanwhile" : when}, ${n(fresh.length, "new thing")} came in: ${list(fresh.slice(0, 3).map((l) => lower(clean(l.title))))}${fresh.length > 3 ? `, and ${fresh.length - 3} more` : ""}.`);
       md.push(...fresh.slice(0, 6).map((l) => `- New: ${clean(l.title)}${l.counterparty ? ` (${l.counterparty})` : ""}`));
     }
     moved.slice(0, 2).forEach((l) => { sp.push(`${cap(lower(clean(l.title)))} moved: ${clean(l.context!.change)}.`); md.push(`- Moved: ${clean(l.title)}. ${clean(l.context!.change)}`); });
@@ -99,7 +106,10 @@ async function buildBrief() {
       sp.push(`${cap(n(resolvedSince.length, "thing"))} wrapped up${mine && auto ? `, ${mine} by you and ${auto} without you` : mine ? ", all by you" : " without you"}.`);
       md.push(`- Resolved: ${resolvedSince.length}${mine ? ` (${mine} by you)` : ""}`);
     }
-    if (!sp.length) { sp.push(ref === m.recapFrom ? "It was a quiet weekend. Nothing new came in." : "Nothing new since your last brief."); md.push("- Nothing new."); }
+    if (!fresh.length && !moved.length && !resolvedSince.length) {
+      sp.push(sp.length ? "Nothing new came in meanwhile." : ref === m.recapFrom ? "It was a quiet weekend. Nothing new came in." : "Nothing new since your last brief.");
+      md.push("- Nothing new came in.");
+    }
     parts.push({ key: "changed", title, spoken: sp, md });
   }
 

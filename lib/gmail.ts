@@ -9,12 +9,13 @@ import { getIntegration, saveIntegration, type Incoming } from "./realtime";
 export type Acct = string;
 export const PRIMARY: Acct = "google";
 
-export async function gmailAccounts(): Promise<{ acct: Acct; email: string | null; watchExpires: number | null; canArchive: boolean }[]> {
+export async function gmailAccounts(): Promise<{ acct: Acct; email: string | null; watchExpires: number | null; canArchive: boolean; canCalendar: boolean }[]> {
   const rows = await sql()<{ provider: string; data: GoogleData }[]>`
     select provider, data from integrations where user_id = ${USER_ID} and (provider = 'google' or provider like 'google:%') order by (provider <> 'google'), provider`;
   return rows.filter((r) => r.data?.refresh_token).map((r) => ({
     acct: r.provider, email: r.data.email ?? null, watchExpires: r.data.watch_expires ?? null,
     canArchive: (r.data.scope ?? "").split(" ").includes(MODIFY),
+    canCalendar: /calendar(\.events)?(\.readonly)?\b/.test(r.data.scope ?? ""),
   }));
 }
 
@@ -42,7 +43,9 @@ export const GOOGLE_REDIRECT = `${BASE}/api/google/callback`;
 // Read to listen; compose to put reply drafts straight into Gmail; modify to archive noise (and undo it).
 // Brief Me never deletes, and only sends from Kevin's confirmed tap.
 const MODIFY = "https://www.googleapis.com/auth/gmail.modify";
-export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", MODIFY].join(" ");
+// Calendar (read only) lets the welcome-back brief say where you were and what you had while away.
+export const CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly";
+export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", MODIFY, CALENDAR].join(" ");
 
 export function googleAuthUrl(state: string) {
   const p = new URLSearchParams({
@@ -84,7 +87,7 @@ export async function exchangeCode(code: string) {
   return acct;
 }
 
-async function accessToken(acct: Acct): Promise<string> {
+export async function accessToken(acct: Acct): Promise<string> {
   const g = await getIntegration<GoogleData>(acct);
   if (!g?.refresh_token) throw new Error("Gmail not connected");
   if (g.access_token && g.access_expires && g.access_expires > Date.now()) return g.access_token;

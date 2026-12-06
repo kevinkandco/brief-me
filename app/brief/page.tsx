@@ -3,6 +3,7 @@ import { Nav } from "../nav";
 import { Player, type Mark } from "../player";
 import { Chapters, type Section } from "../chapters";
 import { momentNow, waitsForMonday } from "@/lib/week";
+import { calendarWhileAway, phrase } from "@/lib/calendar";
 import { Listen } from "../listen";
 import { Ask } from "../ask";
 import { Rows } from "../rows";
@@ -159,9 +160,12 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     select (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${moment.recapFrom} and closed_reason ~ ${KEV})::int as mine,
            (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${moment.recapFrom} and coalesce(closed_reason, '') !~ ${KEV})::int as auto,
            (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${moment.recapFrom})::int as quiet`.catch(() => []) : [];
+  // Where you were while away: your calendar for that stretch, at the top of "what changed".
+  const cal = away && !away.live ? await calendarWhileAway(new Date(away.session.started_at), away.end).catch(() => null) : null;
+  const calLine = cal?.events.length ? `On your calendar while you were out: ${cal.events.slice(0, 4).map((e) => phrase(e)).join("; ")}${cal.events.length > 4 ? `, and ${cal.events.length - 4} more` : ""}.` : "";
   const chapters = ((brief?.stats as unknown as { chapters?: Mark[] } | undefined)?.chapters ?? []).filter((c) => c && c.key);
   const sections: Section[] = [
-    ...(summary && since ? [{ id: "changed", label: "What changed", audio: ["changed"] }] : []),
+    ...((summary && since) || calLine ? [{ id: "changed", label: "What changed", audio: ["changed"] }] : []),
     { id: "needs", label: firstLabel, n: firstUp.length, audio: light ? ["priorities"] : ["priorities", "later"] },
     ...(week ? [{ id: "week", label: "Your week", audio: ["week"] }] : []),
     ...(ahead.length ? [{ id: "ahead", label: aheadLabel.replace(/,.*/, ""), n: ahead.length, audio: moment.key === "monday_morning" || moment.key === "sunday_evening" ? ["week", "ahead"] : ["ahead"] }] : []),
@@ -191,10 +195,11 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {away && !away.live ? <AwayReceipt onBrief r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} /> : null}
 
-      {summary && since ? (
+      {(summary && since) || calLine ? (
         <section className="b-changed" id="ch-changed">
-          <div className="h">What&apos;s changed since your last brief · {made}</div>
-          <p>{summary}</p>
+          <div className="h">{calLine ? "While you were away" : <>What&apos;s changed since your last brief · {made}</>}</div>
+          {calLine ? <p>{calLine}</p> : null}
+          {summary && since ? <p>{summary}</p> : null}
         </section>
       ) : null}
 

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { Nav } from "../nav";
 import { Player, type Mark } from "../player";
-import { Chapters, type Section } from "../chapters";
 import { momentNow, waitsForMonday } from "@/lib/week";
 import { calendarWhileAway, phrase } from "@/lib/calendar";
 import { Listen } from "../listen";
@@ -164,17 +163,6 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const cal = away && !away.live ? await calendarWhileAway(new Date(away.session.started_at), away.end).catch(() => null) : null;
   const calLine = cal?.events.length ? `On your calendar while you were out: ${cal.events.slice(0, 4).map((e) => phrase(e)).join("; ")}${cal.events.length > 4 ? `, and ${cal.events.length - 4} more` : ""}.` : "";
   const chapters = ((brief?.stats as unknown as { chapters?: Mark[] } | undefined)?.chapters ?? []).filter((c) => c && c.key);
-  const sections: Section[] = [
-    ...((summary && since) || calLine ? [{ id: "changed", label: "What changed", audio: ["changed"] }] : []),
-    { id: "needs", label: firstLabel, n: firstUp.length, audio: light ? ["priorities"] : ["priorities", "later"] },
-    ...(week ? [{ id: "week", label: "Your week", audio: ["week"] }] : []),
-    ...(ahead.length ? [{ id: "ahead", label: aheadLabel.replace(/,.*/, ""), n: ahead.length, audio: moment.key === "monday_morning" || moment.key === "sunday_evening" ? ["week", "ahead"] : ["ahead"] }] : []),
-    ...(canWait.length ? [{ id: "later", label: "Can wait till Monday", n: canWait.length, audio: ["later"] }] : []),
-    ...(peopleWaiting.length || agents.length ? [{ id: "waiting", label: "Waiting", n: peopleWaiting.length + agents.length, audio: ["waiting"] }] : []),
-    ...(resolved.length ? [{ id: "resolved", label: "Resolved", n: resolved.length, audio: ["handled"] }] : []),
-  ];
-  // Spoken chapters with no section on the page still need a way in (e.g. "Handled" when nothing resolved since).
-  for (const c of chapters) if (!sections.some((x) => x.audio.includes(c.key))) sections.push({ id: c.key, label: c.title, audio: [c.key] });
 
   return (
     <main className="shell brief-page">
@@ -190,7 +178,6 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         ) : brief?.spoken_text ? (
           <div style={{ marginTop: 12 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
         ) : null}
-        <Chapters sections={sections} />
       </header>
 
       {away && !away.live ? <AwayReceipt onBrief r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} /> : null}

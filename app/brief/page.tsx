@@ -10,6 +10,7 @@ import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { NextSteps } from "../next";
 import { AwayReceipt } from "../receipt";
+import { Scorecard } from "../scorecard";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
 import { inboxState, KIND_LABEL, TRUST_AFTER, type Cleanup } from "@/lib/cleanup";
@@ -180,7 +181,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         ) : null}
       </header>
 
-      {away && !away.live ? <AwayReceipt onBrief r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} /> : null}
+      {away && !away.live ? <><AwayReceipt onBrief r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={t.agentDone} /><Scorecard s={t.score} /></> : null}
 
       {(summary && since) || calLine ? (
         <section className="b-changed" id="ch-changed">

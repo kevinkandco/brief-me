@@ -30,7 +30,7 @@ export function receiptLead(r: Receipt, stillOpen: number) {
  * The away receipt: exactly what came in while Kevin was gone, what happened to it, and whether
  * his brief is still current. Shown on the home screen after "I'm back" and at the top of the brief.
  */
-export function AwayReceipt({ r, briefAt, newSinceBrief, onBrief = false }: { r: Receipt; briefAt: Date | string | null; newSinceBrief: number; onBrief?: boolean }) {
+export function AwayReceipt({ r, briefAt, newSinceBrief, onBrief = false, agentDone = [] }: { r: Receipt; briefAt: Date | string | null; newSinceBrief: number; onBrief?: boolean; agentDone?: string[] }) {
   const window = `${fmtTime(r.session.started_at)}–${fmtTime(r.end ?? new Date())}`;
   const n = Math.max(r.watched, r.keptN + r.needs.length + r.fyis.length + r.waits.length);
   const added = r.fyis.length + r.waits.length;
@@ -43,6 +43,7 @@ export function AwayReceipt({ r, briefAt, newSinceBrief, onBrief = false }: { r:
     if (added) lines.push(`Added to your brief to read when you like: ${[r.fyis.length && plural(r.fyis.length, "FYI"), r.waits.length && plural(r.waits.length, "reply you're waiting on", "replies you're waiting on")].filter(Boolean).join(" and ")}.`);
     if (r.updated.length) lines.push(`New activity on ${plural(r.updated.length, "item")} already in your brief.`);
   }
+  if (agentDone.length) lines.push(`${agentDone.length === 1 ? "An agent" : "Agents"} finished ${agentDone.length === 1 ? "this" : `${agentDone.length} things`} while you were out: ${agentDone.slice(0, 3).map(tidy).join("; ")}. ${agentDone.length === 1 ? "It waits" : "They wait"} for your review in the brief.`);
   lines.push(r.interrupts ? `I interrupted you ${r.interrupts === 1 ? "once" : `${r.interrupts} times`}: ${r.notified.map((x) => tidy(x.summary)).join("; ")}.` : "I didn't need to interrupt you.");
 
   const briefLine = !briefAt ? null

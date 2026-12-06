@@ -5,6 +5,7 @@ import { awayState, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
+import { AGENT_LABEL, currentTimebox, dispatchesFor, nextBlindPair, runningDispatches, scorecard } from "@/lib/firewall";
 
 export const TZ = "America/Los_Angeles";
 export const ago = (d: Date) => {
@@ -65,6 +66,12 @@ export async function loadToday() {
     age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
     context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
   }));
+  // Agent work on these items: offered, under way, or done and waiting for Kevin's verdict.
+  const disp = await dispatchesFor(all.map((i) => i.id));
+  for (const it of all) {
+    const d = disp.get(it.id);
+    if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by };
+  }
   // One row per topic: the most urgent item leads, the rest ride along as connected sources.
   const byTopic = new Map<string, RowItem>();
   const grouped: RowItem[] = [];
@@ -89,8 +96,16 @@ export async function loadToday() {
   const agentMoving = grouped.filter((i) => isAgent(i) && i.kind === "fyi");
   const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
 
+  const [running, timebox, score, blind] = await Promise.all([runningDispatches(), currentTimebox(), scorecard(7), nextBlindPair()]);
+  // Agent work finished while Kevin was away, for the away receipt.
+  const agentDone = away && !away.live
+    ? (await db<{ result: string | null; task: string }[]>`
+        select result, task from dispatches where user_id = ${USER_ID} and status in ('done','accepted','edited')
+        and finished_at > ${away.session.started_at} order by finished_at desc limit 5`.catch(() => [])).map((d) => d.result ?? d.task.split("\n")[0].replace(/^Do this for Kevin: /, ""))
+    : [];
   // People and AI sessions Kevin is waiting on, in plain words.
   const waitingRows = [
+    ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: `${d.status === "queued" ? "Starting" : "Working on"}: ${d.task.split("\n")[0].replace(/^Do this for Kevin: /, "").replace(/\.$/, "")}`, age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
     ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: w.title, age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString() })),
     ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${m.title}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];
@@ -100,7 +115,7 @@ export async function loadToday() {
   const closedAll = closed;
 
   return {
-    versions, closedAll, agentMoving, ahead, upNext,
+    versions, closedAll, agentMoving, ahead, upNext, timebox, score, blind, agentDone,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
     filtered, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),

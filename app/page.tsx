@@ -7,6 +7,7 @@ import { Alerts } from "./alerts";
 import { Ask } from "./ask";
 import { Guard } from "./guard";
 import { AwayReceipt, receiptLead } from "./receipt";
+import { Scorecard } from "./scorecard";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
@@ -22,7 +23,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   if (sp.item || sp.triage !== undefined) redirect(`/triage${sp.item ? `?item=${sp.item}` : "?one"}`);
 
   const t = await loadToday();
-  const { profile, brief, beat, away, items, name, upNext, newer } = t;
+  const { profile, brief, beat, away, items, name, upNext, newer, timebox, score, agentDone } = t;
   const seen = (await cookies()).get("bm_seen")?.value;
   const fresh = !!brief && seen !== brief.id && Date.now() - new Date(brief.created_at).getTime() < 12 * 3600_000;
   const vapidKey = await vapidPublicKey();
@@ -57,8 +58,10 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
-        {back ? <AwayReceipt r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} /> : (
+        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
+        {back ? <><AwayReceipt r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /><Scorecard s={score} /></> : timebox ? (
+          <p className="meta">Holding {n ? plural(n, "thing") : "everything"} for your next brief{items.some((i) => i.urgency === "now") ? "" : ", none urgent"} · Only something critical breaks through · From {timebox.source[0].toUpperCase() + timebox.source.slice(1)}</p>
+        ) : (
           <p className="meta">Watching your email live · Full sweep at {fmtTime(beat.next)}</p>
         )}
 
@@ -87,7 +90,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           </Link>
         ) : null}
 
-        <Ask suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]} />
+        <Ask placeholder="Ask, or tell me something to remember…" suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]} />
 
         {brief ? (
           <Link className="reopen" href="/brief">

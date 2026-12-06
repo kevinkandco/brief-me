@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { autoRefresh, checkDone, openCheck } from "./actions";
+
+const AWAY_MS = 2 * 60_000; // a quick tab switch isn't "coming back"
+
+/**
+ * Coming back online refreshes the brief. On open, and whenever the app comes back to the foreground
+ * after a couple of minutes, it rewrites the brief from what's already known (only if something changed),
+ * asks for a fresh check-in when the last one is stale, and folds that in too when it lands.
+ */
+export function AutoBrief() {
+  const router = useRouter();
+  const path = usePathname();
+  const busy = useRef(false);
+  const hiddenAt = useRef<number | null>(null);
+  const waiting = useRef<ReturnType<typeof setInterval> | null>(null);
+  const skip = path?.startsWith("/login");
+
+  useEffect(() => {
+    if (skip) return;
+    const watchCheck = (since: string | null) => {
+      if (waiting.current) return;
+      let tries = 0;
+      waiting.current = setInterval(async () => {
+        tries++;
+        try {
+          const r = await checkDone(since);
+          if (r.done) { stop(); router.refresh(); return; }
+        } catch {}
+        if (tries > 40) stop(); // ~10 minutes, then give up quietly
+      }, 15_000);
+    };
+    const stop = () => { if (waiting.current) clearInterval(waiting.current); waiting.current = null; };
+    const go = async () => {
+      if (busy.current || document.visibilityState !== "visible") return;
+      busy.current = true;
+      try {
+        const [brief, check] = await Promise.all([autoRefresh("open").catch(() => null), openCheck().catch(() => null)]);
+        if (brief?.state === "composed") router.refresh();
+        if (check?.state === "checking") watchCheck(check.last);
+      } finally {
+        busy.current = false;
+      }
+    };
+    void go();
+    const onVis = () => {
+      if (document.visibilityState === "hidden") { hiddenAt.current = Date.now(); return; }
+      const gone = hiddenAt.current ? Date.now() - hiddenAt.current : 0;
+      hiddenAt.current = null;
+      if (gone >= AWAY_MS) void go();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { document.removeEventListener("visibilitychange", onVis); stop(); };
+  }, [skip, router]);
+
+  return null;
+}

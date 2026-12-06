@@ -622,9 +622,9 @@ export function registerTools(server: McpServer) {
     {
       title: "Save the user's plan from a task tool",
       description:
-        "After reading a task tool deeply through the user's connector (Sunsama: today's tasks, timeboxes, weekly objectives, rolled-over days, time spent, notes, linked docs or Claude Code sessions; Notion: project docs and meeting notes; Todoist: projects, priorities, what keeps getting pushed), save a snapshot. It sets the interrupt bar during timeboxes and lets incoming items attach to real work. Brief Me never edits the plan.",
+        "After reading a task, planning or docs tool deeply through whatever connector the user has in Claude (today's tasks, timeboxes, objectives, rolled-over days, time spent, notes, linked docs or Claude Code sessions, project docs), save a snapshot, one per tool. It sets the interrupt bar during timeboxes and lets incoming items attach to real work. Brief Me never edits the plan.",
       inputSchema: {
-        source: z.enum(["sunsama", "notion", "todoist", "other"]),
+        source: z.string().min(1).max(40).describe("The connected tool, lowercase (e.g. \"sunsama\", \"notion\", \"todoist\", \"linear\")."),
         day: z.string().describe("YYYY-MM-DD, Pacific"),
         plan: z.object({
           tasks: z.array(z.object({

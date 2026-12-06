@@ -29,7 +29,7 @@ export type RowItem = {
     captured?: { said?: string; via?: string; at?: string; pending?: boolean }; filed?: { tool?: string; url?: string; when?: string };
     /** Held for the right moment: when it comes back, and why then. */
     resurface?: { at?: string; reason?: string };
-    /** Linked task in Kevin's task tool (Sunsama, Notion, Todoist). */
+    /** Linked task in Kevin's task tool (any connected task tool). */
     task?: { source?: string; id?: string; title?: string; url?: string; timebox?: { start?: string; end?: string } }; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean };
     /** Claude work: where it runs (a project thread, a cloud session, or Claude Code on the Mac). */
     where?: "mac" | "project" | "cloud"; cwd?: string; project?: string;

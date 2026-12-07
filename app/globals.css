@@ -800,12 +800,11 @@ button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!impor
 
 /* ── Dec 7 brief polish (Paper: "Brief polish (Dec 7)", artboards F + G) ───────────────────────────── */
 /* One status line under the greeting: up to date / checking / voicing / N new · Update now */
-.b-status{display:flex;align-items:flex-start;gap:7px;margin:10px 0 0;font:500 10.5px/16px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
-.b-status .dot{width:7px;height:7px;border-radius:50%;background:var(--live);flex:none;margin-top:4.5px}
+.b-status{display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden;margin:10px 0 0;font:500 10.5px/16px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.b-status .dot{width:7px;height:7px;border-radius:50%;background:var(--live);flex:none}
+.b-status>span:not(.dot):not(.spin){overflow:hidden;text-overflow:ellipsis}
 .b-status.stale .dot{background:var(--away)}
-.b-status .spin{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--green);border-right-color:transparent;animation:spin .9s linear infinite;flex:none;margin-top:3.5px}
-.b-status.stale{align-items:center;flex-wrap:wrap}
-.b-status.stale .dot{margin-top:0}
+.b-status .spin{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--green);border-right-color:transparent;animation:spin .9s linear infinite;flex:none}
 .b-status .link,.player .newer .link{border:0;background:none;box-shadow:none;padding:0;min-height:0;height:auto;font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--green);font-weight:600;cursor:pointer}
 .b-hero .player{margin-top:10px}
 .player .newer{margin:8px 0 0;font-size:12.5px;line-height:18px;color:var(--mute)}
@@ -826,49 +825,47 @@ button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!impor
 .score-line li{font-size:12.5px;line-height:18px;color:var(--mute)}
 .score-line li b{font-weight:600;color:var(--sub)}
 
-/* Inbox cleanup: collapsed by default, state line, how it works, grouped by sender */
+/* Inbox cleanup by rules (Paper H): kinds to clear as toggle pills, exceptions as a quiet sender list. No per-email buttons. */
 .ib{margin-top:26px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
-.ib>details>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:5px;padding:13px 0}
+.ib>details>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:4px;padding:13px 0}
 .ib summary::-webkit-details-marker{display:none}
 .ib .ib-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .ib .ib-head .t{font-size:14px;font-weight:500;color:var(--sub)}
 .ib .chev{color:var(--faint);transition:transform .15s}
 .ib>details[open] .ib-head .chev{transform:rotate(90deg)}
 .ib>details[open] .ib-head .t{color:var(--ink)}
-.ib .ib-state{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;line-height:18px;color:var(--mute)}
-.ib .tag{font:600 9px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;font-style:normal;padding:1px 6px;border-radius:4px;color:var(--mute);background:var(--mint2);border:1px solid var(--line)}
-.ib .tag.warn{color:var(--away);background:color-mix(in srgb,var(--away) 12%,transparent);border-color:color-mix(in srgb,var(--away) 30%,transparent)}
-.ib .tag.on{color:var(--green);background:var(--mint);border-color:var(--ring)}
-.ib .ib-how{list-style:none;margin:0 0 12px;padding:12px 14px;border-radius:12px;background:var(--mint2);display:flex;flex-direction:column;gap:7px;counter-reset:how}
-.ib .ib-how li{font-size:13px;line-height:19px;color:var(--sub);counter-increment:how}
-.ib .ib-how li:not(.todo)::before{content:counter(how) ". ";font-weight:600;color:var(--ink)}
-.ib .ib-how li b{font-weight:600;color:var(--ink)}
-.ib .ib-how .here{color:var(--green);font-weight:500}
-.ib .ib-how .todo{padding-top:7px;border-top:1px solid var(--line);color:var(--mute)}
-.ib .ib-how a{color:var(--green);font-weight:600;white-space:nowrap}
-.ib .ib-groups{list-style:none;margin:0 0 10px;padding:0}
-.ib .ib-groups>li{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
-.ib .ib-groups>li>details{flex:1;min-width:0}
-.ib .ib-groups summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:1px}
-.ib .ib-groups .who{font-size:13.5px;line-height:19px;color:var(--ink)}
-.ib .ib-groups .who b{font-weight:500}
-.ib .ib-groups .who i{font-style:normal;color:var(--faint)}
-.ib .ib-groups summary small{font-size:12px;line-height:17px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ib .ib-msgs{list-style:none;margin:8px 0 0;padding:0 0 0 12px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
-.ib .ib-msgs li{font-size:12.5px;line-height:17px;color:var(--sub)}
-.ib .ib-msgs li a{color:inherit;text-decoration:none}.ib .ib-msgs li a:hover{color:var(--green)}
-.ib .ib-msgs li small{display:block;font-size:11.5px;color:var(--faint)}
-.ib .ib-msgs li.gone{opacity:.55}
-.ib .ib-msgs li button{margin-top:3px}
-.ib .ib-acts{display:flex;gap:4px;flex:none;align-items:center}
-.ib .ib-acts button,.ib .ib-msgs button{font-size:11.5px;padding:4px 11px;white-space:nowrap;min-height:0;height:auto}
-.ib .ib-acts .ghost,.ib .ib-msgs .ghost{border-color:transparent;background:none;box-shadow:none;color:var(--mute)}
-.ib .ib-acts em{font:500 9.5px/14px var(--mono);letter-spacing:.06em;text-transform:uppercase;font-style:normal;color:var(--faint);text-align:right;max-width:150px}
-.ib .ib-done{margin:4px 0 12px}
+.ib .ib-state{font-size:12.5px;line-height:18px;color:var(--mute)}
+.ib .ib-lead{margin:2px 0 10px;font-size:13.5px;line-height:20px;color:var(--sub)}
+.ib .ib-rules{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}
+.ib .rule{display:inline-flex;align-items:center;gap:6px;min-height:0;height:auto;padding:5px 12px;border-radius:999px;font-size:12.5px;line-height:18px;font-weight:500;color:var(--mute);background:none;border:1px solid var(--line2);box-shadow:none;cursor:pointer}
+.ib .rule i{font-style:normal;color:var(--faint);font-weight:400}
+.ib .rule.on{color:var(--ink);background:var(--mint);border-color:var(--ring)}
+.ib .rule.on svg{color:var(--green)}
+.ib .ib-note{margin:0 0 14px;font-size:12.5px;line-height:18px;color:var(--mute)}
+.ib .ib-note a{color:var(--green)}
+.ib .ib-note.warn{color:var(--away)}
+.ib .ib-cap{font:500 10px/14px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);padding-bottom:6px}
+.ib .ib-keep ul{list-style:none;margin:0;padding:0}
+.ib .ib-keep li{border-top:1px solid var(--line)}
+.ib .ib-keep li button{display:flex;width:100%;justify-content:space-between;align-items:baseline;gap:10px;padding:9px 0;min-height:0;height:auto;border:0;border-radius:0;background:none;box-shadow:none;text-align:left;cursor:pointer;font:inherit}
+.ib .ib-keep .who{font-size:13.5px;line-height:19px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib .ib-keep .who i{font-style:normal;color:var(--faint)}
+.ib .ib-keep .k{font-size:12px;color:var(--faint);flex:none}
+.ib .ib-keep li button.on .who{color:var(--ink)}
+.ib .ib-keep li button.on .k{color:var(--green);font-weight:500}
+.ib .ib-keep li button:hover .k{color:var(--green)}
+.ib .ib-more{display:block;width:100%;text-align:left;padding:9px 0;min-height:0;height:auto;border:0;border-top:1px solid var(--line);border-radius:0;background:none;box-shadow:none;font-size:12.5px;color:var(--mute);cursor:pointer}
+.ib .ib-todo{margin:12px 0 14px;font-size:12.5px;line-height:18px;color:var(--mute)}
+.ib .ib-todo a{color:var(--green);font-weight:600}
+.ib .ib-done{margin:4px 0 14px}
 .ib .ib-done>summary{list-style:none;cursor:pointer;font-size:12.5px;color:var(--mute);padding:6px 0}
 .ib .ib-done>summary::after{content:" ›";color:var(--faint)}
-.ib .ib-done .hint{font-size:12px;color:var(--faint);margin:0 0 8px;line-height:1.5}
-.ib .hint.warn{font-size:12px;color:var(--away)}
+.ib .ib-done ul{list-style:none;margin:6px 0 0;padding:0 0 0 12px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.ib .ib-done li{font-size:12.5px;line-height:17px;color:var(--sub)}
+.ib .ib-done li a{color:inherit;text-decoration:none}
+.ib .ib-done li b{font-weight:500}
+.ib .ib-done li small{display:block;font-size:11.5px;color:var(--faint)}
+.ib .undo{border:0;background:none;box-shadow:none;padding:0;min-height:0;height:auto;font:inherit;color:var(--green);cursor:pointer}
 
 /* Sign-in (Dec 7) */
 .signin{min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:32px 24px;background:var(--bg)}
@@ -1137,3 +1134,4 @@ html[data-theme=dark] .mb-back{background:#fff;color:#0b0f11}
 .know .bring-c .btn{align-self:flex-start}
 .know .bring-row{display:flex;align-items:center;gap:8px}
 .know .bring-row .copyline{flex:1;min-width:0}
+.ib .undo.strong{font-weight:600}

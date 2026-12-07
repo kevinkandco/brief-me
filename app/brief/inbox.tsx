@@ -1,133 +1,130 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { cleanupAct } from "../actions";
+import { cleanupAct, inboxClearNow, inboxKeep, inboxRule } from "../actions";
 
-export type InboxRow = { id: string; sender: string; who: string; subject: string; kind: string; reason: string | null; url: string | null; when: string; by?: "kevin" | "brief_me" | null };
-
-type Group = { key: string; who: string; rows: InboxRow[] };
-const bySender = (rows: InboxRow[]): Group[] => {
-  const m = new Map<string, Group>();
-  for (const r of rows) {
-    const g = m.get(r.sender) ?? { key: r.sender, who: r.who, rows: [] };
-    g.rows.push(r);
-    m.set(r.sender, g);
-  }
-  return [...m.values()].sort((a, b) => b.rows.length - a.rows.length);
-};
+export type InboxRow = { id: string; sender: string; who: string; subject: string; kind: string; kindKey: string; reason: string | null; url: string | null; when: string; by?: "kevin" | "brief_me" | null };
+type Kind = "newsletter" | "notification" | "receipt" | "promo";
+const KINDS: { key: Kind; label: string }[] = [
+  { key: "newsletter", label: "Newsletters" }, { key: "notification", label: "Notices" }, { key: "receipt", label: "Receipts" }, { key: "promo", label: "Promos" },
+];
+const SHOW = 5;
 
 /**
- * Inbox cleanup at the end of the brief. Starts collapsed, with one line on what it's doing now and what,
- * if anything, Kevin needs to do. Open, it says how it works in three steps, then lists suggestions by
- * sender with Archive / Keep. Every tap is a lesson about that sender. Copy always says who moved what,
- * and that nothing is deleted.
+ * Inbox cleanup by rules (Paper: "Brief polish (Dec 7)", artboard H). Kevin turns on the kinds of bulk mail
+ * I may move out of the inbox and only picks exceptions: senders to always keep. No per-email buttons.
+ * Everything is archived (never deleted), filed under Brief Me/Cleared, and undoable for 7 days.
  */
-export function Inbox({ mode, suggested, archived, canArchive, reconnect, findUrls, trustAfter, trusted }: {
-  mode: "off" | "suggest" | "earn"; suggested: InboxRow[]; archived: InboxRow[]; canArchive: boolean; reconnect: string[];
-  findUrls: { email: string | null; url: string }[]; trustAfter: number; trusted: number;
+export function Inbox({ mode, rules: initialRules, keep: initialKeep, suggested, archived, canArchive, reconnect, findUrls, undoDays }: {
+  mode: "off" | "suggest" | "earn"; rules: Record<string, boolean>; keep: string[]; suggested: InboxRow[]; archived: InboxRow[];
+  canArchive: boolean; reconnect: string[]; findUrls: { email: string | null; url: string }[]; undoDays: number;
 }) {
-  const [done, setDone] = useState<Record<string, string>>({});
+  const [rules, setRules] = useState(initialRules);
+  const [keep, setKeep] = useState(() => new Set(initialKeep));
+  const [undone, setUndone] = useState<Set<string>>(new Set());
+  const [more, setMore] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [pending, start] = useTransition();
-  const approved = canArchive ? "You archived it" : "Approved · archives after you reconnect";
-  const act = (ids: string[], a: "archive" | "keep" | "undo", label: string) => start(async () => {
-    setErr(null);
-    const r = await cleanupAct(ids, a);
-    if (r.error) setErr(r.error);
-    if (r.done) setDone((g) => ({ ...g, ...Object.fromEntries(ids.map((i) => [i, label])) }));
-  });
-  const label = (r: InboxRow) => done[r.id] ?? (r.by === "kevin" ? approved : null);
-  const waiting = suggested.filter((s) => !label(s));
-  const groups = bySender(suggested);
-  const nA = archived.length;
-  const mineN = archived.filter((a) => a.by === "kevin").length;
-  const autoN = nA - mineN;
+  const [cleared, setCleared] = useState<number | null>(null);
+  const [, start] = useTransition();
   const blocked = !canArchive && reconnect.length > 0;
+  const applies = mode === "earn";
 
-  const title = waiting.length
-    ? `${waiting.length} bulk ${waiting.length === 1 ? "email" : "emails"} I'd archive`
-    : nA ? `${[autoN && `Brief Me archived ${autoN}`, mineN && `you archived ${mineN}`].filter(Boolean).join(", ").replace(/^y/, "Y")}` : "All sorted";
-  const state = blocked
-    ? <><em className="tag warn">Suggesting only</em>Nothing moves until you reconnect Gmail.</>
-    : mode === "suggest"
-      ? <><em className="tag">Suggesting only</em>You chose to archive everything yourself.</>
-      : trusted
-        ? <><em className="tag on">On</em>I archive on my own for {trusted} {trusted === 1 ? "sender" : "senders"} you approved.</>
-        : <><em className="tag on">Learning</em>Archive {trustAfter} from a sender and I&apos;ll handle theirs from then on.</>;
+  const toggleRule = (k: Kind) => {
+    const on = !rules[k];
+    setRules((r) => ({ ...r, [k]: on }));
+    start(async () => { const r = await inboxRule(k, on); if (!r.ok) { setErr(r.error ?? null); setRules((x) => ({ ...x, [k]: !on })); } });
+  };
+  const toggleKeep = (sender: string) => {
+    const on = !keep.has(sender);
+    setKeep((s) => { const n = new Set(s); if (on) n.add(sender); else n.delete(sender); return n; });
+    start(async () => { const r = await inboxKeep(sender, on); if (!r.ok) setErr(r.error ?? null); });
+  };
+  const clearNow = () => start(async () => {
+    const r = await inboxClearNow();
+    if (!r.ok) setErr(r.error ?? null); else setCleared(r.n);
+  });
+  const undo = (id: string) => {
+    setUndone((s) => new Set(s).add(id));
+    start(async () => { const r = await cleanupAct([id], "undo"); if (r.error) setErr(r.error); });
+  };
+
+  // What the rules cover right now, by kind and by sender (most mail first).
+  const live = suggested.filter((r) => !keep.has(r.sender));
+  const count = (k: string) => [...suggested, ...archived].filter((r) => r.kindKey === k && !keep.has(r.sender)).length;
+  const covered = live.filter((r) => rules[r.kindKey]);
+  const senders = new Map<string, { sender: string; who: string; n: number; kind: string }>();
+  for (const r of [...suggested, ...archived]) {
+    const s = senders.get(r.sender) ?? { sender: r.sender, who: r.who, n: 0, kind: r.kind.toLowerCase() };
+    s.n++; senders.set(r.sender, s);
+  }
+  const list = [...senders.values()].sort((a, b) => Number(keep.has(b.sender)) - Number(keep.has(a.sender)) || b.n - a.n);
+  const shown = more ? list : list.slice(0, SHOW);
+  const recent = archived.filter((a) => !undone.has(a.id) && !keep.has(a.sender));
+  const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+  const state = mode === "suggest" ? "Only listing. Nothing moves unless you change it in Settings."
+    : blocked ? "Off until you reconnect Gmail."
+    : recent.length ? `On · cleared ${recent.length} in the last ${undoDays} days. Undo any of it.`
+    : "On · nothing to clear right now.";
 
   return (
     <section className="ib">
       <details>
         <summary>
-          <span className="ib-head"><span className="t">Inbox cleanup · {title}</span><span className="chev" aria-hidden>›</span></span>
+          <span className="ib-head"><span className="t">Inbox cleanup · {plural(live.length + recent.length, "bulk email")}</span><span className="chev" aria-hidden>›</span></span>
           <span className="ib-state">{state}</span>
         </summary>
 
-        <ol className="ib-how">
-          <li className={blocked || waiting.length ? "now" : ""}><b>I spot bulk mail</b> that doesn&apos;t need you (newsletters, receipts, notices). It stays in your inbox for now.{waiting.length ? <span className="here"> You are here.</span> : null}</li>
-          <li><b>You say Archive or Keep.</b> Each tap teaches me about that sender.</li>
-          {mode === "earn" ? <li><b>After {trustAfter} archives</b> from a sender (and no keeps), I archive theirs on my own. Always undoable, filed under Brief Me/Cleared, never deleted.</li> : null}
-          {blocked ? (
-            <li className="todo">To let me archive, reconnect {reconnect.join(", ")} in <a href="/settings?live=1">Settings →</a> Gmail asks once more because archiving needs one extra permission. Until then, what you approve here is saved and archived as soon as you reconnect.</li>
-          ) : null}
-        </ol>
+        <p className="ib-lead">{applies ? "I move these out of your inbox for you:" : "Kinds of bulk mail I'd move out of your inbox:"}</p>
+        <div className="ib-rules" role="group" aria-label="Kinds of mail to clear">
+          {KINDS.map((k) => (
+            <button key={k.key} type="button" className={`rule${rules[k.key] ? " on" : ""}`} aria-pressed={!!rules[k.key]} onClick={() => toggleRule(k.key)}>
+              {rules[k.key] ? <svg width="11" height="11" viewBox="0 0 24 24" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}
+              {k.label}<i>{count(k.key)}</i>
+            </button>
+          ))}
+        </div>
+        <p className="ib-note">Archived, never deleted. Filed under Brief Me/Cleared{findUrls[0] ? <> (<a href={findUrls[0].url} target="_blank" rel="noreferrer">see it in Gmail</a>)</> : null}, and you can undo any of it for {undoDays} days.</p>
 
-        {groups.length ? (
-          <ul className="ib-groups">
-            {groups.map((g) => {
-              const open = g.rows.filter((r) => !label(r));
-              const latest = g.rows[0];
-              const allLabel = open.length ? null : label(latest);
-              return (
-                <li key={g.key}>
-                  <details>
-                    <summary>
-                      <span className="who"><b>{g.who}</b>{g.rows.length > 1 ? <i> · {g.rows.length}</i> : null}</span>
-                      <small>{latest.kind} · {latest.subject || "(no subject)"}</small>
-                    </summary>
-                    <ul className="ib-msgs">
-                      {g.rows.map((r) => (
-                        <li key={r.id} className={label(r) ? "gone" : ""}>
-                          <a href={r.url ?? "#"} target="_blank" rel="noreferrer">{r.subject || "(no subject)"}</a>
-                          <small>{r.reason ? `${r.reason.replace(/\.$/, "")} · ` : ""}{r.when}{label(r) ? ` · ${label(r)}` : ""}</small>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                  <span className="ib-acts">
-                    {allLabel ? <em>{allLabel}</em> : (
-                      <>
-                        <button disabled={pending} onClick={() => act(open.map((r) => r.id), "archive", approved)}>Archive{open.length > 1 ? ` ${open.length}` : ""}</button>
-                        <button className="ghost" disabled={pending} onClick={() => act(open.map((r) => r.id), "keep", "Kept in inbox")}>Keep</button>
-                      </>
-                    )}
-                  </span>
+        {list.length ? (
+          <div className="ib-keep">
+            <div className="ib-cap">Always keep in inbox · tap a sender</div>
+            <ul>
+              {shown.map((s) => (
+                <li key={s.sender}>
+                  <button type="button" onClick={() => toggleKeep(s.sender)} aria-pressed={keep.has(s.sender)} className={keep.has(s.sender) ? "on" : ""}>
+                    <span className="who">{s.who}<i> · {plural(s.n, s.kind === "bulk mail" ? "email" : s.kind)}</i></span>
+                    <span className="k">{keep.has(s.sender) ? "Keeping" : "Keep"}</span>
+                  </button>
                 </li>
-              );
-            })}
-          </ul>
+              ))}
+            </ul>
+            {list.length > SHOW ? <button type="button" className="ib-more" onClick={() => setMore((m) => !m)}>{more ? "Show fewer" : `+ ${list.length - SHOW} more senders`}</button> : null}
+          </div>
         ) : null}
 
-        {nA ? (
+        {applies && !blocked && covered.length && cleared === null ? (
+          <p className="ib-todo">New bulk mail follows these rules on its own. <button type="button" className="undo strong" onClick={clearNow}>Clear the {covered.length} waiting now</button></p>
+        ) : null}
+        {cleared !== null ? <p className="ib-todo">Cleared {cleared}. They&apos;re under Brief Me/Cleared, and you can undo any of them below for {undoDays} days.</p> : null}
+        {blocked && applies ? (
+          <p className="ib-todo">Reconnect Gmail in <a href="/settings?live=1#inbox">Settings</a> and I&apos;ll take it from there. Google asks once more because archiving needs one extra permission.</p>
+        ) : null}
+
+        {recent.length ? (
           <details className="ib-done">
-            <summary>{[autoN && `Brief Me archived ${autoN}`, mineN && `you archived ${mineN}`].filter(Boolean).join(", ").replace(/^y/, "Y")} in the last 3 days</summary>
-            <p className="hint">
-              Out of your inbox, not deleted. Find it all under the Brief Me/Cleared label{findUrls.length > 1 ? ": " : " "}
-              {findUrls.map((f, i) => <span key={i}>{i ? ", " : ""}<a href={f.url} target="_blank" rel="noreferrer">{findUrls.length > 1 ? f.email ?? "Gmail" : "in Gmail"}</a></span>)}.
-              {" "}Undo puts it back in your inbox{autoN ? " and stops me archiving that sender on my own" : ""}.
-            </p>
-            <ul className="ib-msgs">
-              {archived.map((a) => (
-                <li key={a.id} className={done[a.id] ? "gone" : ""}>
+            <summary>Cleared in the last {undoDays} days ({recent.length})</summary>
+            <ul>
+              {recent.map((a) => (
+                <li key={a.id}>
                   <a href={a.url ?? "#"} target="_blank" rel="noreferrer"><b>{a.who}</b> · {a.subject || "(no subject)"}</a>
-                  <small>{a.when} · {done[a.id] ?? (a.by === "kevin" ? "you archived it" : "Brief Me archived it")}</small>
-                  {done[a.id] ? null : <button className="ghost" disabled={pending} onClick={() => act([a.id], "undo", "Back in your inbox")}>Undo</button>}
+                  <small>{a.when} · {a.by === "kevin" ? "you archived it" : `your ${a.kind.toLowerCase()} rule`} · <button type="button" className="undo" onClick={() => undo(a.id)}>Undo</button></small>
                 </li>
               ))}
             </ul>
           </details>
         ) : null}
-        {err ? <p className="hint warn">{err}</p> : null}
+        {err ? <p className="ib-note warn">{err}</p> : null}
       </details>
     </section>
   );

@@ -40,7 +40,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       : fmtTime(until)) : null;
     return (
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
-        untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held} peekOpen={sp.peek !== undefined}
+        untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),

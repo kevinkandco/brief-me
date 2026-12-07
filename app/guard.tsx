@@ -1,10 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BackButton } from "./back";
 import { autoRefresh, extendMode, setMode } from "./actions";
-import { HoldToPeek, Peek, type PeekData } from "./peek";
+import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 
 const BG: Record<string, { dark: string; light?: string }> = {
   focus: { dark: "https://images.unsplash.com/photo-1448375240586-882707db888b?w=1920&q=80" },
@@ -26,14 +26,9 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts, held, peek, peekOpen = false }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; peekOpen?: boolean }) {
+export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts, held, peek }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData }) {
   const [now, setNow] = useState(() => Date.now());
-  const [peeking, setPeeking] = useState(peekOpen);
-  const closePeek = useCallback(() => {
-    setPeeking(false);
-    // Drop ?peek so a reload lands on the guard, not back in the peek.
-    if (window.location.search.includes("peek")) window.history.replaceState(null, "", "/");
-  }, []);
+  const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = until ? new Date(until).getTime() - now : null;
@@ -52,10 +47,10 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
     : mode === "vacation" ? `Enjoy the time off${untilLabel ? ` until ${untilLabel}` : ""}. I'll keep things from slipping.`
     : `You'll come back online ${untilLabel ? `at ${untilLabel}` : "when you say so"}.`;
   const bg = BG[mode] ?? BG.focus;
-  const pill = mode === "focus" && left != null ? `${fmt(left)} left` : mode === "offline" && untilLabel ? `back at ${untilLabel}` : mode === "vacation" && untilLabel ? `until ${untilLabel}` : `${span(now - new Date(startedAt).getTime())} so far`;
-  const waitFor = mode === "focus" ? (until ? `focus ends at ${untilLabel}` : "focus ends") : mode === "offline" && untilLabel ? untilLabel : "you're back";
+  const label = mode === "focus" && left != null ? `Focus · ${fmt(left)} left` : mode === "offline" && untilLabel ? `Offline · back at ${untilLabel}` : mode === "vacation" && untilLabel ? `Vacation · until ${untilLabel}` : `${({ focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away"} · ${span(now - new Date(startedAt).getTime())}`;
+  const waitFor = mode === "focus" ? (until ? untilLabel! : "focus ends") : mode === "offline" && untilLabel ? untilLabel : "you're back";
   return (
-    <div className={`guard m-${mode}${peeking ? " peeking" : ""}`}>
+    <div className={`guard m-${mode}${stage !== "idle" ? " peeking" : ""}`}>
       <div className="g-bg g-dark" style={{ backgroundImage: `url('${bg.dark}')` }} />
       <div className="g-bg g-light" style={{ backgroundImage: `url('${bg.light ?? bg.dark}')` }} />
       <div className="g-veil" />
@@ -78,10 +73,10 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
           ) : null}
           <form action={setMode}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>
         </div>
-        <HoldToPeek mode={mode} onPeek={() => setPeeking(true)} />
+        <HoldButton mode={mode} start={start} stop={stop} />
         <p className="g-stats">Since this started: {watched} watched · {interrupts} urgent · {held} held for you</p>
       </div>
-      {peeking ? <Peek mode={mode} data={peek} pill={pill} waitFor={waitFor} onClose={closePeek} /> : null}
+      <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} />
     </div>
   );
 }

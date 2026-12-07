@@ -1,6 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { getProfile, sql, USER_ID } from "./db";
 import { considerCleanup } from "./cleanup";
+import { detectOtp, otpLine, OTP_FRESH_MS, senderName, type Otp } from "./otp";
 
 /**
  * Real-time path. Gmail (Pub/Sub watch) and Slack (Events API) push new messages here.
@@ -22,6 +23,8 @@ export type Incoming = {
   sourceUrl: string | null;
   /** Gmail only: the address of a non-primary account this came from. */
   account?: string;
+  /** When the provider received it (epoch ms), if known. */
+  receivedAt?: number;
 };
 
 export type Verdict = {
@@ -34,6 +37,8 @@ export type Verdict = {
   counterparty: string;
   /** Safe to take out of the inbox (newsletter, receipt, automated notice, promo); null when a person should see it there. */
   clear?: "newsletter" | "receipt" | "notification" | "promo" | null;
+  /** Set when this is a sign-in / verification / one-time code: the code itself, or "link" for a sign-in link. */
+  otp?: string | null;
 };
 
 // ---------- integrations store ----------
@@ -53,9 +58,10 @@ export async function saveIntegration(provider: string, patch: Record<string, un
 
 const SYSTEM = `You are Brief Me, a chief of staff guarding Kevin's attention while he is offline.
 File one incoming message. Reply with JSON only, no prose:
-{"bucket":"now|today|later|fyi|noise","kind":"you_owe|they_owe|prep|fyi","title":"a to-do in plain words","summary":"1-2 sentences on what was actually said","why":"one sentence on why this bucket","category":"bills|scheduling|investors|legal|team|customer|personal|admin|other","counterparty":"who it is from, short","clear":"newsletter|receipt|notification|promo|null"}
+{"bucket":"now|today|later|fyi|noise","kind":"you_owe|they_owe|prep|fyi","title":"a to-do in plain words","summary":"1-2 sentences on what was actually said","why":"one sentence on why this bucket","category":"bills|scheduling|investors|legal|team|customer|personal|admin|other","counterparty":"who it is from, short","clear":"newsletter|receipt|notification|promo|null","otp":"the code, or \"link\", or null"}
 Rules, in order: Kevin's lessons, then his profile, then these.
 - now ONLY when a real person is blocked on Kevin and it can't wait a few hours, money/legal/a customer is at risk today, or a meeting in the next 2 hours changed or needs something.
+- otp: if this is a sign-in, login, two-step, verification or one-time code (or a magic sign-in / verify-your-email link) that Kevin just asked for, put the code itself (or "link") here and use bucket now. He is waiting on it and it expires in minutes. Otherwise null. A "new sign-in detected" security notice is not a code.
 - Receipts, newsletters, promotions, job alerts, social notifications and automated notices are never now; usually noise.
 - Unsure between now and today: choose today. Never invent urgency or deadlines.
 - clear says whether this can leave the inbox (archived, never deleted). Set it only for bucket noise or fyi, and only for bulk or automated mail: newsletters, receipts and order/shipping notices, automated notifications, promotions. Use null for anything a real person wrote to Kevin, anything with a question or a deadline, security or account alerts, bills that need paying, and whenever unsure.
@@ -94,7 +100,12 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
     on conflict do nothing returning msg_id`;
   if (!fresh.length) return null; // already handled (Pub/Sub and Slack both retry)
 
+  // Sign-in codes skip the model: they always break through, fast, with the code in the alert.
+  const otp = detectOtp(item);
+  if (otp) return fileOtp(item, otp);
+
   const v = await classify(item);
+  if (v?.otp) return fileOtp(item, { code: v.otp === "link" ? null : v.otp, service: v.counterparty || senderName(item.from), kind: v.otp === "link" ? "link" : "code" });
   if (!v) {
     // Leave it for the hourly sweep rather than guessing.
     await db`delete from seen_messages where user_id = ${USER_ID} and provider = ${item.provider} and msg_id = ${item.msgId}`;
@@ -158,4 +169,36 @@ async function maybeInterrupt(loopId: string, v: Verdict, item: Incoming): Promi
            values (${USER_ID}, 'notified', ${line}, ${v.why}, ${loopId}, ${item.provider}, ${item.sourceUrl}, ${FAST_MODEL})`;
   await db`update profiles set last_notified_at = now() where user_id = ${USER_ID}`;
   return true;
+}
+
+// ---------- sign-in codes: the one automated thing that always breaks through ----------
+
+/**
+ * Kevin asked for this code a moment ago and is waiting on it, so it interrupts even while he's
+ * offline, in shadow mode, or inside the cooldown (and doesn't use up the cooldown). Only while
+ * fresh: a code that arrives late is useless, so it's filed quietly instead.
+ */
+async function fileOtp(item: Incoming, otp: Otp): Promise<{ bucket: string; loopId?: string; interrupted?: boolean }> {
+  const db = sql();
+  const age = item.receivedAt ? Date.now() - item.receivedAt : 0;
+  const fresh = age < OTP_FRESH_MS;
+  const line = otpLine(otp);
+  const why = fresh
+    ? "Sign-in codes expire in minutes, so they always come through. Ignore it if you didn't ask for one."
+    : "A sign-in code that arrived too late to be useful.";
+  const [loop] = await db<{ id: string }[]>`
+    insert into loops (user_id, dedupe_key, kind, title, why, summary, category, counterparty, source, source_url, urgency, status, context)
+    values (${USER_ID}, ${`otp:${item.provider}:${item.msgId}`}, 'fyi', ${line}, ${why},
+            ${`${otp.service} sent a ${otp.kind === "link" ? "sign-in link" : "sign-in code"}${item.subject ? `: "${item.subject.slice(0, 120)}"` : ""}.`},
+            'admin', ${otp.service}, ${item.provider}, ${item.sourceUrl}, ${fresh ? "now" : "later"}, 'open',
+            ${db.json({ otp: true, expires_at: new Date((item.receivedAt ?? Date.now()) + OTP_FRESH_MS).toISOString(), ...(item.account ? { account: item.account } : {}) })})
+    on conflict (user_id, dedupe_key) do update set last_seen_at = now()
+    returning id`;
+  await db`update seen_messages set bucket = ${fresh ? "now" : "fyi"}, loop_id = ${loop.id} where user_id = ${USER_ID} and provider = ${item.provider} and msg_id = ${item.msgId}`;
+  await db`insert into events (user_id, type, summary) values (${USER_ID}, 'run', ${`Live ${item.provider}: sign-in code${fresh ? "" : " (stale)"}`})`.catch(() => {});
+  if (!fresh) return { bucket: "fyi", loopId: loop.id };
+  // Writing a 'notified' event is what buzzes the phone (database trigger -> /api/notify). Shadow mode and cooldown don't apply.
+  await db`insert into events (user_id, type, summary, reason, loop_id, source, source_url, model)
+           values (${USER_ID}, 'notified', ${line}, ${"Codes expire in minutes. Ignore it if you didn't ask for one."}, ${loop.id}, ${item.provider}, ${item.sourceUrl}, 'otp-rule')`;
+  return { bucket: "now", loopId: loop.id, interrupted: true };
 }

@@ -136,7 +136,7 @@ export async function startWatch(acct: Acct = PRIMARY) {
 }
 
 type Header = { name: string; value: string };
-type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string; payload?: { headers?: Header[] } };
+type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: { headers?: Header[] } };
 
 const SKIP_LABELS = ["SENT", "DRAFT", "SPAM", "TRASH", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
@@ -199,6 +199,7 @@ export async function newMessagesSince(acct: Acct, pushedHistoryId?: string): Pr
       from,
       subject: head("Subject"),
       text: m.snippet ?? "",
+      receivedAt: m.internalDate ? Number(m.internalDate) : undefined,
       sourceUrl: threadUrl(m.threadId, acct === PRIMARY ? null : g.email),
       account: acct === PRIMARY ? undefined : g.email ?? undefined,
     });

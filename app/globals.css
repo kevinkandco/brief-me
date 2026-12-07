@@ -881,3 +881,82 @@ button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!impor
 .si-google svg{background:#fff;border-radius:50%;padding:3px;box-sizing:content-box}
 .si-err{width:100%;box-sizing:border-box;margin:0 0 16px;padding:12px 14px;border-radius:12px;background:var(--card2);border:1px solid var(--line);color:var(--sub);font-size:14px;line-height:20px}
 .si-fine{margin:18px 0 0;font-size:13px;line-height:18px;color:var(--faint)}
+
+/* What I know + Settings (Dec 7 redesign, Paper page "What I know redesign"). Rules grouped by
+   what they do; settings as one quiet list with the value on the right. Two columns on desktop. */
+.know .know-h1{font-size:32px;line-height:36px;margin:8px 0 8px}
+.know .teach{display:flex;align-items:center;gap:8px;border:1px solid var(--line2);border-radius:14px;padding:5px 5px 5px 14px;background:var(--card);margin-top:16px}
+.know .teach:focus-within{border-color:var(--green)}
+.know .teach input{flex:1;border:0;background:transparent;padding:6px 0;border-radius:0;font-size:15px}
+.know .teach button{border-radius:10px;padding:7px 13px;font-size:13.5px;font-weight:600;color:var(--ink);background:var(--mint2);border-color:var(--line)}
+.know .rgroup{margin-top:26px}
+.know .rgroup-h{display:flex;align-items:center;gap:8px;padding-bottom:4px}
+.know .rgroup-h .eyebrow{font-size:11px}
+.know .rgroup-h .n{font:500 11px/1 var(--mono);color:var(--faint)}
+.know details.rule{border-bottom:1px solid var(--line)}
+.know details.rule:last-child{border-bottom:0}
+.know details.rule>summary{list-style:none;cursor:pointer;display:flex;gap:10px;align-items:flex-start;padding:12px 0}
+.know details.rule>summary::-webkit-details-marker{display:none}
+.know .rule-t{flex:1;font-size:15px;line-height:21px;color:var(--sub);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.know details.rule>summary:hover .rule-t{color:var(--ink)}
+.know .new{font-size:11px;font-weight:600;color:var(--green);background:var(--mint);border-radius:4px;padding:1px 6px;line-height:16px;margin-top:2px}
+.know details.rule[open]{border-bottom-color:transparent;background:var(--mint2);border-radius:12px;padding:0 14px;margin:6px -14px}
+.know details.rule[open] .rule-t{display:block;color:var(--ink);font-weight:500}
+.know .rule-body{padding:0 0 12px}
+.know .rule-rest{margin:0 0 10px;font-size:13.5px;line-height:20px;color:var(--mute);white-space:pre-wrap}
+.know .rule-acts{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap}
+.know .rule-acts>.fine{flex:1;font-size:12.5px;padding-top:1px}
+.know .rule-edit>summary{list-style:none;cursor:pointer;font-size:13px;color:var(--mute)}
+.know .rule-edit>summary::-webkit-details-marker{display:none}
+.know .rule-edit[open]{flex-basis:100%;order:3}
+.know .rule-edit[open]>summary{display:none}
+.know .rule-edit form{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.know .rule-edit textarea,.know .set-body textarea{min-height:110px;font:14px/21px Inter,sans-serif;background:var(--bg);border-color:var(--line2);border-radius:10px;padding:10px 12px;resize:vertical}
+.know .set-body textarea[name=judgment_md]{min-height:320px;font:13px/1.6 var(--mono)}
+.know button.link{border:0;background:none;padding:0;font-size:13px;color:var(--mute);border-radius:0}
+.know button.link:hover{color:var(--ink);background:none}
+.know .sgroup{margin-top:30px;display:flex;flex-direction:column;gap:8px}
+.know .sgroup .eyebrow{font-size:11px}
+.know .sets{border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+.know details.set{border-bottom:1px solid var(--line)}
+.know details.set:last-child{border-bottom:0}
+.know details.set>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;padding:14px 16px}
+.know details.set>summary::-webkit-details-marker{display:none}
+.know details.set>summary:hover{background:var(--mint2)}
+.know .set-l{font-size:15px;font-weight:500;color:var(--ink);white-space:nowrap}
+.know .set-v{flex:1;display:flex;justify-content:flex-end;align-items:center;gap:6px;font-size:14px;color:var(--mute);text-align:right;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.know .chev{color:var(--faint);flex:0 0 auto;transition:transform .15s}
+.know details.set[open]>summary .chev{transform:rotate(90deg)}
+.know .set-body{padding:2px 16px 16px;display:flex;flex-direction:column;gap:12px}
+.know .set-body>form{display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.know .set-body .sched{padding-bottom:0;align-items:stretch}
+.know .set-body .sched>button{align-self:flex-start}
+.know .set-body .fine{margin:0;line-height:19px}
+.know .set-body .alerts{margin:0}
+.know .dot{width:7px;height:7px;border-radius:4px;flex:0 0 auto;background:var(--line2);display:inline-block}
+.know .dot.ok{background:var(--live)}
+.know .dot.warn{background:var(--away)}
+.know .set-v .dot{width:6px;height:6px}
+.know .needs{display:flex;align-items:center;gap:10px;padding:11px 13px;border:1px solid var(--line);border-radius:12px;font-size:13.5px;line-height:19px;color:var(--sub)}
+.know .needs span{flex:1}
+.know .btn.sm{padding:6px 12px;font-size:13px;white-space:nowrap}
+.know ul.conns{list-style:none;margin:0 -16px;padding:0}
+.know ul.conns li{display:flex;align-items:flex-start;gap:12px;padding:11px 16px;border-top:1px solid var(--line)}
+.know ul.conns li:first-child{border-top:0}
+.know ul.conns .dot{margin-top:7px}
+.know .conn-m{flex:1;display:flex;flex-direction:column;gap:1px}
+.know .conn-m b{font-size:14.5px;font-weight:500;color:var(--ink)}
+.know .conn-m>span{font-size:13px;line-height:18px;color:var(--mute)}
+.know .conn-more>summary{list-style:none;cursor:pointer;font-size:12.5px;color:var(--faint);padding-top:3px}
+.know .conn-more>summary::-webkit-details-marker{display:none}
+.know .conn-more[open]>summary{display:none}
+.know .conn-more .fine{font-size:12.5px;line-height:18px;padding-top:4px}
+.know code.copy{display:block;word-break:break-all;user-select:all;font:12.5px/18px var(--mono);background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:9px 11px;margin:6px 0;color:var(--sub)}
+.know .acct{display:flex;align-items:center;gap:12px;margin-top:26px}
+.know .acct .fine{flex:1}
+@media (min-width:960px){
+  .shell.know{max-width:1008px}
+  .know .know-cols{display:grid;grid-template-columns:minmax(0,560px) minmax(0,1fr);gap:64px;align-items:start}
+  .know .know-side{position:sticky;top:24px;padding-top:24px}
+  .know .know-side .sgroup:first-child{margin-top:0}
+}

@@ -1,7 +1,8 @@
 import { cookies } from "next/headers";
+import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
-import { forget, saveCleanupMode, saveProfile, saveSchedule, teach, testAlert } from "../actions";
+import { editLesson, forget, saveCleanupMode, saveProfile, saveSchedule, teach, testAlert } from "../actions";
 import { TRUST_AFTER } from "@/lib/cleanup";
 import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
@@ -9,12 +10,57 @@ import { Alerts } from "../alerts";
 import { getProfile, sql } from "@/lib/db";
 import { getLessons } from "@/lib/triage";
 import { gmailConnected } from "@/lib/gmail";
-import { toolStatus } from "@/lib/comments";
+import { toolStatus, TOOL_NAME } from "@/lib/comments";
 import { slackStatusCheck } from "@/lib/slackstatus";
 
 export const dynamic = "force-dynamic";
 
-const KIND: Record<string, string> = { noise: "Noise", matters: "Matters", interrupt: "Interrupt", dont_interrupt: "Don't interrupt", voice: "Voice", other: "Rule" };
+/** Lessons grouped by what they do, in the order a person thinks about them. */
+const GROUPS: { title: string; kinds: string[] }[] = [
+  { title: "Always tell me", kinds: ["matters", "interrupt"] },
+  { title: "Can wait", kinds: ["dont_interrupt"] },
+  { title: "Keep out", kinds: ["noise"] },
+  { title: "How I write", kinds: ["voice"] },
+  { title: "How I work", kinds: [] },
+];
+const groupOf = (kind: string) => GROUPS.find((g) => g.kinds.includes(kind)) ?? GROUPS[GROUPS.length - 1];
+
+/** First line or first sentence as the headline; the rest shows when the rule is opened. */
+function splitRule(rule: string): [string, string] {
+  const text = rule.trim();
+  const nl = text.indexOf("\n");
+  const dot = text.search(/[.!?]\s/);
+  const cut = [nl, dot >= 0 ? dot + 1 : -1].filter((i) => i > 0).sort((a, b) => a - b)[0];
+  if (!cut || cut >= text.length - 1) return [text, ""];
+  return [text.slice(0, cut).trim(), text.slice(cut).trim()];
+}
+
+const PT = "America/Los_Angeles";
+const day = (d: Date | string | number) => new Date(d).toLocaleDateString("en-US", { timeZone: PT, month: "short", day: "numeric" });
+const time = (d: Date | string | number) => new Date(d).toLocaleString("en-US", { timeZone: PT, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
+function Chevron() {
+  return (
+    <svg className="chev" width="7" height="12" viewBox="0 0 7 12" fill="none" aria-hidden="true">
+      <path d="M1 1l5 5-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function Row({ label, value, warn, open, id, children }: { label: string; value: ReactNode; warn?: boolean; open?: boolean; id?: string; children: ReactNode }) {
+  return (
+    <details className="set" open={open} id={id}>
+      <summary>
+        <span className="set-l">{label}</span>
+        <span className="set-v">{warn ? <i className="dot warn" aria-label="Needs you" /> : null}{value}</span>
+        <Chevron />
+      </summary>
+      <div className="set-body">{children}</div>
+    </details>
+  );
+}
+
+type Conn = { name: string; line: string; state: "ok" | "warn" | "off"; action?: ReactNode; more?: ReactNode };
 
 export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string; live?: string }> }) {
   const { alert, live } = await searchParams;
@@ -31,122 +77,216 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const me = readSession((await cookies()).get(SESSION_COOKIE)?.value)?.e;
   const host = process.env.PUBLIC_BASE_URL || "https://brief-me-beige.vercel.app";
   const connectorUrl = `${host}/k/${process.env.BRIEFME_KEY ?? ""}/mcp`;
+
+  // Rules, grouped.
+  const fresh = Date.now() - 48 * 3600e3;
+  const groups = GROUPS.map((g) => ({ ...g, items: lessons.filter((l) => groupOf(l.kind) === g) })).filter((g) => g.items.length);
+
+  // Settings values, one short phrase each.
+  const schedValue = `${sched.weekends ? "Every day" : "Weekdays"}, ${sched.mode === "calendar" ? "before meetings" : t12(sched.morning)}${sched.evening ? ` + ${t12(sched.evening)}` : ""}`;
+  const cleanLabel = cleanMode === "off" ? "Off" : cleanMode === "suggest" ? "Only suggest" : "Suggest, then earn it";
+  const needsArchive = gmail ? gmail.accounts.filter((a) => !a.canArchive) : [];
+  const needsCalendar = gmail ? gmail.accounts.filter((a) => !a.canCalendar) : [];
+  const names = (xs: { email: string | null }[]) => xs.map((a) => a.email ?? "Gmail").join(", ");
+  const reconnect = <a className="btn sm" href="/api/google/connect?add=1">Reconnect</a>;
+
+  const conns: Conn[] = [
+    gmail
+      ? {
+          name: "Gmail",
+          state: "ok",
+          line: `${gmail.accounts.length === 1 ? names(gmail.accounts) : `${gmail.accounts.length} accounts`}, sorted within seconds. Drafts go to Gmail; nothing sends unless you confirm.`,
+          more: (
+            <>
+              {gmail.accounts.length > 1 ? <>{names(gmail.accounts)}. </> : null}
+              {gmail.watchExpires ? <>Watch renews daily (current one runs to {day(gmail.watchExpires)}). </> : null}
+              {process.env.GOOGLE_CLIENT_ID ? <a href="/api/google/connect?add=1">Add another account</a> : null}
+            </>
+          ),
+        }
+      : {
+          name: "Gmail",
+          state: "off",
+          line: process.env.GOOGLE_CLIENT_ID ? "Read mail, write drafts, archive noise (never delete). Sends only when you confirm." : "Waiting on the Google setup in Vercel (GOOGLE_CLIENT_ID).",
+          action: process.env.GOOGLE_CLIENT_ID ? <a className="btn sm primary" href="/api/google/connect">Connect</a> : undefined,
+        },
+    ...(gmail
+      ? [needsCalendar.length
+          ? { name: "Calendar", state: "warn" as const, line: `Reconnect ${names(needsCalendar)} once so your welcome-back brief can say where you were. Read only.`, action: reconnect }
+          : { name: "Calendar", state: "ok" as const, line: "Read only. Your welcome-back brief says where you were." }]
+      : []),
+    process.env.SLACK_SIGNING_SECRET
+      ? { name: "Slack", state: "ok", line: "Listening for DMs and mentions." }
+      : { name: "Slack", state: "off", line: "Waiting on the Slack app setup (SLACK_SIGNING_SECRET)." },
+    slackSt === "ok"
+      ? { name: "Slack status", state: "ok", line: "Follows Focus, Offline and Vacation, with Do Not Disturb." }
+      : slackSt === "missing_scopes"
+        ? { name: "Slack status", state: "warn", line: "Your Slack token is missing two permissions.", more: "In your Slack app, add the user scopes users.profile:write and dnd:write, reinstall the app, and paste the new token into SLACK_USER_TOKEN in Vercel." }
+        : { name: "Slack status", state: "off", line: "Off. Your Slack status can follow your modes.", more: "Add a Slack user token (scopes users.profile:write, dnd:write) as SLACK_USER_TOKEN in Vercel." },
+    {
+      name: "Claude",
+      state: hook?.last ? "ok" : hook?.token ? "off" : "warn",
+      line: hook?.last ? `Hearing Claude Code on your Mac. Last heard ${time(hook.last)}.` : "Reading your threads in this Claude project and your cloud sessions.",
+      more: hook?.token ? (
+        <>
+          Each check-in reads your threads in this Claude project (including decisions waiting on you) and your cloud and Remote Control sessions. Claude Code on your Mac reports itself the moment it needs you, starts work or finishes. {hook.last ? "To reconnect, or on another Mac," : "To connect Claude Code on your Mac,"} run this once in Terminal from the brief-me repo:
+          <code className="copy">mac/claude-hooks.sh {hook.token}</code>
+          Not reachable yet: regular claude.ai chats, Cowork, and threads in your other Claude projects. Claude doesn&apos;t offer a way to read those from outside.
+        </>
+      ) : "One database update is still needed (migration 0009).",
+    },
+    ...tools.map((t): Conn => {
+      const name = TOOL_NAME[t.tool];
+      const line = t.line.startsWith(`${name}: `) ? t.line.slice(name.length + 2) : t.line;
+      const off = !t.ok && /not connected/i.test(line);
+      return { name, state: t.ok ? "ok" : off ? "off" : "warn", line: line.charAt(0).toUpperCase() + line.slice(1) };
+    }),
+  ];
+  const connWarn = conns.some((c) => c.state === "warn");
+  const onNames = conns.filter((c) => c.state === "ok").map((c) => c.name);
+  const connValue = onNames.length > 3 ? `${onNames.slice(0, 3).join(", ")} +${onNames.length - 3}` : onNames.join(", ") || "Nothing yet";
+
   return (
-    <main className="shell">
+    <main className="shell know">
       <Nav on="settings" profile={profile} />
-      <div className="eyebrow">What I know</div>
-      <h1>{lessons.length ? `${lessons.length} things I've learned about you` : "Teach me what matters"}</h1>
-      <p className="sub">Every time you mark something not important, grade a call, or tell Claude a rule, it lands here. I read this before every check-in.</p>
+      <div className="know-cols">
+        <section className="know-main" aria-label="What I know">
+          <div className="eyebrow">What I know</div>
+          <h1 className="know-h1">{lessons.length ? `${lessons.length} ${lessons.length === 1 ? "thing" : "things"} I've learned` : "Teach me what matters"}</h1>
+          <p className="sub">I read these before every check-in.{lessons.length ? " Tap one to see all of it, change it or forget it." : " Mark something not important, grade a call, or type a rule below."}</p>
 
-      <form action={teach} style={{ display: "flex", gap: 8 }}>
-        <input type="text" name="rule" placeholder="e.g. Anything from my accountant matters" style={{ flex: 1 }} aria-label="New rule" />
-        <button className="primary" type="submit">Teach</button>
-      </form>
-
-      {lessons.length ? (
-        <div style={{ marginTop: 18 }}>
-          {lessons.map((l) => (
-            <form action={forget} className="lesson" key={l.id}>
-              <input type="hidden" name="id" value={l.id} />
-              <small>{KIND[l.kind] ?? "Rule"}</small>
-              <span>{l.rule}</span>
-              <button type="submit" style={{ border: 0, padding: "4px 8px" }} aria-label={`Forget: ${l.rule}`}>Forget</button>
-            </form>
-          ))}
-        </div>
-      ) : (
-        <p className="empty" style={{ marginTop: 18 }}>Nothing yet. Triage a few items and I&apos;ll start learning.</p>
-      )}
-
-      <details className="brief" style={{ marginTop: 34 }}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Your brief to me</span>Who matters, what&apos;s noise, when to interrupt</summary>
-        <form action={saveProfile} style={{ paddingBottom: 16 }}>
-          <textarea name="judgment_md" defaultValue={profile.judgment_md} aria-label="Judgment profile" />
-          <div style={{ display: "flex", gap: 18, alignItems: "center", flexWrap: "wrap", margin: "14px 0" }}>
-            <label className="fine"><input type="checkbox" name="shadow_mode" defaultChecked={profile.shadow_mode} /> Shadow mode (log interrupts, don&apos;t buzz)</label>
-            <label className="fine">Cooldown <input type="number" name="cooldown_minutes" defaultValue={profile.cooldown_minutes} min={5} style={{ width: 80 }} /> min</label>
-          </div>
-          <button className="primary" type="submit">Save</button>
-        </form>
-      </details>
-
-      <details className="brief" style={{ marginTop: 10 }}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Brief schedule</span>{sched.mode === "calendar" ? "Before your first meeting" : `Mornings at ${t12(sched.morning)}`}{sched.evening ? ` · evenings at ${t12(sched.evening)}` : ""}{sched.weekends ? " · weekends too" : " · weekdays"}</summary>
-        <form action={saveSchedule} className="sched">
-          <label className="opt"><input type="radio" name="mode" value="set" defaultChecked={sched.mode !== "calendar"} /><span><b>At set times</b><small>Same time every day.</small></span></label>
-          <label className="opt"><input type="radio" name="mode" value="calendar" defaultChecked={sched.mode === "calendar"} /><span><b>Fit my calendar</b><small>About 45 minutes before your first meeting, between 6 and 9 AM. On days with no meetings, at your morning time.</small></span></label>
-          <div className="row"><label>Morning brief <input type="time" name="morning" defaultValue={sched.morning} /></label></div>
-          <div className="row"><label><input type="checkbox" name="evening_on" defaultChecked={!!sched.evening} /> Evening wrap-up at</label> <input type="time" name="evening" defaultValue={sched.evening ?? "17:30"} aria-label="Evening brief time" /></div>
-          <div className="row"><label><input type="checkbox" name="weekends" defaultChecked={sched.weekends} /> Weekends too</label></div>
-          <p className="fine">I check in hourly, so a brief lands up to an hour before the time you pick, never after. Coming back from Focus or Offline always gets you a welcome-back brief.</p>
-          <button className="primary" type="submit">Save schedule</button>
-        </form>
-      </details>
-
-      <details className="brief" style={{ marginTop: 10 }}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Inbox</span>{cleanMode === "off" ? "I leave your inbox alone" : cleanMode === "suggest" ? "I suggest what to archive" : "I suggest, then archive senders you've approved"}</summary>
-        <form action={saveCleanupMode} className="sched">
-          <label className="opt"><input type="radio" name="mode" value="earn" defaultChecked={cleanMode === "earn"} /><span><b>Suggest, then earn it</b><small>I list newsletters, receipts and notices I&apos;d archive. Once you&apos;ve archived {TRUST_AFTER} from a sender and never kept one, I archive that sender on my own.</small></span></label>
-          <label className="opt"><input type="radio" name="mode" value="suggest" defaultChecked={cleanMode === "suggest"} /><span><b>Only suggest</b><small>I never move anything unless you tap Archive.</small></span></label>
-          <label className="opt"><input type="radio" name="mode" value="off" defaultChecked={cleanMode === "off"} /><span><b>Off</b><small>Leave my inbox as it is.</small></span></label>
-          <p className="fine">Archiving only takes mail out of the inbox and labels it Brief Me/Cleared. Nothing is deleted or marked read, and every move has an Undo in your brief.{gmail ? <> <a href={clearedSearchUrl(null)} target="_blank" rel="noreferrer">See everything I cleared</a>.</> : null}</p>
-          {gmail && gmail.accounts.some((a) => !a.canArchive) ? (
-            <p className="fine">To archive in {gmail.accounts.filter((a) => !a.canArchive).map((a) => a.email ?? "Gmail").join(", ")}, reconnect it once. Google will ask for permission to manage (not delete) mail, and to read (not change) your calendar so your welcome-back brief can say where you were. <a className="btn" href="/api/google/connect?add=1">Reconnect Gmail</a></p>
-          ) : gmail && gmail.accounts.some((a) => !a.canCalendar) ? (
-            <p className="fine">So your welcome-back brief can say where you were and what meetings you had, reconnect once to let me read (not change) your calendar. <a className="btn" href="/api/google/connect?add=1">Reconnect Google</a></p>
-          ) : null}
-          <button className="primary" type="submit">Save</button>
-        </form>
-      </details>
-
-      <details className="brief" style={{ marginTop: 10 }} open={!!alert}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Alerts</span>{devices ? `On for ${devices} ${devices === 1 ? "device" : "devices"}` : "Buzz my phone when something can't wait"}</summary>
-        {devices === null ? <p>One database update is still needed before alerts can be saved.</p> : null}
-        <Alerts vapidKey={vapidKey} />
-        {devices ? (
-          <form action={testAlert} style={{ paddingBottom: 14 }}>
-            <button type="submit">{alert === "sent" ? "Sent. Check your phone" : alert === "failed" ? "Didn't go through. Try again" : "Send a test alert"}</button>
+          <form action={teach} className="teach">
+            <input type="text" name="rule" placeholder="Teach me something new…" aria-label="New rule" autoComplete="off" />
+            <button type="submit">Teach</button>
           </form>
-        ) : null}
-      </details>
 
-      <details className="brief" style={{ marginTop: 10 }} open={!!live}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Live</span>{gmail ? `Listening to ${gmail.accounts.map((a) => a.email ?? "Gmail").join(", ")} in real time` : "Hear about new mail the moment it lands"}</summary>
-        <p>
-          {gmail
-            ? `Gmail is connected. New mail is sorted within seconds, and replies you save go straight into your Gmail drafts. Nothing is sent unless you confirm it.${gmail.watchExpires ? ` Watch renews daily (current one runs to ${new Date(gmail.watchExpires).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric" })}).` : ""}`
-            : process.env.GOOGLE_CLIENT_ID
-              ? "Connect Gmail once. Brief Me can read your mail, write drafts and archive noise (never delete). It only sends when you confirm."
-              : "Waiting on the Google setup in Vercel (GOOGLE_CLIENT_ID). The hourly check-in keeps running meanwhile."}
-        </p>
-        {process.env.GOOGLE_CLIENT_ID ? <p style={{ paddingBottom: 14 }}>{gmail ? <a className="btn" href="/api/google/connect?add=1">Add another Gmail account</a> : <a className="btn primary" href="/api/google/connect">Connect Gmail</a>}</p> : null}
-        <p className="fine" style={{ paddingBottom: 14 }}>Slack status: {slackSt === "ok" ? "✓ follows Focus, Offline and Vacation (status + Do Not Disturb)." : slackSt === "missing_scopes" ? "your Slack token is missing two permissions. In your Slack app, add the user scopes users.profile:write and dnd:write, reinstall the app, and paste the new token into SLACK_USER_TOKEN in Vercel." : "to have your Slack status and Do Not Disturb follow your modes, add a Slack user token (scopes users.profile:write, dnd:write) as SLACK_USER_TOKEN in Vercel."}</p>
-        <p className="fine" style={{ paddingBottom: 14 }}>Slack: {process.env.SLACK_SIGNING_SECRET ? "listening for DMs and mentions." : "waiting on the Slack app setup (SLACK_SIGNING_SECRET)."}</p>
-        {tools.map((t) => <p key={t.tool} className="fine" style={{ paddingBottom: 14 }}>{t.ok ? "✓ " : ""}{t.line}</p>)}
-      </details>
+          {groups.length ? (
+            groups.map((g) => (
+              <div className="rgroup" key={g.title}>
+                <div className="rgroup-h"><span className="eyebrow">{g.title}</span><span className="n">{g.items.length}</span></div>
+                {g.items.map((l) => {
+                  const [head, rest] = splitRule(l.rule);
+                  const isNew = new Date(l.created_at).getTime() > fresh;
+                  return (
+                    <details className="rule" key={l.id}>
+                      <summary>
+                        <span className="rule-t">{head}</span>
+                        {isNew ? <span className="new">New</span> : null}
+                      </summary>
+                      <div className="rule-body">
+                        {rest ? <p className="rule-rest">{rest}</p> : null}
+                        <div className="rule-acts">
+                          <span className="fine">Learned {day(l.created_at)}{l.source && l.source !== "user" ? ` from ${l.source === "triage" ? "your triage" : l.source}` : ""}</span>
+                          <details className="rule-edit">
+                            <summary>Edit</summary>
+                            <form action={editLesson}>
+                              <input type="hidden" name="id" value={l.id} />
+                              <textarea name="rule" defaultValue={l.rule} aria-label="Edit rule" rows={4} />
+                              <button className="primary" type="submit">Save</button>
+                            </form>
+                          </details>
+                          <form action={forget}>
+                            <input type="hidden" name="id" value={l.id} />
+                            <button type="submit" className="link" aria-label={`Forget: ${head}`}>Forget</button>
+                          </form>
+                        </div>
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+            ))
+          ) : (
+            <p className="empty" style={{ marginTop: 22 }}>Nothing yet. Triage a few items and I&apos;ll start learning.</p>
+          )}
+        </section>
 
-      <details className="brief" style={{ marginTop: 10 }}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Claude</span>{hook?.last ? `Hearing Claude Code on your Mac (last ${new Date(hook.last).toLocaleString("en-US", { timeZone: "America/Los_Angeles", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })})` : "Track your Claude work like a coworker"}</summary>
-        <p>Each check-in reads your threads in this Claude project (including decisions waiting on you) and your cloud and Remote Control sessions. Claude Code on your Mac reports itself the moment it needs you, starts work or finishes.</p>
-        {hook?.token ? (
-          <>
-            <p className="fine">{hook.last ? "To reconnect, or on another Mac," : "To connect Claude Code on your Mac,"} run this once in Terminal from the brief-me repo:</p>
-            <p><code style={{ wordBreak: "break-all", userSelect: "all", fontSize: 12.5 }}>mac/claude-hooks.sh {hook.token}</code></p>
-            <p className="fine" style={{ paddingBottom: 14 }}>Not reachable yet: regular claude.ai chats, Cowork, and threads in your other Claude projects. Claude doesn&apos;t offer a way to read those from outside.</p>
-          </>
-        ) : <p className="fine" style={{ paddingBottom: 14 }}>One database update is still needed (migration 0009).</p>}
-      </details>
+        <aside className="know-side" aria-label="Settings">
+          <div className="sgroup">
+            <div className="eyebrow">Your brief to me</div>
+            <div className="sets">
+              <Row label="Who matters, noise, interrupts" value="Edit">
+                <form action={saveProfile}>
+                  <textarea name="judgment_md" defaultValue={profile.judgment_md} aria-label="Judgment profile" />
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
+            </div>
+          </div>
 
-      <details className="brief" style={{ marginTop: 10 }}>
-        <summary><span className="eyebrow" style={{ marginRight: 10 }}>Use me in Claude</span>Add Brief Me as a connector</summary>
-        <p>In Claude, open Settings, Connectors, Add custom connector, and paste this URL. Then say &ldquo;triage&rdquo; or &ldquo;what needs me?&rdquo; in any chat.</p>
-        <p><code style={{ wordBreak: "break-all", userSelect: "all", fontSize: 12.5 }}>{connectorUrl}</code></p>
-      </details>
+          <div className="sgroup">
+            <div className="eyebrow">Settings</div>
+            <div className="sets">
+              <Row label="Brief" value={schedValue}>
+                <form action={saveSchedule} className="sched">
+                  <label className="opt"><input type="radio" name="mode" value="set" defaultChecked={sched.mode !== "calendar"} /><span><b>At set times</b><small>Same time every day.</small></span></label>
+                  <label className="opt"><input type="radio" name="mode" value="calendar" defaultChecked={sched.mode === "calendar"} /><span><b>Fit my calendar</b><small>About 45 minutes before your first meeting, between 6 and 9 AM. On days with no meetings, at your morning time.</small></span></label>
+                  <div className="row"><label>Morning brief <input type="time" name="morning" defaultValue={sched.morning} /></label></div>
+                  <div className="row"><label><input type="checkbox" name="evening_on" defaultChecked={!!sched.evening} /> Evening wrap-up at</label> <input type="time" name="evening" defaultValue={sched.evening ?? "17:30"} aria-label="Evening brief time" /></div>
+                  <div className="row"><label><input type="checkbox" name="weekends" defaultChecked={sched.weekends} /> Weekends too</label></div>
+                  <p className="fine">I check in hourly, so a brief lands up to an hour before the time you pick, never after. Coming back from Focus or Offline always gets you a welcome-back brief.</p>
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
 
-      <form action="/api/auth/signout" method="post" style={{ marginTop: 28, display: "flex", alignItems: "center", gap: 12 }}>
-        <span className="fine" style={{ flex: 1 }}>Signed in as {me ?? "you"}</span>
-        <button type="submit">Sign out</button>
-      </form>
+              <Row label="Alerts" value={devices ? `On, ${devices} ${devices === 1 ? "device" : "devices"}` : "Off"} open={!!alert}>
+                <p className="fine">I buzz your phone only when something can&apos;t wait.</p>
+                {devices === null ? <p className="fine">One database update is still needed before alerts can be saved.</p> : null}
+                <Alerts vapidKey={vapidKey} />
+                {devices ? (
+                  <form action={testAlert}>
+                    <button type="submit">{alert === "sent" ? "Sent. Check your phone" : alert === "failed" ? "Didn't go through. Try again" : "Send a test alert"}</button>
+                  </form>
+                ) : null}
+                <form action={saveProfile} className="sched">
+                  <div className="row"><label><input type="checkbox" name="shadow_mode" defaultChecked={profile.shadow_mode} /> Shadow mode: log what I would have sent, but don&apos;t buzz</label></div>
+                  <div className="row"><label>At most one alert every <input type="number" name="cooldown_minutes" defaultValue={profile.cooldown_minutes} min={5} style={{ width: 72 }} /> minutes</label></div>
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
+
+              <Row label="Inbox cleanup" value={cleanLabel} warn={cleanMode !== "off" && needsArchive.length > 0} id="inbox">
+                <form action={saveCleanupMode} className="sched">
+                  <label className="opt"><input type="radio" name="mode" value="earn" defaultChecked={cleanMode === "earn"} /><span><b>Suggest, then earn it</b><small>I list newsletters, receipts and notices I&apos;d archive. Once you&apos;ve archived {TRUST_AFTER} from a sender and never kept one, I archive that sender on my own.</small></span></label>
+                  <label className="opt"><input type="radio" name="mode" value="suggest" defaultChecked={cleanMode === "suggest"} /><span><b>Only suggest</b><small>I never move anything unless you tap Archive.</small></span></label>
+                  <label className="opt"><input type="radio" name="mode" value="off" defaultChecked={cleanMode === "off"} /><span><b>Off</b><small>Leave my inbox as it is.</small></span></label>
+                  <p className="fine">Archiving only takes mail out of the inbox and labels it Brief Me/Cleared. Nothing is deleted or marked read, and every move has an Undo in your brief.{gmail ? <> <a href={clearedSearchUrl(null)} target="_blank" rel="noreferrer">See everything I cleared</a>.</> : null}</p>
+                  {needsArchive.length ? (
+                    <div className="needs"><i className="dot warn" /><span>To archive in {names(needsArchive)}, reconnect it once. Google will ask to manage (not delete) mail, and to read (not change) your calendar.</span>{reconnect}</div>
+                  ) : null}
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
+
+              <Row label="Connected" value={connValue} warn={connWarn} open={!!live} id="connected">
+                <ul className="conns">
+                  {conns.map((c) => (
+                    <li key={c.name}>
+                      <i className={`dot ${c.state}`} aria-label={c.state === "ok" ? "Working" : c.state === "warn" ? "Needs you" : "Not set up"} />
+                      <div className="conn-m">
+                        <b>{c.name}</b>
+                        <span>{c.line}</span>
+                        {c.more ? <details className="conn-more"><summary>Details</summary><div className="fine">{c.more}</div></details> : null}
+                      </div>
+                      {c.action ?? null}
+                    </li>
+                  ))}
+                </ul>
+              </Row>
+
+              <Row label="Use in Claude" value="Connector link">
+                <p className="fine">In Claude, open Settings, Connectors, Add custom connector, and paste this URL. Then say &ldquo;triage&rdquo; or &ldquo;what needs me?&rdquo; in any chat.</p>
+                <code className="copy">{connectorUrl}</code>
+              </Row>
+            </div>
+          </div>
+
+          <form action="/api/auth/signout" method="post" className="acct">
+            <span className="fine">Signed in as {me ?? "you"}</span>
+            <button type="submit" className="link">Sign out</button>
+          </form>
+        </aside>
+      </div>
     </main>
   );
 }

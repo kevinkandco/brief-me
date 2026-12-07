@@ -1,0 +1,84 @@
+/* brief-me.app landing. Same tokens as the app (globals.css), set larger and calmer. */
+.lp{max-width:1080px;margin:0 auto;padding:22px 32px 40px}
+.lp-nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12vh}
+.lp-brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;text-decoration:none;color:var(--ink)}
+.lp-brand img{border-radius:7px}
+.lp-signin{font-size:14px;font-weight:500;color:var(--mute);text-decoration:none;padding:7px 14px;border-radius:999px}
+.lp-signin:hover{color:var(--ink);background:var(--mint2)}
+
+.lp-eyebrow{font:500 12px/16px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.lp h1{font-size:88px;line-height:.98;letter-spacing:-.05em;font-weight:800;margin:18px 0 26px}
+.lp h1 span{color:var(--green)}
+.lp h2{font-size:40px;line-height:1.08;letter-spacing:-.035em;font-weight:800;margin:14px 0 18px;max-width:720px}
+.lp h3{font-size:19px;line-height:26px;letter-spacing:-.015em;font-weight:700;margin:0 0 6px}
+.lp-lede{font-size:20px;line-height:30px;color:var(--sub);max-width:560px;margin:0 0 34px}
+.lp-body{font-size:17px;line-height:27px;color:var(--sub);max-width:600px;margin:0 0 26px}
+.lp section{padding:0 0 15vh}
+.lp-hero{padding-bottom:10vh!important}
+
+/* waitlist */
+.lp-form{display:flex;gap:8px;flex-wrap:wrap;max-width:480px}
+.lp-form input{flex:1 1 220px;font:inherit;font-size:16px;padding:13px 18px;border-radius:999px;border:1px solid var(--line2);background:var(--card);color:var(--ink);outline:none}
+.lp-form input:focus{border-color:var(--green);box-shadow:0 0 0 4px var(--ring)}
+.lp-form button{background:var(--green);color:#fff;border:0;font-weight:600;font-size:15px;padding:13px 22px}
+.lp-form button:hover{background:var(--green2);color:#fff}
+.lp-form button:disabled{opacity:.7;cursor:default}
+.lp-err{flex-basis:100%;margin:4px 6px 0;color:var(--hi);font-size:14px}
+.lp-done{font-size:16px;font-weight:600;color:var(--green);margin:0;padding:13px 0}
+.lp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* hold-to-peek demo: always the guard's dark forest, the page's one loud moment */
+.lp-demo{display:flex;flex-direction:column;gap:14px}
+.lp-try{font:500 12px/16px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+html[data-theme=dark] .lp-guard{box-shadow:0 0 0 1px rgba(255,255,255,.07),0 30px 80px rgba(0,0,0,.4)}
+.lp-guard{position:relative;width:100%;max-width:880px;min-height:460px;border-radius:28px;padding:30px 36px 36px;color:#fff;
+  background:radial-gradient(120% 90% at 20% 0%,#1F4A4C 0%,#132A2E 45%,#0B1315 100%);
+  box-shadow:0 30px 80px rgba(11,19,21,.28);display:flex;flex-direction:column;overflow:hidden;user-select:none;-webkit-user-select:none}
+.lp-guard-top{display:flex;align-items:center;gap:8px;font:500 12px/16px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.7)}
+.lp-dot{width:7px;height:7px;border-radius:4px;background:#3FA89A;box-shadow:0 0 0 0 rgba(63,168,154,.6);animation:lp-pulse 2.4s ease-out infinite}
+@keyframes lp-pulse{0%{box-shadow:0 0 0 0 rgba(63,168,154,.55)}70%,100%{box-shadow:0 0 0 10px rgba(63,168,154,0)}}
+.lp-guard-mid{flex:1;display:flex;flex-direction:column;justify-content:center;padding:40px 0 24px}
+.lp-guard-big{font-size:56px;line-height:1;letter-spacing:-.045em;font-weight:800}
+.lp-guard-sub{font-size:17px;line-height:26px;color:rgba(255,255,255,.72);max-width:440px;margin:14px 0 0}
+.lp-peek-list{list-style:none;margin:22px 0 0;padding:0;display:flex;flex-direction:column;gap:2px;max-width:460px;
+  opacity:0;transform:translateY(6px);transition:opacity .35s,transform .35s}
+.lp-guard.s3 .lp-peek-list{opacity:1;transform:none}
+.lp-peek-list li{display:flex;gap:14px;font-size:15px;line-height:22px;padding:8px 0;border-top:1px solid rgba(255,255,255,.1)}
+.lp-peek-list b{width:72px;flex:0 0 72px;font-weight:600;color:rgba(255,255,255,.62)}
+.lp-peek-list span{color:rgba(255,255,255,.88)}
+.lp-hold{align-self:flex-start;display:flex;align-items:center;gap:14px;background:transparent!important;border:0;padding:0;color:#fff!important;font-size:15px;font-weight:600;touch-action:none}
+.lp-hold svg{width:56px;height:56px;transform:rotate(-90deg)}
+.lp-ring-bg{fill:rgba(255,255,255,.06);stroke:rgba(255,255,255,.18);stroke-width:2}
+.lp-ring{fill:none;stroke:#3FA89A;stroke-width:3;stroke-linecap:round;stroke-dasharray:182.2;stroke-dashoffset:182.2;transition:stroke-dashoffset .25s ease-out}
+.lp-guard.s1 .lp-ring{stroke-dashoffset:0;transition:stroke-dashoffset .9s linear}
+.lp-guard.s2 .lp-ring,.lp-guard.s3 .lp-ring{stroke-dashoffset:0}
+.lp-hold:focus-visible{outline:2px solid #3FA89A;outline-offset:6px;border-radius:999px}
+
+/* rows */
+.lp-rows{list-style:none;margin:30px 0 0;padding:0;max-width:760px}
+.lp-rows li{display:flex;gap:28px;padding:24px 0;border-top:1px solid var(--line)}
+.lp-rows li:last-child{border-bottom:1px solid var(--line)}
+.lp-n{font:500 13px/26px var(--mono);color:var(--green);width:28px;flex:0 0 28px}
+.lp-rows p{margin:0;color:var(--mute);font-size:16px;line-height:25px;max-width:560px}
+
+.lp-trust{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:12px;max-width:600px}
+.lp-trust li{font-size:16px;line-height:24px;color:var(--mute);padding-left:22px;position:relative}
+.lp-trust li::before{content:"";position:absolute;left:0;top:9px;width:7px;height:7px;border-radius:4px;background:var(--green)}
+.lp-trust b{color:var(--ink);font-weight:600}
+
+.lp-end{padding-bottom:12vh!important}
+.lp-foot{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding-top:20px;font-size:13px;color:var(--faint)}
+.lp-foot a{color:var(--faint);text-decoration:none}
+.lp-foot a:hover{color:var(--ink)}
+
+@media (max-width:720px){
+  .lp{padding:18px 22px 32px}
+  .lp-nav{margin-bottom:8vh}
+  .lp h1{font-size:54px}
+  .lp h2{font-size:30px}
+  .lp-lede{font-size:18px;line-height:27px}
+  .lp-guard{min-height:440px;padding:24px 24px 28px;border-radius:24px}
+  .lp-guard-big{font-size:40px}
+  .lp-rows li{gap:16px}
+}
+@media (prefers-reduced-motion:reduce){.lp-dot{animation:none}}

@@ -7,6 +7,15 @@ import { readSession, SESSION_COOKIE } from "@/lib/session";
  */
 export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
+  const host = req.nextUrl.hostname;
+
+  // brief-me.app is the public landing page. Everything else there goes to the landing page; the app lives on CANONICAL_URL.
+  if (host === "www.brief-me.app") return NextResponse.redirect(new URL(pathname + search, "https://brief-me.app"), 308);
+  if (host === "brief-me.app") {
+    if (pathname === "/") return NextResponse.rewrite(new URL("/landing", req.url));
+    return NextResponse.redirect(new URL("/", req.url), 307);
+  }
+  if (pathname === "/landing") return NextResponse.next(); // preview of the landing page on any host
 
   // Once the custom domain is live, send old app links on other hosts there (APIs stay put).
   const canonical = process.env.CANONICAL_URL;

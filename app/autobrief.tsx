@@ -18,10 +18,10 @@ export function AutoBrief() {
   const busy = useRef(false);
   const hiddenAt = useRef<number | null>(null);
   const waiting = useRef<ReturnType<typeof setInterval> | null>(null);
-  const skip = path?.startsWith("/login");
+  const skip = path?.startsWith("/login") || path?.startsWith("/landing");
 
   useEffect(() => {
-    if (skip) return;
+    if (skip || document.querySelector("[data-landing]")) return;
     const watchCheck = (since: string | null) => {
       if (waiting.current) return;
       let tries = 0;

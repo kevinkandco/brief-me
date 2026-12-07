@@ -4,7 +4,6 @@ import { NextSteps } from "../next";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { InterruptCard, type InterruptEv } from "../interrupt";
-import { BlindGrade } from "../blind";
 import { fmtTime } from "@/lib/away";
 import { sql, USER_ID } from "@/lib/db";
 import { ago, loadToday, plural } from "@/lib/today";
@@ -14,7 +13,7 @@ export const dynamic = "force-dynamic";
 /** Triage: decide each thing once, then go back to focus, offline or calm. */
 export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string }> }) {
   const { item, one } = await searchParams;
-  const { profile, items, rowCalls, waitingRows, away, blind } = await loadToday();
+  const { profile, items, rowCalls, waitingRows, away } = await loadToday();
   // Landed from a phone alert: show why it broke through, and ask whether it was worth it.
   const [ev] = item ? await sql()<{ id: string; type: string; summary: string; reason: string | null; created_at: Date; grade: "right" | "wrong" | null }[]>`
     select id, type, summary, reason, created_at, grade from events
@@ -35,8 +34,6 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
         <Rows items={items} focus={item} triage={one !== undefined && items.length > 1} canWrite={canWriteNow()} canSend={canSend} />
         <Calls calls={rowCalls} />
       </div>
-
-      <BlindGrade first={blind} total={blind?.left ?? 0} />
 
       {waitingRows.length ? (
         <section className="b-sec">

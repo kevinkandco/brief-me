@@ -1,45 +1,99 @@
 import Link from "next/link";
-import type { Scorecard as Score } from "@/lib/firewall";
+import { CHECK_MIN, PING_MIN, type Scorecard as Score } from "@/lib/firewall";
 
-const h = (n: number) => (n >= 10 ? `${Math.round(n)}h` : n >= 1 ? `${Math.floor(n)}h ${Math.round((n % 1) * 60)}m` : `${Math.round(n * 60)}m`);
+const back = (min: number) => {
+  if (min < 60) return `${Math.max(1, Math.round(min))} ${Math.round(min) === 1 ? "minute" : "minutes"}`;
+  const h = Math.round(min / 60);
+  return `${h} ${h === 1 ? "hour" : "hours"}`;
+};
+const DOW = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "short" });
+const DAY = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-US", { weekday: "long" });
+const TRUST_AT = 50;
+
+function Meter({ score }: { score: number | null }) {
+  const n = score == null ? 0 : Math.max(score > 0 ? 1 : 0, Math.round(score * 5));
+  return <span className="meter" aria-label={score == null ? "not enough yet" : `${n} of 5`}>{[1, 2, 3, 4, 5].map((i) => <i key={i} className={i <= n ? "on" : ""} />)}</span>;
+}
 
 /**
- * Brief Me's track record, in plain words: how much offline time it protected, how often it pinged you,
- * what it missed, and (once you've graded some) whether its calls beat plain Claude's. One quiet line at
- * the end of the brief; tap for what each number means. Shows nothing until there is something real.
+ * Brief Me's track record (Paper: "Track record + quick checks", v2 A). Closed: a 7-day sparkline of time
+ * given back and one line. Open: how that time adds up, the week, and how well Brief Me knows Kevin in
+ * four areas. Quiet by design: never a card. Shows nothing until there is something real.
  */
 export function Scorecard({ s }: { s: Score | null }) {
   if (!s) return null;
+  const tb = s.time_back;
+  const k = s.knowing;
   const b = s.blind;
-  const hasBlind = b.briefme != null && b.baseline != null;
-  const pings = s.interrupts === 0 ? "no pings" : `${s.interrupts} ${s.interrupts === 1 ? "ping" : "pings"}${s.interrupts_graded ? `, ${s.interrupts_right} worth it` : ""}`;
-  const bits: string[] = [];
-  if (s.open_hours > 0) bits.push(`${h(s.open_hours)} offline`, pings);
-  else if (s.interrupts > 0) bits.push(pings);
-  if (s.misses) bits.push(`${s.misses} ${s.misses === 1 ? "miss" : "misses"}`);
-  if (!bits.length && !hasBlind) return null;
+  const max = Math.max(1, ...tb.by_day.map((d) => d.minutes));
+  const pings = s.interrupts === 0 ? "no pings" : `${s.interrupts} ${s.interrupts === 1 ? "ping" : "pings"}${s.interrupts_graded ? `, ${s.interrupts_right === s.interrupts_graded ? (s.interrupts === 1 ? "worth it" : "all worth it") : `${s.interrupts_right} worth it`}` : ""}`;
+  const learning = (b.graded ?? 0) < TRUST_AT;
+  const sub = [pings, s.misses ? `${s.misses} ${s.misses === 1 ? "miss" : "misses"}` : null, learning ? "still learning you" : null].filter(Boolean).join(" · ");
+  if (tb.minutes <= 0 && !s.interrupts && !s.misses && !b.graded) return null;
+  const pingDays = tb.by_day.filter((d) => d.ping).map((d) => DAY(d.day));
+  const missDays = tb.by_day.filter((d) => d.miss).map((d) => DAY(d.day));
+
   return (
-    <details className="score-line">
+    <details className="score-line tr">
       <summary>
-        <span>
-          My track record, last {s.days} days: {bits.join(" · ")}
-          {hasBlind ? <>{bits.length ? " · " : ""}<b className={b.lead! >= 0 ? "up" : "down"}>{b.lead! >= 0 ? "+" : ""}{b.lead} vs plain Claude</b></> : null}
+        <span className="spark" aria-hidden>{tb.by_day.map((d) => <i key={d.day} style={{ height: `${Math.max(3, Math.round((d.minutes / max) * 26))}px` }} />)}</span>
+        <span className="txt">
+          <span className="big"><b>{back(tb.minutes)} back</b> this week</span>
+          <span className="small">{sub}</span>
         </span>
         <span className="chev" aria-hidden>›</span>
       </summary>
-      <p>How well I guarded your time.</p>
-      <ul>
-        {s.open_hours > 0 ? <li><b>{h(s.open_hours)} offline</b>: time you were away, focused or offline that I didn&apos;t break into{s.longest_gap_hours ? ` (longest stretch ${h(s.longest_gap_hours)})` : ""}.</li> : null}
-        <li><b>{s.interrupts === 0 ? "No pings" : pings}</b>: times I interrupted you{s.interrupts ? ", and whether you said it was worth it" : ""}.</li>
-        <li><b>{s.misses} {s.misses === 1 ? "miss" : "misses"}</b>: things I should have brought you sooner and didn&apos;t.</li>
-        {s.agent_done ? <li><b>{s.agent_done} done by agents</b>{s.agent_reviewed ? `, ${s.agent_kept} kept as is` : ""}.</li> : null}
-      </ul>
-      <p>
-        {hasBlind
-          ? <>Blind test: you agreed with my calls {b.briefme}% of the time vs {b.baseline}% for plain Claude, from {b.graded} {b.graded === 1 ? "grade" : "grades"}.</>
-          : <>Am I better than just asking Claude? Grade a few calls side by side, unlabeled, and the score shows up here.</>}
-        {b.left ? <> <Link href="/triage#blind">Grade {b.left} {b.left === 1 ? "call" : "calls"} →</Link></> : hasBlind ? null : " The first ones arrive after the next check-in."}
-      </p>
+
+      <div className="tr-open">
+        <p className="tr-why">
+          I held {tb.pings} {tb.pings === 1 ? "ping" : "pings"} and did {tb.checks} {tb.checks === 1 ? "check" : "checks"} across your apps so you didn&apos;t have to.
+          At about {PING_MIN} minutes a ping and {CHECK_MIN} a check, that&apos;s {back(tb.minutes)}.
+        </p>
+        <div className="tr-week">
+          <div className="bars">
+            {tb.by_day.map((d) => (
+              <div key={d.day} className="col">
+                {d.ping ? <span className="mk ping" title="I pinged you" /> : d.miss ? <span className="mk miss" title="A miss" /> : null}
+                <span className="bar" style={{ height: `${Math.max(3, Math.round((d.minutes / max) * 48))}px` }} />
+              </div>
+            ))}
+          </div>
+          <div className="days">{tb.by_day.map((d) => <span key={d.day}>{DOW(d.day)}</span>)}</div>
+          {pingDays.length || missDays.length ? (
+            <div className="legend">
+              {pingDays.length ? <span><span className="mk ping" />{pingDays.join(", ")}, I pinged you{s.interrupts_graded && s.interrupts_right === s.interrupts_graded ? ". Worth it." : "."}</span> : null}
+              {missDays.length ? <span><span className="mk miss" />{missDays.join(", ")}, {missDays.length === 1 && s.misses === 1 ? "a miss" : "misses"}</span> : null}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="tr-know">
+          <div className="h">How well I know you</div>
+          <p className="hint">Each bar shows how sure I am in that area.</p>
+          <div className="row">
+            <div className="top"><span>When something needs you</span><Meter score={k.needs.score} /></div>
+            <p>{k.needs.total ? <>Caught {k.needs.caught} of {k.needs.total}.{s.misses ? ` Missed ${s.misses === 1 ? "one" : s.misses}${missDays.length ? ` (${missDays.join(", ")})` : ""}.` : " No misses this week."}</> : "Nothing has needed you yet this week."}</p>
+          </div>
+          <div className="row">
+            <div className="top"><span>The right moment</span><Meter score={k.timing.score} /></div>
+            <p>{b.graded && b.briefme != null && b.baseline != null
+              ? <>You agreed with my timing {b.briefme}% of the time. Plain Claude got {b.baseline}%. {learning ? `${b.graded} checks is too few to call. I'll know at about ${TRUST_AT}.` : `That's from ${b.graded} checks.`}</>
+              : <>Check a few of my calls and this fills in.</>}</p>
+          </div>
+          <div className="row">
+            <div className="top"><span>What&apos;s connected</span><Meter score={k.connected.score} /></div>
+            <p>{k.connected.tied ? <>Tied {k.connected.tied} of {k.connected.total} things to {k.connected.topics} {k.connected.topics === 1 ? "topic" : "topics"} you&apos;re working on.</> : "Nothing tied to your projects yet this week."}</p>
+          </div>
+          <div className="row">
+            <div className="top"><span>Who and what matters</span><Meter score={k.matters.score} /></div>
+            <p>
+              You&apos;ve confirmed {k.matters.people} {k.matters.people === 1 ? "person" : "people"} and {k.matters.projects} {k.matters.projects === 1 ? "project" : "projects"}.
+              {k.matters.waiting ? <> <Link href="/settings">{k.matters.waiting} of my guesses are waiting on you.</Link></> : null}
+            </p>
+          </div>
+        </div>
+        {b.left ? <Link className="tr-more" href="/brief?checks=more#checks">Help me learn faster with {Math.min(3, b.left)} quick {Math.min(3, b.left) === 1 ? "check" : "checks"} →</Link> : null}
+      </div>
     </details>
   );
 }

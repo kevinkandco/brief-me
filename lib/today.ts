@@ -6,7 +6,7 @@ import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
 import { readableTitle } from "@/lib/readable";
-import { AGENT_LABEL, currentTimebox, dispatchesFor, nextBlindPair, runningDispatches, scorecard } from "@/lib/firewall";
+import { AGENT_LABEL, currentTimebox, dispatchesFor, nextQuickCheck, runningDispatches, scorecard } from "@/lib/firewall";
 
 export const TZ = "America/Los_Angeles";
 export const ago = (d: Date) => {
@@ -107,7 +107,7 @@ export async function loadToday() {
   const agentMoving = grouped.filter((i) => isAgent(i) && i.kind === "fyi");
   const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
 
-  const [running, timebox, score, blind] = await Promise.all([runningDispatches(), currentTimebox(), scorecard(7), nextBlindPair()]);
+  const [running, timebox, score, blind] = await Promise.all([runningDispatches(), currentTimebox(), scorecard(7), nextQuickCheck()]);
   // Agent work finished while Kevin was away, for the away receipt.
   const agentDone = away && !away.live
     ? (await db<{ result: string | null; task: string }[]>`

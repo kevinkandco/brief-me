@@ -285,10 +285,11 @@ export async function ask(question: string) {
 }
 
 /** Blind shadow test: Kevin picks the right call without knowing which system made it. */
-export async function gradeBlindCall(runId: string, itemKey: string, aSystem: "briefme" | "baseline", answer: "a" | "b" | "both" | "neither" | "right" | "wrong") {
-  const { gradeBlind, nextBlindPair } = await import("@/lib/firewall");
-  const r = await gradeBlind(runId, itemKey, aSystem, answer);
-  return { ...r, next: await nextBlindPair() };
+/** A quick check: Kevin says when he should have seen an item; both systems' calls are graded against it. */
+export async function answerQuickCheck(runId: string, itemKey: string, pick: "now" | "later" | "never") {
+  const { gradeQuickCheck, nextQuickCheck } = await import("@/lib/firewall");
+  const r = await gradeQuickCheck(runId, itemKey, pick);
+  return { ...r, next: await nextQuickCheck() };
 }
 
 /** "Have an agent do it": queued for the next check-in to start. The agent never sends anything for Kevin. */

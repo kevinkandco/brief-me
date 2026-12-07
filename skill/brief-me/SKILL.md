@@ -1,6 +1,6 @@
 ---
 name: brief-me
-description: Run Brief Me. Read the user's connected Gmail, Slack, Calendar and task tools, update their open loops, decide whether anything truly needs them now, and publish the brief. Use for the scheduled morning brief, focus/away check-ins, "triage", "what needs me?", and when the user teaches a rule about what matters.
+description: Run Brief Me. Read the user's connected Gmail, Slack, Calendar and task tools, update their open loops, decide whether anything truly needs them now, and publish the brief. Use for the scheduled morning brief, focus/away check-ins, "triage", "what needs me?", when the user teaches a rule about what matters, and "tell Brief Me about me" (bring in what you know about the user).
 ---
 
 # Brief Me
@@ -59,3 +59,11 @@ Brief Me serves attention at the right times: meals (briefs Kevin schedules), a 
 - `scorecard` reports open space, interrupts, misses, agent work kept, and the blind test lead.
 
 The hourly check-in's full prompt lives in `skill/checkin/PROMPT.md`. The scheduled task can't be edited in place: delete and recreate it from that file.
+
+## Who and what matters
+
+`get_state.who_and_what_matters` is the user's role, the people and projects they confirmed (with who each one is to them), and what to keep out. Judge every item against it.
+
+- **"Tell Brief Me about me"** (or "teach Brief Me who matters"): gather what you know about the user from your memory and past chats (search past chats if you can). Then call `remember` once with `about` (2-4 sentences: role, companies, responsibilities, what matters most now), `people` (name, emails you actually know, who they are to the user, priority) and `projects`. Use `confirm: false`: each becomes a suggestion the user confirms with one tap on What I know. Tell them how many you sent and give the link from the result.
+- **The user says who someone is** ("Sarah is my cofounder, always tell me", "ignore anything from Acme recruiting"): call `remember` with that person or project and `confirm: true`.
+- Never invent emails or relationships. Leave out anything you aren't fairly sure of.

@@ -68,6 +68,14 @@ export async function loadToday() {
     age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
     context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
   }));
+  // What Kevin told Brief Me about the people behind these items.
+  const { listKnowledge, matcher } = await import("./knowledge");
+  const knownFor = matcher(await listKnowledge().catch(() => []));
+  for (const it of all) {
+    if (it.source === "claude" || it.source === "codex") continue;
+    const k = knownFor(it.counterparty);
+    it.known = k && k.kind === "person" ? { note: k.note, priority: k.priority } : null;
+  }
   // Agent work on these items: offered, under way, or done and waiting for Kevin's verdict.
   const disp = await dispatchesFor(all.map((i) => i.id));
   for (const it of all) {

@@ -10,7 +10,7 @@ export function sql() {
   if (!globalThis.__bmSql) {
     const url = process.env.DATABASE_URL;
     if (!url) throw new Error("DATABASE_URL must be set");
-    globalThis.__bmSql = postgres(url, { ssl: "require", prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
+    globalThis.__bmSql = postgres(url, { ssl: process.env.DATABASE_SSL === "off" ? false : "require", prepare: false, max: 3, idle_timeout: 20, connect_timeout: 10 });
   }
   return globalThis.__bmSql;
 }

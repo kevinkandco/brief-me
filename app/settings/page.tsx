@@ -12,6 +12,7 @@ import { getLessons } from "@/lib/triage";
 import { gmailConnected } from "@/lib/gmail";
 import { toolStatus, TOOL_NAME } from "@/lib/comments";
 import { slackStatusCheck } from "@/lib/slackstatus";
+import { WhoMatters } from "./know";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +68,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => []), slackStatusCheck().catch(() => "no_token" as const)]);
   const profile = await getProfile();
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
-  const lessons = await getLessons();
+  const lessons = (await getLessons()).filter((l) => l.source !== "knowledge");
   const [hook] = await sql()<{ token: string | null; last: Date | null; n: number }[]>`
     select (select value from app_secrets where key = 'claude_hook_token') as token,
            max(last_seen_at) as last, count(*)::int as n from loops where dedupe_key like 'claude-local:%'`.catch(() => [{ token: null, last: null, n: 0 }]);
@@ -152,8 +153,15 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <div className="know-cols">
         <section className="know-main" aria-label="What I know">
           <div className="eyebrow">What I know</div>
-          <h1 className="know-h1">{lessons.length ? `${lessons.length} ${lessons.length === 1 ? "thing" : "things"} I've learned` : "Teach me what matters"}</h1>
-          <p className="sub">I read these before every check-in.{lessons.length ? " Tap one to see all of it, change it or forget it." : " Mark something not important, grade a call, or type a rule below."}</p>
+          <h1 className="know-h1">Who and what matters</h1>
+          <p className="sub">I judge everything that comes in against this. Tap a name to change it.</p>
+
+          <WhoMatters />
+
+          <div className="rules-h">
+            <span className="eyebrow">Rules</span><span className="n">{lessons.length}</span>
+          </div>
+          <p className="sub sm">I read these before every check-in.{lessons.length ? " Tap one to see all of it, change it or forget it." : " Mark something not important, grade a call, or type a rule below."}</p>
 
           <form action={teach} className="teach">
             <input type="text" name="rule" placeholder="Teach me something new…" aria-label="New rule" autoComplete="off" />
@@ -205,7 +213,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <div className="sgroup">
             <div className="eyebrow">Your brief to me</div>
             <div className="sets">
-              <Row label="Who matters, noise, interrupts" value="Edit">
+              <Row label="Anything else, in your words" value="Edit">
                 <form action={saveProfile}>
                   <textarea name="judgment_md" defaultValue={profile.judgment_md} aria-label="Judgment profile" />
                   <button className="primary" type="submit">Save</button>

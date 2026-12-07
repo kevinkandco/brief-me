@@ -107,7 +107,7 @@ export async function accessToken(acct: Acct): Promise<string> {
   return t.access_token;
 }
 
-async function gmail<T>(acct: Acct, path: string, init?: RequestInit): Promise<T> {
+export async function gmail<T>(acct: Acct, path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`https://gmail.googleapis.com/gmail/v1/users/me/${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${await accessToken(acct)}`, "Content-Type": "application/json", ...(init?.headers ?? {}) },

@@ -7,9 +7,9 @@ let BASE = ProcessInfo.processInfo.environment["BRIEFME_URL"] ?? "https://hey.br
 // Hosts that are Brief Me itself (the old vercel.app address redirects to BASE).
 let OWN_HOSTS: Set<String> = [URL(string: BASE)?.host ?? "", "hey.brief-me.app", "brief-me-beige.vercel.app"]
 
-final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
+final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindowDelegate {
     var status: NSStatusItem!
-    var panel: NSPanel!
+    var panel: NSWindow!
     var web: WKWebView!
     var card: NSPanel?
     var lastInterrupt: String? = UserDefaults.standard.string(forKey: "lastInterrupt")
@@ -23,16 +23,21 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         status.button?.target = self
         status.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
 
-        // The main window: a floating panel that stays above other windows and keeps its sign-in between launches.
-        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 440, height: 720),
-                        styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
-                        backing: .buffered, defer: false)
+        // The main window: a normal Mac window. Resize it, zoom it, minimize it, ⌘W to close.
+        // It remembers its size and place, and Brief Me shows in the Dock while it's open.
+        panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 780),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: false)
+        panel.title = "Brief Me"
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
-        panel.isFloatingPanel = true
-        panel.level = .floating
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.isReleasedWhenClosed = false
+        panel.minSize = NSSize(width: 380, height: 520)
+        panel.tabbingMode = .disallowed
+        panel.backgroundColor = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(red: 0.055, green: 0.071, blue: 0.078, alpha: 1) : .white }
+        panel.delegate = self
+        if !panel.setFrameUsingName("BriefMeMain") { placeTopRight(panel, width: 480, height: 780) }
+        panel.setFrameAutosaveName("BriefMeMain")
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
         web = WKWebView(frame: panel.contentView!.bounds, configuration: cfg)
@@ -50,6 +55,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = nil
         self.menu = menu
+        NSApp.mainMenu = mainMenu()
 
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.poll() }
@@ -60,16 +66,46 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.option) == true {
             status.menu = menu; status.button?.performClick(nil); status.menu = nil; return
         }
-        panel.isVisible ? panel.orderOut(nil) : show()
+        panel.isVisible && NSApp.isActive ? panel.performClose(nil) : show()
     }
 
-    @objc func show() { place(panel, width: 440, height: 720); panel.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
+    @objc func show() {
+        NSApp.setActivationPolicy(.regular)
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
     func open(_ path: String) { web.load(URLRequest(url: URL(string: BASE + path)!)); show() }
     @objc func focusHour() { open("/away") }
+    @objc func reload() { web.reload() }
 
-    func place(_ p: NSPanel, width: CGFloat, height: CGFloat, top: CGFloat = 8) {
+    // Closing the window keeps Brief Me running in the menu bar; it just leaves the Dock.
+    func windowWillClose(_ n: Notification) {
+        guard (n.object as? NSWindow) == panel else { return }
+        DispatchQueue.main.async { NSApp.setActivationPolicy(.accessory) }
+    }
+    func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { show(); return false }
+    func applicationShouldTerminateAfterLastWindowClosed(_ s: NSApplication) -> Bool { false }
+
+    func placeTopRight(_ w: NSWindow, width: CGFloat, height: CGFloat, top: CGFloat = 8) {
         guard let screen = NSScreen.main?.visibleFrame else { return }
-        p.setFrame(NSRect(x: screen.maxX - width - 12, y: screen.maxY - height - top, width: width, height: height), display: true)
+        w.setFrame(NSRect(x: screen.maxX - width - 12, y: screen.maxY - height - top, width: width, height: height), display: true)
+    }
+
+    // The standard menus, so ⌘C/⌘V/⌘A, ⌘R, ⌘W, ⌘M and ⌘Q work like any Mac app.
+    func mainMenu() -> NSMenu {
+        let bar = NSMenu()
+        func sub(_ title: String, _ items: [NSMenuItem]) { let m = NSMenu(title: title); items.forEach(m.addItem); let i = NSMenuItem(); i.submenu = m; bar.addItem(i) }
+        func item(_ t: String, _ a: Selector?, _ k: String, _ target: AnyObject? = nil, _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = NSMenuItem(title: t, action: a, keyEquivalent: k); i.keyEquivalentModifierMask = mods; i.target = target; return i
+        }
+        sub("Brief Me", [item("Hide Brief Me", #selector(NSApplication.hide(_:)), "h"), .separator(), item("Quit Brief Me", #selector(NSApplication.terminate(_:)), "q")])
+        sub("Edit", [item("Undo", Selector(("undo:")), "z"), item("Redo", Selector(("redo:")), "z", nil, [.command, .shift]), .separator(),
+                     item("Cut", #selector(NSText.cut(_:)), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
+                     item("Paste", #selector(NSText.paste(_:)), "v"), item("Select All", #selector(NSText.selectAll(_:)), "a")])
+        sub("View", [item("Reload", #selector(reload), "r", self)])
+        sub("Window", [item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), item("Zoom", #selector(NSWindow.performZoom(_:)), ""),
+                       item("Close", #selector(NSWindow.performClose(_:)), "w")])
+        return bar
     }
 
     // Sign-in: Google won't sign in inside an app window, so do it in the default browser.
@@ -111,31 +147,85 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         }.resume()
     }
 
+    // An interrupt, floated top-right: dark glass, the reason in plain words, Open or Later. Click anywhere on it to open.
     func float(summary: String, reason: String?, path: String) {
         card?.orderOut(nil)
-        let p = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 360, height: 128), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
-        p.level = .statusBar; p.isFloatingPanel = true; p.backgroundColor = .clear; p.hasShadow = true
+        let W: CGFloat = 380
+        let p = CardPanel(contentRect: NSRect(x: 0, y: 0, width: W, height: 160), styleMask: [.nonactivatingPanel, .borderless], backing: .buffered, defer: false)
+        p.level = .statusBar; p.isFloatingPanel = true; p.backgroundColor = .clear; p.hasShadow = true; p.isOpaque = false
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        let v = NSVisualEffectView(frame: p.contentView!.bounds)
-        v.material = .popover; v.state = .active; v.wantsLayer = true; v.layer?.cornerRadius = 14; v.autoresizingMask = [.width, .height]
-        p.contentView!.addSubview(v)
-        let eye = NSTextField(labelWithString: "WHY I INTERRUPTED YOU")
-        eye.font = .systemFont(ofSize: 10, weight: .bold); eye.textColor = NSColor(red: 0.83, green: 0.33, blue: 0.23, alpha: 1)
-        eye.frame = NSRect(x: 16, y: 100, width: 320, height: 14)
-        let t = NSTextField(wrappingLabelWithString: summary)
-        t.font = .systemFont(ofSize: 14, weight: .semibold); t.frame = NSRect(x: 16, y: 56, width: 328, height: 40)
-        let r = NSTextField(wrappingLabelWithString: reason ?? "")
-        r.font = .systemFont(ofSize: 11.5); r.textColor = .secondaryLabelColor; r.frame = NSRect(x: 16, y: 36, width: 328, height: 18)
-        let openB = NSButton(title: "Open", target: self, action: #selector(openCard)); openB.bezelStyle = .rounded; openB.keyEquivalent = "\r"
-        openB.frame = NSRect(x: 264, y: 6, width: 80, height: 28)
-        let laterB = NSButton(title: "Later", target: self, action: #selector(dismissCard)); laterB.bezelStyle = .rounded
-        laterB.frame = NSRect(x: 184, y: 6, width: 80, height: 28)
-        [eye, t, r, openB, laterB].forEach { v.addSubview($0) }
+        p.appearance = NSAppearance(named: .darkAqua)
+        p.onClick = { [weak self] in self?.openCard() }
+
+        let glass = NSVisualEffectView()
+        glass.material = .hudWindow; glass.blendingMode = .behindWindow; glass.state = .active
+        glass.wantsLayer = true; glass.layer?.cornerRadius = 18; glass.layer?.masksToBounds = true
+        glass.layer?.borderWidth = 1; glass.layer?.borderColor = NSColor.white.withAlphaComponent(0.10).cgColor
+        let tint = NSView(); tint.wantsLayer = true; tint.layer?.backgroundColor = NSColor(red: 0.055, green: 0.071, blue: 0.078, alpha: 0.72).cgColor
+
+        // Header: the signal tile, "Brief Me", and when.
+        let tile = NSView(); tile.wantsLayer = true; tile.layer?.cornerRadius = 6
+        tile.layer?.backgroundColor = NSColor(white: 0.13, alpha: 1).cgColor
+        tile.layer?.borderWidth = 1; tile.layer?.borderColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        let lit = NSView(frame: NSRect(x: 7.5, y: 7.5, width: 7, height: 7)); lit.wantsLayer = true; lit.layer?.cornerRadius = 3.5
+        lit.layer?.backgroundColor = NSColor(red: 0.30, green: 0.86, blue: 0.55, alpha: 1).cgColor
+        lit.shadow = NSShadow(); lit.layer?.shadowColor = NSColor(red: 0.30, green: 0.86, blue: 0.55, alpha: 1).cgColor; lit.layer?.shadowRadius = 4; lit.layer?.shadowOpacity = 0.8; lit.layer?.shadowOffset = .zero
+        tile.addSubview(lit)
+        let app = label("Brief Me", .systemFont(ofSize: 12, weight: .semibold), NSColor.white.withAlphaComponent(0.85))
+        let when = label("now", .systemFont(ofSize: 12), NSColor.white.withAlphaComponent(0.45))
+        let head = NSStackView(); head.setViews([tile, app], in: .leading); head.setViews([when], in: .trailing); head.spacing = 8; head.alignment = .centerY
+
+        // The eyebrow says this broke through, in the app's mono label style.
+        let dot = NSView(); dot.wantsLayer = true; dot.layer?.cornerRadius = 3; dot.layer?.backgroundColor = NSColor(red: 0.96, green: 0.55, blue: 0.36, alpha: 1).cgColor
+        let eye = label("BROKE THROUGH", .monospacedSystemFont(ofSize: 10.5, weight: .medium), NSColor(red: 0.96, green: 0.62, blue: 0.45, alpha: 1))
+        eye.attributedStringValue = NSAttributedString(string: "BROKE THROUGH", attributes: [.kern: 1.4, .font: eye.font!, .foregroundColor: eye.textColor!])
+        let eyeRow = NSStackView(views: [dot, eye]); eyeRow.spacing = 7; eyeRow.alignment = .centerY
+
+        let title = wrap(summary, .systemFont(ofSize: 15.5, weight: .semibold), .white, W - 40)
+        var rows: [NSView] = [head, eyeRow, title]
+        if let reason, !reason.isEmpty { rows.append(wrap(reason, .systemFont(ofSize: 13), NSColor.white.withAlphaComponent(0.66), W - 40)) }
+
+        let later = Pill(title: "Later", filled: false, target: self, action: #selector(dismissCard))
+        let openB = Pill(title: "Open", filled: true, target: self, action: #selector(openCard)); openB.keyEquivalent = "\r"
+        let btns = NSStackView(); btns.setViews([later, openB], in: .trailing); btns.spacing = 8
+        rows.append(btns)
+
+        let stack = NSStackView(views: rows); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
+        stack.setCustomSpacing(14, after: head); stack.setCustomSpacing(6, after: eyeRow); stack.setCustomSpacing(16, after: rows[rows.count - 2])
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 20, bottom: 16, right: 20)
+        [head, btns].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
+
+        let root = NSView()
+        for v in [glass, tint, stack] as [NSView] { v.translatesAutoresizingMaskIntoConstraints = false; root.addSubview(v) }
+        tint.wantsLayer = true; tint.layer?.cornerRadius = 18
+        NSLayoutConstraint.activate([
+            tile.widthAnchor.constraint(equalToConstant: 22), tile.heightAnchor.constraint(equalToConstant: 22),
+            dot.widthAnchor.constraint(equalToConstant: 6), dot.heightAnchor.constraint(equalToConstant: 6),
+            head.widthAnchor.constraint(equalToConstant: W - 40), btns.widthAnchor.constraint(equalToConstant: W - 40),
+            stack.topAnchor.constraint(equalTo: root.topAnchor), stack.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor), stack.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            root.widthAnchor.constraint(equalToConstant: W),
+        ])
+        for v in [glass, tint] { NSLayoutConstraint.activate([v.topAnchor.constraint(equalTo: root.topAnchor), v.bottomAnchor.constraint(equalTo: root.bottomAnchor), v.leadingAnchor.constraint(equalTo: root.leadingAnchor), v.trailingAnchor.constraint(equalTo: root.trailingAnchor)]) }
+        p.contentView = root
+        root.layoutSubtreeIfNeeded()
+        let H = ceil(root.fittingSize.height)
+
         cardPath = path
-        place(p, width: 360, height: 128, top: 12)
+        guard let screen = NSScreen.main?.visibleFrame else { return }
+        let end = NSRect(x: screen.maxX - W - 14, y: screen.maxY - H - 14, width: W, height: H)
+        p.setFrame(end.offsetBy(dx: 24, dy: 0), display: true)
+        p.alphaValue = 0
         p.orderFrontRegardless()
+        NSAnimationContext.runAnimationGroup { c in c.duration = 0.28; c.timingFunction = CAMediaTimingFunction(name: .easeOut); p.animator().setFrame(end, display: true); p.animator().alphaValue = 1 }
         card = p
         NSSound(named: "Glass")?.play()
+    }
+
+    func label(_ s: String, _ f: NSFont, _ c: NSColor) -> NSTextField { let t = NSTextField(labelWithString: s); t.font = f; t.textColor = c; return t }
+    func wrap(_ s: String, _ f: NSFont, _ c: NSColor, _ w: CGFloat) -> NSTextField {
+        let t = NSTextField(wrappingLabelWithString: s); t.font = f; t.textColor = c; t.preferredMaxLayoutWidth = w
+        t.translatesAutoresizingMaskIntoConstraints = false; t.widthAnchor.constraint(equalToConstant: w).isActive = true; return t
     }
     var cardPath = "/"
 
@@ -204,7 +294,38 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         NSApp.activate(ignoringOtherApps: true); a.runModal()
     }
     @objc func openCard() { card?.orderOut(nil); open(cardPath) }
-    @objc func dismissCard() { card?.orderOut(nil) }
+    @objc func dismissCard() {
+        guard let c = card else { return }
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.18; c.animator().alphaValue = 0 }) { c.orderOut(nil) }
+    }
+}
+
+/// The floating interrupt card: a click anywhere outside the buttons opens it.
+final class CardPanel: NSPanel {
+    var onClick: (() -> Void)?
+    override var canBecomeKey: Bool { true }
+    override func sendEvent(_ e: NSEvent) {
+        if e.type == .leftMouseUp, let v = contentView?.hitTest(e.locationInWindow), !(v is NSButton) { onClick?(); return }
+        super.sendEvent(e)
+    }
+}
+
+/// A pill button in the app's style: white filled for the main action, a quiet outline for the other.
+final class Pill: NSButton {
+    convenience init(title: String, filled: Bool, target: AnyObject, action: Selector) {
+        self.init(frame: .zero)
+        self.title = title; self.target = target; self.action = action
+        isBordered = false; wantsLayer = true; layer?.cornerRadius = 15
+        layer?.backgroundColor = (filled ? NSColor.white : NSColor.white.withAlphaComponent(0.08)).cgColor
+        layer?.borderWidth = filled ? 0 : 1; layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
+        attributedTitle = NSAttributedString(string: title, attributes: [
+            .font: NSFont.systemFont(ofSize: 13, weight: .semibold),
+            .foregroundColor: filled ? NSColor(red: 0.04, green: 0.04, blue: 0.045, alpha: 1) : NSColor.white.withAlphaComponent(0.85)])
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: 30).isActive = true
+        widthAnchor.constraint(greaterThanOrEqualToConstant: filled ? 84 : 72).isActive = true
+    }
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .pointingHand) }
 }
 
 let app = NSApplication.shared

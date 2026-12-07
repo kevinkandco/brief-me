@@ -57,8 +57,11 @@ export function AutoBrief() {
       hiddenAt.current = null;
       if (gone >= AWAY_MS) void go();
     };
+    // Getting the connection back counts as coming back online, however short the gap.
+    const onOnline = () => void go();
     document.addEventListener("visibilitychange", onVis);
-    return () => { document.removeEventListener("visibilitychange", onVis); stop(); };
+    window.addEventListener("online", onOnline);
+    return () => { document.removeEventListener("visibilitychange", onVis); window.removeEventListener("online", onOnline); stop(); };
   }, [skip, router]);
 
   return null;

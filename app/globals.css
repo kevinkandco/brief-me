@@ -783,10 +783,12 @@ button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!impor
 
 /* ── Dec 7 brief polish (Paper: "Brief polish (Dec 7)", artboards F + G) ───────────────────────────── */
 /* One status line under the greeting: up to date / checking / voicing / N new · Update now */
-.b-status{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:10px 0 0;font:500 10.5px/16px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
-.b-status .dot{width:7px;height:7px;border-radius:50%;background:var(--live);flex:none}
+.b-status{display:flex;align-items:flex-start;gap:7px;margin:10px 0 0;font:500 10.5px/16px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.b-status .dot{width:7px;height:7px;border-radius:50%;background:var(--live);flex:none;margin-top:4.5px}
 .b-status.stale .dot{background:var(--away)}
-.b-status .spin{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--green);border-right-color:transparent;animation:spin .9s linear infinite;flex:none}
+.b-status .spin{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--green);border-right-color:transparent;animation:spin .9s linear infinite;flex:none;margin-top:3.5px}
+.b-status.stale{align-items:center;flex-wrap:wrap}
+.b-status.stale .dot{margin-top:0}
 .b-status .link,.player .newer .link{border:0;background:none;box-shadow:none;padding:0;min-height:0;height:auto;font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--green);font-weight:600;cursor:pointer}
 .b-hero .player{margin-top:10px}
 .player .newer{margin:8px 0 0;font-size:12.5px;line-height:18px;color:var(--mute)}

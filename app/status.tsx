@@ -44,7 +44,7 @@ export function BriefStatus({ madeAt, why, last, next, voicing, newer }: {
     return () => clearInterval(t);
   }, [voicing, router]);
 
-  const spin = (text: string) => <p className="b-status busy"><span className="spin" aria-hidden />{text}</p>;
+  const spin = (text: string) => <p className="b-status busy"><span className="spin" aria-hidden /><span>{text}</span></p>;
   if (auto === "checking") return spin(`Checking what came in${last ? ` since ${last}` : ""}…`);
   if (auto === "updating") return spin("Looking for anything new…");
   if (!madeAt) return <p className="b-status">No brief yet · next check {next}</p>;
@@ -58,5 +58,5 @@ export function BriefStatus({ madeAt, why, last, next, voicing, newer }: {
       </form>
     );
   }
-  return <p className="b-status"><span className="dot" aria-hidden />Up to date · brief from {madeAt}{why ? `, ${why}` : ""} · next check {next}</p>;
+  return <p className="b-status"><span className="dot" aria-hidden /><span>Up to date · brief from {madeAt}{why ? `, ${why}` : ""} · next check {next}</span></p>;
 }

@@ -44,6 +44,8 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let menu = NSMenu()
         menu.addItem(withTitle: "Open Brief Me", action: #selector(show), keyEquivalent: "b").target = self
         menu.addItem(withTitle: "Focus for an hour", action: #selector(focusHour), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Connect Claude Code and Codex…", action: #selector(connectAgents), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Disconnect Claude Code and Codex", action: #selector(disconnectAgents), keyEquivalent: "").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = nil
@@ -136,6 +138,71 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         NSSound(named: "Glass")?.play()
     }
     var cardPath = "/"
+
+    // MARK: Claude Code and Codex on this Mac
+
+    var offeredThisLaunch = false
+    // Once the signed-in window loads, look for Claude Code and Codex and offer to connect any that aren't yet.
+    func webView(_ w: WKWebView, didFinish nav: WKNavigation!) {
+        guard !offeredThisLaunch, let u = w.url, OWN_HOSTS.contains(u.host ?? ""), !u.path.hasPrefix("/login") else { return }
+        offeredThisLaunch = true
+        DispatchQueue.global().async {
+            let found = Agents.detect()
+            let missing = found.filter { !Agents.isWired($0) }
+            let key = "agentsDeclined:" + missing.map(\.id).joined(separator: ",")
+            guard !missing.isEmpty, !UserDefaults.standard.bool(forKey: key) else { return }
+            DispatchQueue.main.async { self.offerAgents(missing, declineKey: key) }
+        }
+    }
+
+    @objc func connectAgents() {
+        DispatchQueue.global().async {
+            let found = Agents.detect()
+            DispatchQueue.main.async {
+                if found.isEmpty { self.say("No Claude Code or Codex here", "Brief Me looked for the claude and codex commands on this Mac and didn't find either."); return }
+                self.offerAgents(found, declineKey: nil)
+            }
+        }
+    }
+
+    @objc func disconnectAgents() {
+        Agents.unwire()
+        say("Disconnected", "Brief Me removed its hooks from Claude Code and Codex. Your other settings are unchanged.")
+    }
+
+    func offerAgents(_ tools: [AgentTool], declineKey: String?) {
+        let names = tools.map(\.name).joined(separator: " and ")
+        let a = NSAlert()
+        a.messageText = "Brief Me found \(names) on this Mac"
+        a.informativeText = "Connect so Brief Me knows when \(tools.count > 1 ? "they start work, need you, or finish" : "it starts work, needs you, or finishes"). It treats them like a coworker: they show up under Needs you, Waiting on others and Handled. Brief Me adds hooks to their settings (with a backup) and never answers or approves anything for you."
+        a.addButton(withTitle: "Connect")
+        a.addButton(withTitle: "Not now")
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { if let k = declineKey { UserDefaults.standard.set(true, forKey: k) }; return }
+        web.callAsyncJavaScript("const r = await fetch('/api/agents/setup', {credentials: 'include'}); return r.ok ? await r.text() : null", arguments: [:], in: nil, in: .page) { res in
+            guard case .success(let v) = res, let s = v as? String, let d = s.data(using: .utf8),
+                  let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  let token = j["token"] as? String, let url = j["url"] as? String else {
+                self.say("Sign in first", "Open Brief Me, sign in, then choose Connect Claude Code and Codex from the menu."); return
+            }
+            var done: [String] = [], notes: [String] = []
+            for t in tools {
+                do {
+                    if t.id == "claude" { try Agents.wireClaude(url: url, token: token); done.append(t.name) }
+                    else if Agents.codexHasInlineHooks { notes.append("Codex already has hooks inside ~/.codex/config.toml, so I left it alone. Use Settings in Brief Me for the manual steps.") }
+                    else { try Agents.wireCodex(url: url, token: token); done.append(t.name); notes.append("Codex asks you to trust new hooks once: run /hooks in Codex and approve the Brief Me ones.") }
+                } catch { notes.append("Couldn't update \(t.name): \(error.localizedDescription)") }
+            }
+            if done.contains("Claude Code") { DispatchQueue.global().async { Agents.catchUpClaude(url: url, token: token) } }
+            self.say(done.isEmpty ? "Nothing connected" : "Connected \(done.joined(separator: " and "))",
+                     (done.isEmpty ? "" : "New sessions report to Brief Me from now on; restart any that are open. ") + notes.joined(separator: " "))
+        }
+    }
+
+    func say(_ title: String, _ body: String) {
+        let a = NSAlert(); a.messageText = title; a.informativeText = body; a.addButton(withTitle: "OK")
+        NSApp.activate(ignoringOtherApps: true); a.runModal()
+    }
     @objc func openCard() { card?.orderOut(nil); open(cardPath) }
     @objc func dismissCard() { card?.orderOut(nil) }
 }

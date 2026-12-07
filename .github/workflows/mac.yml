@@ -1,0 +1,20 @@
+name: Mac app
+on:
+  pull_request:
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  push:
+    branches: [main]
+    paths: ["mac/**"]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Brief Me.app
+        run: cd mac && ./build.sh
+      - name: Zip
+        run: cd mac && ditto -c -k --keepParent "Brief Me.app" BriefMe-mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BriefMe-mac
+          path: mac/BriefMe-mac.zip

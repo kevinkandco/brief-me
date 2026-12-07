@@ -97,16 +97,16 @@ function Card({ it }: { it: RowItem }) {
   );
 }
 /** Claude Code on the Mac has no link and no way to receive a reply from here: answer it there. */
-const onMac = (it: RowItem) => it.source === "claude" && it.context?.where === "mac";
+const onMac = (it: RowItem) => (it.source === "claude" || it.source === "codex") && it.context?.where === "mac";
 const openLabel = (it: RowItem) => (it.source === "claude" && it.context?.where === "project" ? "Open the thread in Claude" : `Open in ${SRC[it.source ?? ""] ?? "source"}`);
 
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
-const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude" };
+const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex" };
 const TOOLS = ["notion", "linear", "asana", "github"];
 const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
 const prov = (it: RowItem) => {
-  const base = [it.counterparty?.replace(/^Claude: /, ""), SRC[it.source ?? ""] ?? it.source, it.note ?? it.age].filter(Boolean).join(" · ");
+  const base = [it.counterparty?.replace(/^(Claude|Codex): /, ""), SRC[it.source ?? ""] ?? it.source, it.note ?? it.age].filter(Boolean).join(" · ");
   if (!it.linked?.length) return base;
   const others = [...new Set(it.linked.map((l) => SRC[l.source ?? ""] ?? l.source).filter(Boolean))];
   return `${base} · also in ${others.join(", ")}`;
@@ -119,7 +119,7 @@ function Linked({ it }: { it: RowItem }) {
       <div className="h">Connected{it.context?.topic ? ` · ${it.context.topic}` : ""}</div>
       {it.linked.map((l) => (
         <a key={l.id} href={l.source_url ?? "#"} target="_blank" rel="noreferrer">
-          <span className="src-tag">{SRC[l.source ?? ""] ?? l.source}</span>{l.title}{l.counterparty ? <span className="who"> · {l.counterparty.replace(/^Claude: /, "")}</span> : null}
+          <span className="src-tag">{SRC[l.source ?? ""] ?? l.source}</span>{l.title}{l.counterparty ? <span className="who"> · {l.counterparty.replace(/^(Claude|Codex): /, "")}</span> : null}
         </a>
       ))}
     </div>
@@ -181,7 +181,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   // Opened from the row's Send button: go straight to "Send to X?" so it's two taps total.
   const asked = useRef(false);
   useEffect(() => { if (autoAsk && sendable && !asked.current && text.trim() && (!isMail || rcpt)) { asked.current = true; askSend(); } });
-  const who = it.counterparty?.replace(/^Claude: /, "");
+  const who = it.counterparty?.replace(/^(Claude|Codex): /, "");
   const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : isTool(it.source) ? `Reply in ${SRC[it.source!]}${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
 
   const write = () => {
@@ -252,7 +252,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   );
 }
 
-const initials = (n: string) => n.replace(/^Claude: /, "").replace(/[<"].*$/, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
+const initials = (n: string) => n.replace(/^(Claude|Codex): /, "").replace(/[<"].*$/, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
 /** A chip with a hover card (tap on phones), like Lovable's EntityChip. */
 function Chip({ cls, icon, label, children }: { cls: string; icon: string; label: string; children: React.ReactNode }) {
   return (
@@ -275,16 +275,16 @@ const stamp = (iso?: string) => {
 };
 const clockOf = (iso?: string) => iso ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }) : "";
 const firstSentence = (t?: string | null) => (t ?? "").split(/(?<=[.!?])\s/)[0];
-const ART: Record<string, string> = { gmail: "Email thread", slack: "Slack thread", notion: "Notion page", github: "GitHub issue", linear: "Linear issue", asana: "Asana task", calendar: "Calendar event", claude: "Claude session" };
+const ART: Record<string, string> = { gmail: "Email thread", slack: "Slack thread", notion: "Notion page", github: "GitHub issue", linear: "Linear issue", asana: "Asana task", calendar: "Calendar event", claude: "Claude session", codex: "Codex session" };
 
 /** Entity chips, Lovable-style: a person, a meeting, a doc or thread. Hover (or tap) for who they are and what's on their mind. */
 function Chips({ it }: { it: RowItem }) {
-  const raw = it.counterparty?.replace(/^Claude: /, "") ?? "";
+  const raw = it.counterparty?.replace(/^(Claude|Codex): /, "") ?? "";
   const c = it.context;
   const who = c?.who?.name ?? raw.replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim();
   const email = it.person?.email ?? raw.match(/<([^>]+)>/)?.[1];
   const org = email?.split("@")[1]?.replace(/\.(com|io|co|ai|org|net|is)$/, "");
-  const isAgent = it.source === "claude";
+  const isAgent = it.source === "claude" || it.source === "codex";
   const src = SRC[it.source ?? ""] ?? it.source ?? "";
   const art = c?.artifact;
   const artTitle = art?.title ?? (it.source && !isAgent ? ART[it.source] ?? src : null);
@@ -294,7 +294,7 @@ function Chips({ it }: { it: RowItem }) {
     <div className="ents">
       {who && isAgent ? (
         <Chip cls="agent" icon="✳" label={who}>
-          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>{c?.where === "mac" ? "Claude Code on your Mac" : c?.where === "project" ? "Claude project thread" : "Claude session"}</small></span></span>
+          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>{c?.where === "mac" ? (it.source === "codex" ? "Codex on your Mac" : "Claude Code on your Mac") : c?.where === "project" ? "Claude project thread" : "Claude session"}</small></span></span>
           {c?.needs ? <><H t="On its mind" /><span className="hc-p">{c.needs}</span></> : c?.next ? <><H t="On its mind" /><span className="hc-p">{c.next}</span></> : null}
           {c?.change || c?.did ? <><H t="Recent context" /><span className="hc-p dim">{c.change ?? c.did}</span></> : null}
           {c?.last_active || it.last ? <span className="hc-foot">Last active: {stamp(c?.last_active ?? it.last)}</span> : null}
@@ -457,7 +457,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             )}
             <Card it={cur} />
             <Linked it={cur} />
-            {onMac(cur) ? <p className="why">On your Mac{cur.context?.cwd ? ` · ${cur.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it in Claude Code there.</p> : null}
+            {onMac(cur) ? <p className="why">On your Mac{cur.context?.cwd ? ` · ${cur.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
             {replying === cur.id ? (
               <Reply it={cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
@@ -537,7 +537,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   )}
                   <Card it={it} />
                   <Linked it={it} />
-                  {onMac(it) ? <p className="why">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it in Claude Code there.</p> : null}
+                  {onMac(it) ? <p className="why">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
                   {replying === it.id ? (
                     <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
                   ) : it.draft_text ? (
@@ -550,7 +550,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                       : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
                     <button onClick={() => setLater(later === it.id ? null : it.id)}>Later</button>
                     <button onClick={() => act(it, "not_important")}>Not for me</button>
-                    {!it.dispatch && it.source !== "claude" && !onMac(it) ? (
+                    {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
                       <button className="agent-go" onClick={() => { setToast("An agent will start at the next check. Results come back in your next brief."); setTimeout(() => setToast(null), 2200); start(async () => { await dispatchItem(it.id); }); }}>Have an agent do it</button>
                     ) : null}
                     {it.source_url ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}

@@ -87,7 +87,7 @@ export async function loadToday() {
     if (t) byTopic.set(t, it);
     grouped.push(it);
   }
-  const isAgent = (i: { source: string | null }) => i.source === "claude";
+  const isAgent = (i: { source: string | null }) => i.source === "claude" || i.source === "codex";
   const isAhead = (i: RowItem) => !!i.context?.ahead;
   const aheadAt = (i: RowItem) => new Date(i.context?.meeting?.start ?? i.context?.conflict?.when ?? i.context?.promise?.due ?? "2999-01-01").getTime();
   // Looking around corners: meetings to prep, clashes, and things Kevin said he'd do. Soonest first.

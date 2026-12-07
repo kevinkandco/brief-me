@@ -107,7 +107,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     const days = it.first ? Math.max(1, Math.round((Date.now() - new Date(it.first).getTime()) / 86_400_000)) : 1;
     const c = it.context;
     const noteFresh = c?.change && (!c.change_at || !since || new Date(c.change_at) > since);
-    const change = ch === "updated" ? (noteFresh ? c!.change! : it.source === "claude" && c?.did ? `Since last brief: ${c.did}` : `New activity ${ago(new Date(it.last!))}`) : null;
+    const change = ch === "updated" ? (noteFresh ? c!.change! : (it.source === "claude" || it.source === "codex") && c?.did ? `Since last brief: ${c.did}` : `New activity ${ago(new Date(it.last!))}`) : null;
     const newLinked = since ? (it.linked ?? []).filter((l) => l.first && new Date(l.first) > since).length : 0;
     const badge = ch === "new" ? "new" as const : ch === "updated" ? "updated" as const : since && days >= 1 && it.first && new Date(it.first) < since ? "rolled" as const : undefined;
     return { ...it, ch, badge, days, change, newLinked,
@@ -261,7 +261,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
               <li key={c.id}>
                 <a href={c.source_url ?? "#"} target="_blank" rel="noreferrer">
                   <span className="t"><s>{c.title}</s></span>
-                  <span className="m">{closedByKevin(c.closed_reason) ? `You closed it · ${c.closed_reason}` : c.source === "claude" && c.did ? `Claude finished: ${c.did}` : `Wrapped up without you · ${c.closed_reason ?? ""}`}</span>
+                  <span className="m">{closedByKevin(c.closed_reason) ? `You closed it · ${c.closed_reason}` : (c.source === "claude" || c.source === "codex") && c.did ? `${c.source === "codex" ? "Codex" : "Claude"} finished: ${c.did}` : `Wrapped up without you · ${c.closed_reason ?? ""}`}</span>
                 </a>
               </li>
             ))}

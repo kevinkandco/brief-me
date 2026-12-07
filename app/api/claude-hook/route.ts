@@ -15,6 +15,8 @@ export async function POST(req: NextRequest) {
   const ok = !!row && got.length === row.value.length && timingSafeEqual(Buffer.from(got), Buffer.from(row.value));
   if (!ok) return new NextResponse("forbidden", { status: 403 });
   const body = (await req.json().catch(() => null)) as HookEvent | null;
-  if (body) await ingestHook(body).catch((e) => console.error("claude-hook", (e as Error).message));
+  const agent = new URL(req.url).searchParams.get("agent") === "codex" ? "codex" : "claude";
+  if (body) await ingestHook(body, agent).catch((e) => console.error("claude-hook", (e as Error).message));
+  // Codex wants JSON on Stop; Claude Code accepts {}.
   return NextResponse.json({});
 }

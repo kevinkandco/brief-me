@@ -8,10 +8,10 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://brief-me.app"),
   title: "Brief Me · Check less. Miss nothing.",
   description:
-    "Brief Me is an attention firewall. It reads your email, Slack, calendar and what your AI agents are doing, handles what it can, and tells you about the rest only when it matters.",
+    "Brief Me reads your email, Slack, calendar and everything your AI agents do. It handles what it can and tells you when something needs you.",
   openGraph: {
     title: "Check less. Miss nothing.",
-    description: "An attention firewall built on Claude. It handles what it can and tells you what matters, when it matters.",
+    description: "An attention firewall built on Claude. It tells you what matters, at a moment that makes sense.",
     url: "https://brief-me.app",
     siteName: "Brief Me",
     images: [{ url: "/icon-512.png", width: 512, height: 512 }],
@@ -63,16 +63,16 @@ export default function Landing() {
       {/* 1. Hero: the outcome, on a lock screen */}
       <section className="lp-wrap lp-hero">
         <div className="lp-hero-copy">
-          <div className="lp-eyebrow">An attention firewall that works for you</div>
+          <div className="lp-eyebrow">An attention firewall for your workday</div>
           <h1>
             Check less. <span>Miss nothing.</span>
           </h1>
           <p className="lp-lede">
-            Brief Me reads your email, Slack, calendar and what your AI agents are doing. It handles what it can, and
-            tells you about the rest only when it matters. No feed to scroll, no list to manage.
+            Brief Me reads your email, Slack, calendar and everything your AI agents do. It handles what it can. When
+            something needs you, it tells you, at a moment that makes sense.
           </p>
           <Waitlist id="top" />
-          <p className="lp-fine">Built on Claude. Uses the connectors you already have.</p>
+          <p className="lp-fine">It runs on Claude and the connectors you already use.</p>
         </div>
         <div className="lp-phone" aria-hidden>
           <div className="lp-lock">
@@ -84,7 +84,7 @@ export default function Landing() {
               <div className="lp-notif-body">
                 <div className="lp-notif-top"><b>Brief Me</b><span>now</span></div>
                 <div className="lp-notif-t">Seattle City Light bill is past due ($423.84). Pay today to avoid a shutoff.</div>
-                <div className="lp-notif-why">The only thing that needed you this afternoon. 213 others are handled or can wait.</div>
+                <div className="lp-notif-why">The only thing that needed you this afternoon. The other 213 can wait.</div>
               </div>
             </div>
           </div>
@@ -95,7 +95,7 @@ export default function Landing() {
       <section className="lp-fw" id="how">
         <div className="lp-wrap">
           <div className="lp-eyebrow">How it works</div>
-          <h2>It reads everything, so you don&apos;t have to.</h2>
+          <h2>It reads all of it, so you can stop checking.</h2>
           <div className="lp-fw-grid">
             <div className="lp-stream-wrap">
               <div className="lp-col-h">Coming in</div>
@@ -119,21 +119,21 @@ export default function Landing() {
                   <div className="lp-big">1</div>
                   <div>
                     <h3>Told you right away</h3>
-                    <p>Seattle City Light shutoff notice, 3:12 PM, with one line on why.</p>
+                    <p>A shutoff notice from Seattle City Light at 3:12 PM, with one line on why it couldn&apos;t wait.</p>
                   </div>
                 </li>
                 <li>
                   <div className="lp-big">3</div>
                   <div>
-                    <h3>Saved for the right moment</h3>
-                    <p>Brought to you at 4:30, between meetings: Maya&apos;s Q1 comments, Dana&apos;s moved sync, an @mention. Reply drafted.</p>
+                    <h3>Saved for a better moment</h3>
+                    <p>Maya&apos;s Q1 comments, Dana&apos;s moved sync and an @mention. You got them at 4:30, between meetings, with a reply drafted.</p>
                   </div>
                 </li>
                 <li className="quiet">
                   <div className="lp-big">210</div>
                   <div>
                     <h3>Handled</h3>
-                    <p>Newsletters, receipts, alerts, FYIs. Filed and labeled, one tap to bring back.</p>
+                    <p>Newsletters and receipts, filed with a label. Any of them is one tap away.</p>
                   </div>
                 </li>
               </ol>
@@ -145,10 +145,10 @@ export default function Landing() {
       {/* 3. Your day, before and after */}
       <section className="lp-wrap lp-day">
         <div className="lp-eyebrow">Your day</div>
-        <h2>Same 214 messages. You checked in 4 times, not 214.</h2>
+        <h2>Same 214 messages. You looked 4 times.</h2>
         <div className="lp-tl">
           <div className="lp-tl-row">
-            <div className="lp-tl-lbl">Without Brief Me<small>Checking all day</small></div>
+            <div className="lp-tl-lbl">Without Brief Me<small>You check all day</small></div>
             <div className="lp-tl-track"><div>
               {ticks.map((x, i) => (
                 <i key={i} className="lp-tick" style={{ left: `${x}%`, height: `${12 + ((i * 37) % 26)}px` }} />
@@ -156,7 +156,7 @@ export default function Landing() {
             </div></div>
           </div>
           <div className="lp-tl-row">
-            <div className="lp-tl-lbl">With Brief Me<small>Told when it matters</small></div>
+            <div className="lp-tl-lbl">With Brief Me<small>It tells you when</small></div>
             <div className="lp-tl-track with"><div>
               <span className="lp-focus" style={{ left: `${pct(8, 50)}%`, width: `${pct(12, 40) - pct(8, 50)}%` }}>Deep work</span>
               <span className="lp-focus" style={{ left: `${pct(13, 15)}%`, width: `${pct(17, 45) - pct(13, 15)}%` }}>Offline</span>
@@ -175,19 +175,19 @@ export default function Landing() {
 
       {/* 4. The three moments, as they look in the app */}
       <section className="lp-wrap lp-moments">
-        <div className="lp-eyebrow">What you actually see</div>
-        <h2>It does the checking. You get the part that matters.</h2>
+        <div className="lp-eyebrow">What you see</div>
+        <h2>Three moments in your day. Brief Me handles the rest.</h2>
         <div className="lp-cards">
           <article>
             <div className="lp-shot lp-shot-dark">
               <div className="lp-mini-notif">
                 <div className="lp-notif-top"><b>Brief Me</b><span>now</span></div>
                 <div className="lp-notif-t">Dana needs a yes on the venue by 4. It&apos;s $2,400 and she&apos;s holding it for you.</div>
-                <div className="lp-notif-why">Why now: it expires in 45 min, and Dana&apos;s asks come first.</div>
+                <div className="lp-notif-why">Why now: the hold expires in 45 minutes, and you said Dana&apos;s asks come first.</div>
               </div>
             </div>
             <h3>The interrupt</h3>
-            <p>Rare, and it always says why. If it got it wrong, one tap teaches it.</p>
+            <p>It&apos;s rare, and it always says why. If the call was wrong, tap once and it learns.</p>
           </article>
           <article>
             <div className="lp-shot">
@@ -206,14 +206,14 @@ export default function Landing() {
               </ul>
             </div>
             <h3>The brief</h3>
-            <p>At the times you pick. Listen on a walk, or skim it. Replies are drafted and waiting for you.</p>
+            <p>It comes at the times you pick. Listen on a walk, or skim it in a minute. Replies are already drafted.</p>
           </article>
           <article>
             <div className="lp-shot">
               <div className="lp-receipt">
-                <div className="lp-eyebrow">While you were away</div>
-                <div className="lp-receipt-h">4 hours 45 min offline.</div>
-                <div className="lp-receipt-sub">Nothing slipped. Here&apos;s the proof.</div>
+                <div className="lp-eyebrow">While you were in meetings</div>
+                <div className="lp-receipt-h">214 came in. 1 needed you.</div>
+                <div className="lp-receipt-sub">1:15 to 6:00 PM. Here&apos;s what I did with the rest.</div>
                 <div className="lp-receipt-n">
                   <div><b>214</b>watched</div>
                   <div><b>1</b>interrupt</div>
@@ -222,15 +222,15 @@ export default function Landing() {
               </div>
             </div>
             <h3>The receipt</h3>
-            <p>When you come back, proof that nothing slipped. That&apos;s how you learn to trust the quiet.</p>
+            <p>When you come back, you see what came in and what Brief Me did with it. (Mostly, it filed newsletters.)</p>
           </article>
         </div>
       </section>
 
       {/* 5. Your agents */}
       <section className="lp-wrap lp-agents">
-        <div className="lp-eyebrow">Your AI agents, too</div>
-        <h2>Your agents tell you what they did. Brief Me tells you what matters.</h2>
+        <div className="lp-eyebrow">Your AI agents</div>
+        <h2>Your agents report everything they did. Brief Me finds the one thing that needs you.</h2>
         <div className="lp-ag-grid">
           <div className="lp-ag-log">
             <div className="lp-col-h2">What your agents did today · 9</div>
@@ -252,28 +252,28 @@ export default function Landing() {
             <div className="lp-ag-card">
               <div className="lp-ag-tag">Needs you before 2 PM</div>
               <p>Claude Code needs a yes before it drops the <code>legacy_users</code> column. It&apos;s blocking today&apos;s billing release.</p>
-              <small>The other 8 are done. They&apos;re in your next brief, with the 3 drafts ready to send.</small>
+              <small>The other 8 are done. You&apos;ll see them in your next brief, with 3 drafts ready to send.</small>
             </div>
           </div>
         </div>
         <p className="lp-body">
-          We don&apos;t compete with Claude. We&apos;re built on it. As Claude Code, Codex and your other agents do more of
-          the work, knowing which of it needs you becomes the hard part. Brief Me keeps track of all of it, so your agents
-          don&apos;t become one more thing to check.
+          Brief Me runs on Claude, so it gets better as the models do. Claude Code, Codex and your other agents take on
+          more work every month. Someone has to read all those updates. Now Brief Me does, and you only hear about the
+          part that needs you.
         </p>
       </section>
 
       {/* 5b. Learns you */}
       <section className="lp-wrap lp-learn">
         <div className="lp-learn-copy">
-          <div className="lp-eyebrow">Judgment that compounds</div>
+          <div className="lp-eyebrow">It learns you</div>
           <h2>It learns what can wait, for you.</h2>
           <p className="lp-body">
-            Every call you make teaches it. After a few weeks it knows your people, your projects and how you write.
-            That judgment is yours, and it&apos;s what lets it stay quiet with confidence.
+            Each time you act on a ping or wave one off, it learns. After a few weeks it knows your people, your
+            projects and how you write. (It remembers Dana&apos;s deadlines better than most of us.)
           </p>
           <p className="lp-record">
-            Last 30 days: <b>61h offline</b> · <b>94%</b> of interrupts you agreed with · <b>0 misses</b>
+            Last 30 days: <b>61h of focus</b> · <b>94%</b> of interrupts you agreed with · <b>0 misses</b>
           </p>
         </div>
         <div className="lp-know" aria-hidden>
@@ -295,20 +295,20 @@ export default function Landing() {
 
       {/* 6. What it isn't */}
       <section className="lp-wrap lp-isnt">
-        <div className="lp-eyebrow">What it isn&apos;t</div>
-        <h2>Not one more thing to check.</h2>
+        <div className="lp-eyebrow">Where it fits</div>
+        <h2>One less thing to check.</h2>
         <div className="lp-isnt-grid">
           <div>
-            <h3>Not a to-do app</h3>
-            <p>It doesn&apos;t hand you a list to manage. It handles what it can and brings you the rest when it&apos;s time.</p>
+            <h3>Keep your to-do app</h3>
+            <p>Brief Me reads Sunsama, Notion or Todoist for context. It won&apos;t hand you a new list to manage.</p>
           </div>
           <div>
-            <h3>Not another inbox</h3>
-            <p>You check less, not more. When Brief Me is quiet, nothing needs you. That&apos;s the point.</p>
+            <h3>Your inbox gets quiet</h3>
+            <p>When Brief Me is quiet, nothing needs you. You can close the tab.</p>
           </div>
           <div>
-            <h3>Not a chatbot</h3>
-            <p>It&apos;s built on Claude and the connectors you already have. It uses the best models instead of competing with them.</p>
+            <h3>Claude gets more useful</h3>
+            <p>Brief Me uses Claude and the connectors you already set up. When the models improve, so does Brief Me.</p>
           </div>
         </div>
         <div className="lp-flow" aria-hidden>

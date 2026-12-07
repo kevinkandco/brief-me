@@ -202,3 +202,5 @@
   .lp-isnt-grid{grid-template-columns:1fr;gap:24px}
 }
 .lp-fw h2{max-width:none}
+.lp-day h2{max-width:none}
+.lp-receipt-h{font-size:24px}

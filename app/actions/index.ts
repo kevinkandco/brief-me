@@ -110,9 +110,27 @@ export async function saveSchedule(formData: FormData) {
   revalidatePath("/");
 }
 
+/** Files a rule someone typed under the right heading on What I know. */
+function guessKind(rule: string) {
+  const r = rule.toLowerCase();
+  if (/\b(noise|ignore|don'?t care|never show|keep out|unsubscribe|spam)\b/.test(r)) return "noise";
+  if (/\b(can wait|don'?t interrupt|never interrupt|not urgent|hold)\b/.test(r)) return "dont_interrupt";
+  if (/\b(interrupt|buzz|ping me|alert me|right away)\b/.test(r)) return "interrupt";
+  if (/\b(matters?|important|always tell|vip|tell me)\b/.test(r)) return "matters";
+  if (/\b(sign|signature|tone|write|draft|reply as|voice)\b/.test(r)) return "voice";
+  return "other";
+}
+
 export async function teach(formData: FormData) {
   const rule = String(formData.get("rule") ?? "").trim();
-  if (rule.length >= 3) await addLesson(rule, String(formData.get("kind") || "other"), "user");
+  if (rule.length >= 3) await addLesson(rule, String(formData.get("kind") || guessKind(rule)), "user");
+  revalidatePath("/settings");
+}
+
+export async function editLesson(formData: FormData) {
+  const id = String(formData.get("id") ?? "");
+  const rule = String(formData.get("rule") ?? "").trim();
+  if (id && rule.length >= 3) await sql()`update lessons set rule = ${rule} where id = ${id} and user_id = ${USER_ID}`;
   revalidatePath("/settings");
 }
 
@@ -202,10 +220,16 @@ export async function setMode(formData: FormData) {
 }
 
 export async function saveProfile(formData: FormData) {
-  const judgment = String(formData.get("judgment_md") ?? "");
-  const shadow = formData.get("shadow_mode") === "on";
-  const cooldown = Math.max(5, Number(formData.get("cooldown_minutes") ?? 30) || 30);
-  await sql()`update profiles set judgment_md = ${judgment}, shadow_mode = ${shadow}, cooldown_minutes = ${cooldown} where user_id = ${USER_ID}`;
+  // Each form on the settings page sends only its own fields, so only touch what arrived.
+  if (formData.has("judgment_md")) {
+    const judgment = String(formData.get("judgment_md") ?? "");
+    await sql()`update profiles set judgment_md = ${judgment} where user_id = ${USER_ID}`;
+  }
+  if (formData.has("cooldown_minutes")) {
+    const shadow = formData.get("shadow_mode") === "on";
+    const cooldown = Math.max(5, Number(formData.get("cooldown_minutes") ?? 30) || 30);
+    await sql()`update profiles set shadow_mode = ${shadow}, cooldown_minutes = ${cooldown} where user_id = ${USER_ID}`;
+  }
   revalidatePath("/settings");
   revalidatePath("/");
 }

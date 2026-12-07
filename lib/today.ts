@@ -5,6 +5,7 @@ import { awayState, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
+import { readableTitle } from "@/lib/readable";
 import { AGENT_LABEL, currentTimebox, dispatchesFor, nextBlindPair, runningDispatches, scorecard } from "@/lib/firewall";
 
 export const TZ = "America/Los_Angeles";
@@ -62,7 +63,7 @@ export async function loadToday() {
     and closed_at > now() - interval '36 hours' order by closed_at desc limit 16`;
 
   const all: RowItem[] = queue.map((l) => ({
-    id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
+    id: l.id, title: l.source === "claude" || l.source === "codex" ? readableTitle(l.title) : l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
     source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
     due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
     age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
@@ -116,8 +117,8 @@ export async function loadToday() {
   // People and AI sessions Kevin is waiting on, in plain words.
   const waitingRows = [
     ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: `${d.status === "queued" ? "Starting" : "Working on"}: ${d.task.split("\n")[0].replace(/^Do this for Kevin: /, "").replace(/\.$/, "")}`, age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
-    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: w.title, age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString() })),
-    ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${m.title}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
+    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: readableTitle(w.title), age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString() })),
+    ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${readableTitle(m.title)}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];
 
   const versions = await db<{ id: string; kind: string; created_at: Date; stats: { needs_you?: number; handled?: number } | null; chars: number; headline: string | null }[]>`

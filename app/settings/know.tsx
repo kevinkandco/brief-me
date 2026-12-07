@@ -1,5 +1,5 @@
 import { addKnown, confirmAllKnown, decideKnown, findSuggestions, forgetKnownAction, importAnswer, saveAbout, saveKnown } from "../actions";
-import { getAbout, IMPORT_PROMPT, knowledgeReady, listKnowledge, SOURCE_LABEL, type Known } from "@/lib/knowledge";
+import { chatgptUrl, claudeUrl, getAbout, IMPORT_PROMPT, knowledgeReady, listKnowledge, SOURCE_LABEL, type Known } from "@/lib/knowledge";
 import { CopyText } from "./copy";
 
 const PT = "America/Los_Angeles";
@@ -142,19 +142,21 @@ export async function WhoMatters() {
       <details className="bring">
         <summary>
           <span className="bring-m"><b>Bring in what Claude or ChatGPT knows</b><small>Your memory and past chats become suggestions above.</small></span>
-          <span className="bring-b">Bring in</span>
+          <a className="bring-b go" href={claudeUrl()} target="_blank" rel="noreferrer" title="Opens Claude with the request ready. Needs the Brief Me connector in Claude.">Ask Claude</a>
+          <span className="bring-more">More</span>
         </summary>
         <div className="bring-body">
           <div className="bring-c">
             <b>In Claude</b>
-            <p>With the Brief Me connector on (Settings, Use in Claude), open any chat and say:</p>
+            <p>Tap Ask Claude: it opens Claude with the request ready, and you press send. Needs the Brief Me connector in Claude (Use in Claude, below). Or say this in any chat:</p>
+            <a className="btn sm primary" href={claudeUrl()} target="_blank" rel="noreferrer">Ask Claude</a>
             <CopyText text="Tell Brief Me about me" />
             <p className="fine">Claude uses its memory and your past chats to send your role, people and projects here. The same works in ChatGPT if you add Brief Me as a connector there.</p>
           </div>
           <div className="bring-c">
             <b>Paste from ChatGPT</b>
-            <p>Copy this prompt into ChatGPT, then paste its answer here.</p>
-            <CopyText text={IMPORT_PROMPT} label="Copy the prompt" />
+            <p>Tap Ask ChatGPT to open it with the question ready, then paste its answer here.</p>
+            <span className="bring-row"><a className="btn sm" href={chatgptUrl()} target="_blank" rel="noreferrer">Ask ChatGPT</a><CopyText text={IMPORT_PROMPT} label="Copy the prompt" /></span>
             <form action={importAnswer} className="bring-f">
               <input type="hidden" name="source" value="chatgpt" />
               <textarea name="text" rows={4} placeholder="Paste ChatGPT's answer…" aria-label="ChatGPT's answer" />

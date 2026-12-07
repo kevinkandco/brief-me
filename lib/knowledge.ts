@@ -172,6 +172,26 @@ export async function syncLesson() {
 
 const BOTS = /(no-?reply|notifications?|calendar-notification|mailer-daemon|bounce|support@|billing@|receipts?@|hello@|team@|news(letter)?@|updates?@|info@|digest)/i;
 
+/** "Sarah Chen" <sarah@x.com>, bob@y.com, "Doe, Jane" <jane@z.com> → name + email for each. */
+export function splitAddrs(h: string): { name: string; email: string }[] {
+  const parts: string[] = [];
+  let cur = "", q = false, a = false;
+  for (const ch of h) {
+    if (ch === '"') q = !q;
+    if (!q && ch === "<") a = true;
+    if (!q && ch === ">") a = false;
+    if (ch === "," && !q && !a) { parts.push(cur); cur = ""; continue; }
+    cur += ch;
+  }
+  parts.push(cur);
+  return parts.map((p) => {
+    const m = p.match(/^\s*(.*?)\s*<([^<>\s]+@[^<>\s]+)>\s*$/);
+    if (m) return { name: m[1].replace(/^"|"$/g, "").trim(), email: m[2] };
+    const e = p.trim().match(/^[^\s<>@]+@[^\s<>@]+$/)?.[0];
+    return e ? { name: "", email: e } : null;
+  }).filter((x): x is { name: string; email: string } => !!x && !x.name.includes("@"));
+}
+
 type Tally = { name: string; email: string; sent: number; meetings: number; oneOnOne: number; loops: number; noise: number };
 
 /** Who you email and meet with most, and topics that keep coming up. Reads Gmail and Calendar directly. */
@@ -182,13 +202,14 @@ export async function suggestFromSignals(): Promise<{ added: number; updated: nu
   const people = new Map<string, Tally>();
   const bump = (email: string, name: string, f: keyof Omit<Tally, "name" | "email">, n = 1) => {
     const e = norm(email);
-    if (!isEmail(e) || mine.has(e) || BOTS.test(e)) return;
+    if (!isEmail(e) || mine.has(e) || mine.has(e.replace(/\+[^@]*@/, "@")) || BOTS.test(e)) return;
     const t = people.get(e) ?? { name: name || e.split("@")[0], email: e, sent: 0, meetings: 0, oneOnOne: 0, loops: 0, noise: 0 };
+    if (name.length < 2) name = "";
     if (name && (t.name === e.split("@")[0] || t.name.includes("@"))) t.name = name;
     t[f] += n;
     people.set(e, t);
   };
-  const parseAddrs = (h: string) => [...h.matchAll(/(?:"?([^",<]*?)"?\s*)?<?([^\s<>,]+@[^\s<>,]+)>?/g)].map((m) => ({ name: (m[1] ?? "").trim(), email: m[2] }));
+  const parseAddrs = (h: string) => splitAddrs(h);
   const looked: string[] = [];
 
   // 1) Sent mail, last 60 days: who you write to.
@@ -270,6 +291,11 @@ export async function suggestFromSignals(): Promise<{ added: number; updated: nu
 }
 
 // ---------- bringing in what the user's AI already knows ----------
+
+/** Sent to Claude in one tap (claude.ai/new?q=…). Claude uses its memory and past chats, then calls the Brief Me connector. */
+export const CLAUDE_PROMPT = `Tell Brief Me about me. Use your memory of me and search our past chats for: my role, my companies and work, and what matters most to me right now; the people I deal with (who each one is to me, their email if you know it, and whether they matter); and my projects. Only include what you're fairly sure of. Then call the Brief Me connector's remember tool once with all of it (confirm: false), so I can confirm each one with a tap in the Brief Me app.`;
+export const claudeUrl = () => `https://claude.ai/new?q=${encodeURIComponent(CLAUDE_PROMPT)}`;
+export const chatgptUrl = () => `https://chatgpt.com/?q=${encodeURIComponent(IMPORT_PROMPT)}`;
 
 /** The prompt the user pastes into ChatGPT (or any assistant with memory). */
 export const IMPORT_PROMPT = `I'm setting up Brief Me, an assistant that decides what deserves my attention. Using your memory of me and our past conversations, list what you know. Be specific and only include things you're fairly sure of.

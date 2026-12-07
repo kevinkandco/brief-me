@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
 import { forget, saveCleanupMode, saveProfile, saveSchedule, teach, testAlert } from "../actions";
 import { TRUST_AFTER } from "@/lib/cleanup";
@@ -26,6 +28,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const cleanMode = (profile as { inbox_cleanup?: string }).inbox_cleanup ?? "earn";
   const sched = profile.brief_schedule ?? { mode: "set", morning: "06:45", evening: null, weekends: false };
   const t12 = (h: string) => { const [a, b] = h.split(":").map(Number); return `${a % 12 || 12}${b ? `:${String(b).padStart(2, "0")}` : ""} ${a < 12 ? "AM" : "PM"}`; };
+  const me = readSession((await cookies()).get(SESSION_COOKIE)?.value)?.e;
   const host = process.env.PUBLIC_BASE_URL || "https://brief-me-beige.vercel.app";
   const connectorUrl = `${host}/k/${process.env.BRIEFME_KEY ?? ""}/mcp`;
   return (
@@ -139,6 +142,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <p>In Claude, open Settings, Connectors, Add custom connector, and paste this URL. Then say &ldquo;triage&rdquo; or &ldquo;what needs me?&rdquo; in any chat.</p>
         <p><code style={{ wordBreak: "break-all", userSelect: "all", fontSize: 12.5 }}>{connectorUrl}</code></p>
       </details>
+
+      <form action="/api/auth/signout" method="post" style={{ marginTop: 28, display: "flex", alignItems: "center", gap: 12 }}>
+        <span className="fine" style={{ flex: 1 }}>Signed in as {me ?? "you"}</span>
+        <button type="submit">Sign out</button>
+      </form>
     </main>
   );
 }

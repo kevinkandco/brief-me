@@ -38,8 +38,10 @@ export const threadUrl = (threadId: string, email?: string | null) =>
 
 type GoogleData = { refresh_token?: string; access_token?: string; access_expires?: number; history_id?: string; email?: string; watch_expires?: number; scope?: string; cleared_label?: string };
 
-const BASE = process.env.PUBLIC_BASE_URL ?? "https://brief-me-beige.vercel.app";
-export const GOOGLE_REDIRECT = `${BASE}/api/google/callback`;
+// The callback registered with Google. Kept on the vercel.app host so moving the app to its own domain
+// doesn't need a Google Cloud change; the callback hands the result back to whichever host started it.
+const GOOGLE_BASE = process.env.GOOGLE_REDIRECT_BASE ?? "https://brief-me-beige.vercel.app";
+export const GOOGLE_REDIRECT = `${GOOGLE_BASE}/api/google/callback`;
 // Read to listen; compose to put reply drafts straight into Gmail; modify to archive noise (and undo it).
 // Brief Me never deletes, and only sends from Kevin's confirmed tap.
 const MODIFY = "https://www.googleapis.com/auth/gmail.modify";

@@ -167,6 +167,9 @@ export async function reportMissed(formData: FormData) {
 export async function extendMode(formData: FormData) {
   const minutes = Math.max(5, Number(formData.get("minutes") ?? 15) || 15);
   const db = sql();
+  // An open-ended ("until I return") mode has no end time to extend; extending it would quietly turn it into a timed one.
+  const [live] = await db<{ planned_until: Date | null }[]>`select planned_until from away_sessions where user_id = ${USER_ID} and ended_at is null limit 1`;
+  if (!live?.planned_until) return;
   await db`update away_sessions set planned_until = greatest(coalesce(planned_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID} and ended_at is null`;
   const [p] = await db<{ mode: string | null; mode_until: Date | null }[]>`update profiles set mode_until = greatest(coalesce(mode_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID} returning mode, mode_until`;
   if (p?.mode) { const { slackGoQuiet } = await import("@/lib/slackstatus"); await slackGoQuiet(p.mode, p.mode_until).catch(() => null); }

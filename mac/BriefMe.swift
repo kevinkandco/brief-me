@@ -3,7 +3,9 @@
 import AppKit
 import WebKit
 
-let BASE = ProcessInfo.processInfo.environment["BRIEFME_URL"] ?? "https://brief-me-beige.vercel.app"
+let BASE = ProcessInfo.processInfo.environment["BRIEFME_URL"] ?? "https://hey.brief-me.app"
+// Hosts that are Brief Me itself (the old vercel.app address redirects to BASE).
+let OWN_HOSTS: Set<String> = [URL(string: BASE)?.host ?? "", "hey.brief-me.app", "brief-me-beige.vercel.app"]
 
 final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     var status: NSStatusItem!
@@ -68,9 +70,23 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         p.setFrame(NSRect(x: screen.maxX - width - 12, y: screen.maxY - height - top, width: width, height: height), display: true)
     }
 
+    // Sign-in: Google won't sign in inside an app window, so do it in the default browser.
+    // The browser hands back a short-lived token via briefme://pair, which signs this window in.
+    func application(_ app: NSApplication, open urls: [URL]) {
+        for u in urls where u.scheme == "briefme" && u.host == "pair" {
+            let t = URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "t" })?.value ?? ""
+            var c = URLComponents(string: BASE + "/api/auth/pair")!
+            c.queryItems = [URLQueryItem(name: "t", value: t)]
+            if let url = c.url { web.load(URLRequest(url: url)); show() }
+        }
+    }
+
     // Open links to other sites (Gmail, Slack, Notion) in the default browser.
     func webView(_ w: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if let u = a.request.url, let host = u.host, !BASE.contains(host), a.navigationType == .linkActivated {
+        if let u = a.request.url, (u.host == "accounts.google.com" || u.path == "/api/auth/google") {
+            NSWorkspace.shared.open(URL(string: BASE + "/api/auth/google?app=mac")!); decisionHandler(.cancel); return
+        }
+        if let u = a.request.url, let host = u.host, !OWN_HOSTS.contains(host), a.navigationType == .linkActivated {
             NSWorkspace.shared.open(u); decisionHandler(.cancel); return
         }
         decisionHandler(.allow)

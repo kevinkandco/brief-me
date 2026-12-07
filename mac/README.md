@@ -6,6 +6,7 @@ A menu bar app for Kevin. It wraps the web app in a floating panel and floats an
 - Option-click (or right-click) for Focus and Quit.
 - When the check-in interrupts you, a card floats in the top-right corner with why. Open takes you to the interrupt card, where you grade it.
 - Links to Gmail, Slack and Notion open in your browser.
+- Signing in: the first time, tap Continue with Google. It finishes in your browser, then hands you back to the app (it asks to open Brief Me once). You stay signed in for a year.
 
 Build once on your Mac (needs Xcode command line tools: `xcode-select --install`):
 

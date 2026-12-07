@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { BackButton } from "./back";
 import { autoRefresh, extendMode, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
+import { useNow } from "./live";
 
 const BG: Record<string, { dark: string; light?: string }> = {
   focus: { dark: "https://images.unsplash.com/photo-1448375240586-882707db888b?w=1920&q=80" },
@@ -27,10 +28,9 @@ const span = (ms: number) => {
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
 export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts, held, peek }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData }) {
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const left = until ? new Date(until).getTime() - now : null;
   // When the time runs out with the app open, come back online: close out the mode and refresh the brief.
   const router = useRouter();

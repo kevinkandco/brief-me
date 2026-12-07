@@ -201,3 +201,4 @@
   .lp-ag-grid>.lp-arrow{transform:rotate(90deg);justify-self:center}
   .lp-isnt-grid{grid-template-columns:1fr;gap:24px}
 }
+.lp-fw h2{max-width:none}

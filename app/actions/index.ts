@@ -345,3 +345,87 @@ export async function saveCleanupMode(formData: FormData) {
   revalidatePath("/settings");
   revalidatePath("/brief");
 }
+
+// ---------- Who and what matters ----------
+
+const PRIORITIES = ["always", "normal", "keep_out"] as const;
+const asPriority = (v: FormDataEntryValue | null) => (PRIORITIES as readonly string[]).includes(String(v)) ? (String(v) as (typeof PRIORITIES)[number]) : undefined;
+
+/** One tap on a suggestion: ✓ keeps it, ✕ dismisses it. Both teach. */
+export async function decideKnown(formData: FormData) {
+  const { decide } = await import("@/lib/knowledge");
+  const id = String(formData.get("id") ?? "");
+  const choice = formData.get("d") === "dismiss" ? "dismiss" : "confirm";
+  if (id) await decide(id, choice, { priority: asPriority(formData.get("priority")) });
+  revalidatePath("/settings");
+}
+
+/** Confirm every visible suggestion at once. */
+export async function confirmAllKnown(formData: FormData) {
+  const { decide } = await import("@/lib/knowledge");
+  for (const id of formData.getAll("id").map(String).filter(Boolean)) await decide(id, "confirm");
+  revalidatePath("/settings");
+}
+
+/** Edit a person or project: who they are, and how much they matter. */
+export async function saveKnown(formData: FormData) {
+  const { decide } = await import("@/lib/knowledge");
+  const id = String(formData.get("id") ?? "");
+  if (id) await decide(id, "confirm", { priority: asPriority(formData.get("priority")), note: String(formData.get("note") ?? "") });
+  revalidatePath("/settings");
+  revalidatePath("/brief");
+}
+
+export async function forgetKnownAction(formData: FormData) {
+  const { forgetKnown } = await import("@/lib/knowledge");
+  await forgetKnown(String(formData.get("id") ?? ""));
+  revalidatePath("/settings");
+}
+
+/** Add a person or project by typing it ("Sarah Chen, my cofounder"). */
+export async function addKnown(formData: FormData) {
+  const { suggest } = await import("@/lib/knowledge");
+  const kind = formData.get("kind") === "project" ? "project" : "person";
+  const raw = String(formData.get("text") ?? "").trim();
+  if (raw.length < 2) return;
+  const [name, ...rest] = raw.split(/\s*[,:–—-]\s+/);
+  const email = name.match(/<?([^\s<>]+@[^\s<>]+)>?/)?.[1];
+  await suggest([{ kind, name: name.replace(/<[^>]+>/, "").trim() || email || raw, emails: email ? [email] : [], note: rest.join(", ") || null, priority: asPriority(formData.get("priority")) ?? "always" }], "user", true);
+  revalidatePath("/settings");
+}
+
+export async function saveAbout(formData: FormData) {
+  const { setAbout } = await import("@/lib/knowledge");
+  await setAbout(String(formData.get("about") ?? ""), "user");
+  revalidatePath("/settings");
+}
+
+/** Look at sent mail, calendar and recent items for people and projects that seem to matter. */
+export async function findSuggestions() {
+  const { suggestFromSignals } = await import("@/lib/knowledge");
+  await suggestFromSignals().catch((e) => console.error("suggestFromSignals", e));
+  revalidatePath("/settings");
+}
+
+/** Pasted notes from ChatGPT (or any assistant) become suggestions. */
+export async function importAnswer(formData: FormData) {
+  const { importText } = await import("@/lib/knowledge");
+  const text = String(formData.get("text") ?? "").trim();
+  if (text.length > 20) await importText(text, formData.get("source") === "claude" ? "claude" : "chatgpt").catch((e) => console.error("importText", e));
+  revalidatePath("/settings");
+}
+
+/** "Who's this?" on any item's person card. */
+export async function rememberWho(name: string, email: string | null, note: string, priority: string) {
+  const { rememberPerson } = await import("@/lib/knowledge");
+  const p = (PRIORITIES as readonly string[]).includes(priority) ? (priority as (typeof PRIORITIES)[number]) : "normal";
+  try {
+    await rememberPerson(name, email, note || null, p);
+  } catch (e) {
+    return { ok: false, error: (e as Error).message.slice(0, 160) };
+  }
+  revalidatePath("/brief");
+  revalidatePath("/triage");
+  revalidatePath("/settings");
+  return { ok: true };
+}

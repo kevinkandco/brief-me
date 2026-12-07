@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { dispatchItem, draftReply, grade, prepareSend, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { dispatchItem, draftReply, grade, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
@@ -18,6 +18,8 @@ export type RowItem = {
   newLinked?: number;
   /** Everything else open with the same person, for the person chip's hover card. */
   person?: { email?: string; open: string[]; waiting: string[]; last?: string };
+  /** What the user told Brief Me about this person (Who and what matters). */
+  known?: { note: string | null; priority: "always" | "normal" | "keep_out" } | null;
   context: {
     /** Written by the check-in for the chips' hover cards. */
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
@@ -306,6 +308,38 @@ const clockOf = (iso?: string) => iso ? new Date(iso).toLocaleTimeString("en-US"
 const firstSentence = (t?: string | null) => (t ?? "").split(/(?<=[.!?])\s/)[0];
 const ART: Record<string, string> = { gmail: "Email thread", slack: "Slack thread", notion: "Notion page", github: "GitHub issue", linear: "Linear issue", asana: "Asana task", calendar: "Calendar event", claude: "Claude session", codex: "Codex session" };
 
+/** "Who's this?" on a person's card: one line on who they are, and whether they always matter. Saving teaches. */
+function WhoForm({ name, email, known, guess }: { name: string; email: string | null; known: RowItem["known"]; guess: string | null }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState(known?.note ?? guess ?? "");
+  const [pri, setPri] = useState<string>(known?.priority ?? "normal");
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const first = name.split(" ")[0];
+  const save = (p = pri) => {
+    setPri(p);
+    setState("saving");
+    rememberWho(name, email, note, p).then((r) => setState(r.ok ? "saved" : "error")).catch(() => setState("error"));
+  };
+  if (!open) {
+    return (
+      <span className="hc-who" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="link" onClick={() => setOpen(true)}>{known ? `Change who ${first} is` : `Who's ${first}? Tell me`}</button>
+      </span>
+    );
+  }
+  return (
+    <span className="hc-who" onClick={(e) => e.stopPropagation()}>
+      <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder={`Who is ${first} to you?`} aria-label={`Who is ${first} to you?`} onKeyDown={(e) => { if (e.key === "Enter") save(); }} />
+      <span className="hc-pri">
+        {([["always", "Always tell me"], ["normal", "Use judgment"], ["keep_out", "Keep out"]] as const).map(([v, l]) => (
+          <button key={v} type="button" className={`${pri === v ? "on " : ""}${v}`} onClick={() => save(v)}>{l}</button>
+        ))}
+      </span>
+      <span className="fine">{state === "saving" ? "Saving…" : state === "saved" ? "Saved. I'll judge what comes from them with this." : state === "error" ? "Didn't save. Try again." : "Tap one to save."}</span>
+    </span>
+  );
+}
+
 /** Entity chips, Lovable-style: a person, a meeting, a doc or thread. Hover (or tap) for who they are and what's on their mind. */
 function Chips({ it }: { it: RowItem }) {
   const raw = it.counterparty?.replace(/^(Claude|Codex): /, "") ?? "";
@@ -330,11 +364,12 @@ function Chips({ it }: { it: RowItem }) {
         </Chip>
       ) : who ? (
         <Chip cls="person" icon={initials(who)} label={who}>
-          <span className="hc-top"><i className="av">{initials(who)}</i><span><b>{who}</b><small>{c?.who?.role ?? (org ? org[0].toUpperCase() + org.slice(1) : email ?? "")}</small></span>{c?.who?.vip ? <em className="vip">VIP</em> : null}</span>
+          <span className="hc-top"><i className="av">{initials(who)}</i><span><b>{who}</b><small>{it.known?.note ?? c?.who?.role ?? (org ? org[0].toUpperCase() + org.slice(1) : email ?? "")}</small></span>{it.known?.priority === "always" || (!it.known && c?.who?.vip) ? <em className="vip">VIP</em> : null}</span>
           <H t="On their mind" /><span className="hc-p">{c?.who?.on_mind ?? it.title}{others.length ? ` · also ${others.length} more open with you` : ""}</span>
           {c?.who?.recent ?? c?.change ?? it.summary ? <><H t="Recent context" /><span className="hc-p dim">{c?.who?.recent ?? c?.change ?? firstSentence(it.summary)}</span></> : null}
           {it.person?.waiting.length ? <><H t="You're waiting on them" /><span className="hc-p dim">{it.person.waiting[0]}</span></> : null}
           <span className="hc-foot">Last interaction: {stamp(c?.who?.last_at ?? it.person?.last ?? it.last)}</span>
+          <WhoForm name={who} email={email ?? null} known={it.known ?? null} guess={c?.who?.role ?? null} />
         </Chip>
       ) : null}
       {m?.title ? (

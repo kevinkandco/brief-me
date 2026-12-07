@@ -6,6 +6,7 @@ import { synthesize, attachAudio } from "./audio";
 import { classifyItems, DECISION_MODEL, BUCKETS } from "./classify";
 import { ACTIONS, addLesson, applyAction, forgetLesson, getLessons, getQueue, getWaiting, gradeCall, learningStats, ungradedCalls } from "./triage";
 import { TRIAGE_UI, triageWidgetHtml } from "./triage-widget";
+import { knowledgeText, listKnowledge, suggest, suggestFromSignals, type Suggestion } from "./knowledge";
 import { CALLS, capture, currentTimebox, dispatchRecord, recordShadowRun, runningDispatches, savePlan, scorecard, todaysPlans } from "./firewall";
 
 const json = (data: unknown) => ({
@@ -21,7 +22,8 @@ This server holds their state: the judgment profile, open loops, briefs, and the
 Start every run with get_state. Read sources through the user's own connectors (Gmail, Slack, Calendar, task tools).
 Never send messages for the user. Drafts only. While shadow_mode is true, never notify: log a would_interrupt event.
 Follow the user's lessons (in get_state) over your own defaults: they are corrections the user made.
-When the user asks to triage, asks "what needs me?", or wants to clear their list, call triage_queue. It shows an interactive card where they can act on each item; in text-only clients, walk them through items one at a time and call triage_item for each answer. If they correct you ("that's never important", "always tell me about X"), call teach.
+When the user asks to triage, asks "what needs me?", or wants to clear their list, call triage_queue. It shows an interactive card where they can act on each item; in text-only clients, walk them through items one at a time and call triage_item for each answer. If they correct you ("that's never important"), call teach. When they tell you who someone is or that a person or project always matters, call remember with confirm=true.
+get_state.who_and_what_matters holds the user's role, the people and projects they confirmed, and what to keep out: judge every item against it. When the user says "tell Brief Me about me" (or similar), gather what you know about them from your memory and past chats and call remember with confirm=false, so they confirm each suggestion with one tap in the app.
 Brief Me is an attention firewall: agents can work all day; the user gets meals (briefs at times they choose), a snack (interrupt) only when something truly can't wait, and protected space in between. For every new item make a timing call (interrupt, dispatch, next_meal, right_moment, kept_out) with a visible reason, and record it with log_shadow_calls. During a timebox from the user's task tool (get_state.timebox), only critical things interrupt.
 When the user tells you something to remember ("remind me…", "I need to…"), call capture. Never build lists, projects or due-date fields for them.
 Work an agent can do goes through propose_dispatch; agent results come back in the next brief for review. Never send, merge, deploy or post for the user.
@@ -59,7 +61,8 @@ export function registerTools(server: McpServer) {
         scorecard: score,
         now: new Date().toISOString(),
         brief_moment: (({ key, weekday, part, label, guide }) => ({ key, weekday, part, label, guide }))((await import("./week")).momentNow()),
-        lessons: lessons.map((l) => ({ rule: l.rule, kind: l.kind, learned: l.created_at })),
+        lessons: lessons.filter((l) => l.source !== "knowledge").map((l) => ({ rule: l.rule, kind: l.kind, learned: l.created_at })),
+        who_and_what_matters: (await knowledgeText().catch(() => "")) || "Nothing confirmed yet. Suggest people and projects with remember (confirm=false).",
         learning,
         profile: {
           name: p.display_name,
@@ -415,7 +418,7 @@ export function registerTools(server: McpServer) {
     },
     async ({ items }) => {
       const p = await getProfile();
-      const results = await classifyItems(items, p.judgment_md);
+      const results = await classifyItems(items, `${await knowledgeText().catch(() => "")}\n\n${p.judgment_md}`.trim());
       const db = sql();
       for (const r of results) {
         const text = items.find((i) => i.id === r.id)?.text.slice(0, 200) ?? null;
@@ -578,6 +581,53 @@ export function registerTools(server: McpServer) {
   );
 
   server.registerTool(
+    "remember",
+    {
+      title: "Tell Brief Me who and what matters",
+      description:
+        "Save what you know about the user so Brief Me can judge incoming items: their role and work (about), people (who they are to the user, and whether they always matter), and projects or channels. Use confirm=true only for things the user just told you in their own words ('Sarah is my cofounder, always tell me'). For 'tell Brief Me about me', gather what you know from your memory of the user and their past chats (search them if you can), be specific, never invent emails, and use confirm=false: each becomes a suggestion the user confirms with one tap in the app. Priority: always (always tell me), normal (context only), keep_out (noise).",
+      inputSchema: {
+        about: z.string().max(1200).optional().describe("2-4 sentences in second person: their role, companies, responsibilities, and what matters most right now"),
+        people: z.array(z.object({
+          name: z.string().min(1),
+          emails: z.array(z.string()).optional().describe("Only emails you actually know"),
+          note: z.string().max(200).optional().describe("Who they are to the user, under 12 words"),
+          priority: z.enum(["always", "normal", "keep_out"]).default("always"),
+        })).max(60).optional(),
+        projects: z.array(z.object({
+          name: z.string().min(1),
+          note: z.string().max(200).optional(),
+          priority: z.enum(["always", "normal", "keep_out"]).default("always"),
+          channel: z.boolean().optional().describe("True for a Slack channel or similar"),
+        })).max(40).optional(),
+        source: z.enum(["claude", "chatgpt", "checkin", "user"]).default("claude").describe("Where this came from: your memory (claude/chatgpt), the check-in reading connected apps (checkin), or the user's own words (user)"),
+        confirm: z.boolean().default(false),
+      },
+    },
+    async ({ about, people, projects, source, confirm }) => {
+      const label = { claude: "Claude", chatgpt: "ChatGPT", checkin: "your apps", user: "you" }[source];
+      const list: Suggestion[] = [
+        ...(about ? [{ kind: "about" as const, name: "About you", note: about, evidence: `From ${label}` }] : []),
+        ...(people ?? []).map((x) => ({ kind: "person" as const, name: x.name, emails: x.emails, note: x.note ?? null, priority: x.priority, evidence: `From ${label}${x.note ? `: ${x.note}` : ""}`, score: 5 })),
+        ...(projects ?? []).map((x) => ({ kind: (x.channel ? "channel" : "project") as "channel" | "project", name: x.name, note: x.note ?? null, priority: x.priority, evidence: `From ${label}${x.note ? `: ${x.note}` : ""}`, score: 5 })),
+      ];
+      const r = await suggest(list, source, confirm);
+      const pending = (await listKnowledge()).filter((k) => k.status === "suggested").length;
+      return json({ ok: true, ...r, confirmed: confirm, waiting_for_a_tap: pending, review: `${base()}/settings`, tell_user: confirm ? "Saved." : `Sent ${list.length} suggestions to Brief Me. Confirm them with one tap each on What I know: ${base()}/settings` });
+    }
+  );
+
+  server.registerTool(
+    "suggest_from_signals",
+    {
+      title: "Find people and projects that seem to matter",
+      description: "Look at the user's sent mail, calendar and recent items for people they write to and meet with most, and topics that keep coming up. Adds them as suggestions for the user to confirm. Runs daily on its own; call it when the user asks.",
+      inputSchema: {},
+    },
+    async () => json(await suggestFromSignals())
+  );
+
+  server.registerTool(
     "what_ive_learned",
     {
       title: "What Brief Me has learned",
@@ -586,7 +636,7 @@ export function registerTools(server: McpServer) {
     },
     async ({ forget_id }) => {
       if (forget_id) await forgetLesson(forget_id);
-      return json({ lessons: await getLessons(), learning: await learningStats() });
+      return json({ lessons: (await getLessons()).filter((l) => l.source !== "knowledge"), who_and_what_matters: await knowledgeText().catch(() => ""), learning: await learningStats() });
     }
   );
 

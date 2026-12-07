@@ -72,8 +72,8 @@ async function windowCounts(from: Date, to: Date) {
   const kept = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled' and created_at between ${from} and ${to} order by created_at`;
   // Items that came in or moved while away. Kevin's own closes don't count as "came in".
-  const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean }[]>`
-    select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh from loops
+  const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean; source: string | null; why: string | null; at: Date }[]>`
+    select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh, source, why, coalesce(last_seen_at, first_seen_at) as at from loops
     where user_id = ${USER_ID} and coalesce(last_seen_at, first_seen_at) between ${from} and ${to} and status <> 'dropped'
     order by first_seen_at desc limit 40`;
   const keptN = kept.reduce((a, k) => a + ((k.summary.split("(")[0].match(/\d+/g) ?? ["1"]).reduce((x, d) => x + +d, 0)), 0);

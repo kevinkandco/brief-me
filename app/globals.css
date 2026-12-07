@@ -432,17 +432,6 @@ h1{font-size:26px;line-height:32px;letter-spacing:-.02em;font-weight:650;margin:
 .b-sec li{font-size:13px;line-height:1.5;color:var(--sub)}
 .b-sec li a{color:inherit;text-decoration:none}.b-sec li a:hover{color:var(--green)}
 .b-sec li small{display:block;font-size:11.5px;color:var(--faint);margin-top:1px}
-.ib li{display:grid;grid-template-columns:1fr auto;column-gap:10px;align-items:start}
-.ib li a,.ib li small{grid-column:1}
-.ib li b{font-weight:500;color:var(--ink,inherit)}
-.ib .ib-acts{grid-column:2;grid-row:1/span 2;display:flex;gap:6px;align-self:center}
-.ib .ib-acts button{font-size:11.5px;padding:4px 10px}
-.ib .ib-acts .ghost{border-color:transparent;color:var(--mute)}
-.ib .ib-acts em{font:500 10.5px/1 var(--mono);color:var(--faint);font-style:normal;text-transform:uppercase;letter-spacing:.06em}
-.ib li.gone a{opacity:.55}
-.ib .ib-all{margin:0 0 10px}.ib .ib-all button{font-size:12px;padding:6px 14px}
-.ib .hint.warn{color:var(--sub)}
-@media (max-width:520px){.ib li{grid-template-columns:1fr}.ib .ib-acts{grid-column:1;grid-row:auto;margin-top:4px}}
 .b-end{border-top:1px solid var(--line);margin-top:20px;padding-top:16px}
 .nextsteps{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
 .nextsteps form{display:contents}
@@ -791,3 +780,73 @@ button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!impor
 .blind-btns button.solid{background:var(--green2);border-color:var(--green2);color:#FFFFFF;font-weight:600;padding:12px}
 .blind-reveal{margin:0;font-size:15px;line-height:21px;color:var(--sub)}
 .blind .btn-line{align-self:flex-start;border:1px solid var(--line2);border-radius:999px;padding:8px 16px;background:transparent;font:inherit;font-size:14px;color:var(--ink);cursor:pointer}
+
+/* ── Dec 7 brief polish (Paper: "Brief polish (Dec 7)", artboards F + G) ───────────────────────────── */
+/* One status line under the greeting: up to date / checking / voicing / N new · Update now */
+.b-status{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:10px 0 0;font:500 10.5px/16px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.b-status .dot{width:7px;height:7px;border-radius:50%;background:var(--live);flex:none}
+.b-status.stale .dot{background:var(--away)}
+.b-status .spin{width:9px;height:9px;border-radius:50%;border:1.5px solid var(--green);border-right-color:transparent;animation:spin .9s linear infinite;flex:none}
+.b-status .link,.player .newer .link{border:0;background:none;box-shadow:none;padding:0;min-height:0;height:auto;font:inherit;letter-spacing:inherit;text-transform:inherit;color:var(--green);font-weight:600;cursor:pointer}
+.b-hero .player{margin-top:10px}
+.player .newer{margin:8px 0 0;font-size:12.5px;line-height:18px;color:var(--mute)}
+.player .newer .link{text-transform:none;letter-spacing:0;font-size:12.5px}
+
+/* The away block: same quiet left-rule style as "what changed", no card, no bullets */
+.b-changed.away .kept{margin-top:6px}
+.b-changed.away .kept summary{cursor:pointer;list-style:none;font-size:12.5px;color:var(--mute)}
+.b-changed.away .kept summary::-webkit-details-marker{display:none}
+.b-changed.away .kept summary::after{content:" ›";color:var(--faint)}
+.b-changed.away .kept[open] summary::after{content:" ⌄"}
+.b-changed.away .kept ul{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.b-changed.away .kept li{font-size:12.5px;line-height:1.5;color:var(--mute)}
+
+/* Track record at the end of the brief */
+.b-end .score-line{max-width:none;margin:14px 0 4px}
+.score-line ul{list-style:none;margin:0 0 8px;padding:0;display:flex;flex-direction:column;gap:4px}
+.score-line li{font-size:12.5px;line-height:18px;color:var(--mute)}
+.score-line li b{font-weight:600;color:var(--sub)}
+
+/* Inbox cleanup: collapsed by default, state line, how it works, grouped by sender */
+.ib{margin-top:26px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ib>details>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:5px;padding:13px 0}
+.ib summary::-webkit-details-marker{display:none}
+.ib .ib-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.ib .ib-head .t{font-size:14px;font-weight:500;color:var(--sub)}
+.ib .chev{color:var(--faint);transition:transform .15s}
+.ib>details[open] .ib-head .chev{transform:rotate(90deg)}
+.ib>details[open] .ib-head .t{color:var(--ink)}
+.ib .ib-state{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12.5px;line-height:18px;color:var(--mute)}
+.ib .tag{font:600 9px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;font-style:normal;padding:1px 6px;border-radius:4px;color:var(--mute);background:var(--mint2);border:1px solid var(--line)}
+.ib .tag.warn{color:var(--away);background:color-mix(in srgb,var(--away) 12%,transparent);border-color:color-mix(in srgb,var(--away) 30%,transparent)}
+.ib .tag.on{color:var(--green);background:var(--mint);border-color:var(--ring)}
+.ib .ib-how{list-style:none;margin:0 0 12px;padding:12px 14px;border-radius:12px;background:var(--mint2);display:flex;flex-direction:column;gap:7px;counter-reset:how}
+.ib .ib-how li{font-size:13px;line-height:19px;color:var(--sub);counter-increment:how}
+.ib .ib-how li:not(.todo)::before{content:counter(how) ". ";font-weight:600;color:var(--ink)}
+.ib .ib-how li b{font-weight:600;color:var(--ink)}
+.ib .ib-how .here{color:var(--green);font-weight:500}
+.ib .ib-how .todo{padding-top:7px;border-top:1px solid var(--line);color:var(--mute)}
+.ib .ib-how a{color:var(--green);font-weight:600;white-space:nowrap}
+.ib .ib-groups{list-style:none;margin:0 0 10px;padding:0}
+.ib .ib-groups>li{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.ib .ib-groups>li>details{flex:1;min-width:0}
+.ib .ib-groups summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:1px}
+.ib .ib-groups .who{font-size:13.5px;line-height:19px;color:var(--ink)}
+.ib .ib-groups .who b{font-weight:500}
+.ib .ib-groups .who i{font-style:normal;color:var(--faint)}
+.ib .ib-groups summary small{font-size:12px;line-height:17px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib .ib-msgs{list-style:none;margin:8px 0 0;padding:0 0 0 12px;border-left:1px solid var(--line);display:flex;flex-direction:column;gap:7px}
+.ib .ib-msgs li{font-size:12.5px;line-height:17px;color:var(--sub)}
+.ib .ib-msgs li a{color:inherit;text-decoration:none}.ib .ib-msgs li a:hover{color:var(--green)}
+.ib .ib-msgs li small{display:block;font-size:11.5px;color:var(--faint)}
+.ib .ib-msgs li.gone{opacity:.55}
+.ib .ib-msgs li button{margin-top:3px}
+.ib .ib-acts{display:flex;gap:4px;flex:none;align-items:center}
+.ib .ib-acts button,.ib .ib-msgs button{font-size:11.5px;padding:4px 11px;white-space:nowrap;min-height:0;height:auto}
+.ib .ib-acts .ghost,.ib .ib-msgs .ghost{border-color:transparent;background:none;box-shadow:none;color:var(--mute)}
+.ib .ib-acts em{font:500 9.5px/14px var(--mono);letter-spacing:.06em;text-transform:uppercase;font-style:normal;color:var(--faint);text-align:right;max-width:150px}
+.ib .ib-done{margin:4px 0 12px}
+.ib .ib-done>summary{list-style:none;cursor:pointer;font-size:12.5px;color:var(--mute);padding:6px 0}
+.ib .ib-done>summary::after{content:" ›";color:var(--faint)}
+.ib .ib-done .hint{font-size:12px;color:var(--faint);margin:0 0 8px;line-height:1.5}
+.ib .hint.warn{font-size:12px;color:var(--away)}

@@ -9,7 +9,8 @@ import { Rows } from "../rows";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { NextSteps } from "../next";
-import { AwayReceipt } from "../receipt";
+import { AwayBlock } from "../receipt";
+import { BriefStatus } from "../status";
 import { Scorecard } from "../scorecard";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
@@ -34,6 +35,7 @@ const changeOf = (first: string | undefined, last: string | undefined, since: Da
   if (last && new Date(last).getTime() - since.getTime() > 60_000) return "updated";
   return "carried";
 };
+const MADE_WHY: Record<string, string> = { back_from_away: "when you came back", morning: "this morning", evening: "this evening" };
 const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried: "" };
 
 /**
@@ -134,15 +136,16 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const peopleWaiting = waitingRows.filter((w) => !w.who.startsWith("Claude"));
   const names = (xs: { title: string }[], n = 2) => xs.slice(0, n).map((x) => x.title.replace(/\.$/, "")).join("; ") + (xs.length > n ? `, and ${xs.length - n} more` : "");
   const newOnes = everything.filter((m) => m.ch === "new"), updOnes = everything.filter((m) => m.ch === "updated");
-  const summary = [
-    newOnes.length ? `New: ${names(newOnes)}.` : "",
+  const newLine = newOnes.length ? `New: ${names(newOnes)}.` : "";
+  const movedLine = [
     updOnes.length ? `Moved: ${updOnes.slice(0, 2).map((u) => `${u.title.replace(/\.$/, "")} (${(u.change ?? "").replace(/\.$/, "")})`).join("; ")}${updOnes.length > 2 ? `, plus ${updOnes.length - 2} more` : ""}.` : "",
     resolved.length ? `Resolved: ${names(resolved)}.` : "",
   ].filter(Boolean).join(" ");
+  const summary = [newLine, movedLine].filter(Boolean).join(" ");
   const made = brief ? clock(brief.created_at) : "";
   const inbox = await inboxState().catch(() => null);
   const ibRow = (c: Cleanup): InboxRow => ({
-    id: c.id, who: c.sender_name ?? c.sender, subject: c.subject ?? "", kind: KIND_LABEL[c.kind] ?? "Bulk mail", reason: c.reason, url: c.source_url,
+    id: c.id, sender: c.sender, who: c.sender_name ?? c.sender, subject: c.subject ?? "", kind: KIND_LABEL[c.kind] ?? "Bulk mail", reason: c.reason, url: c.source_url,
     when: isToday(c.acted_at ?? c.created_at) ? clock(c.acted_at ?? c.created_at) : tabLabel(c.acted_at ?? c.created_at), by: c.archived_by,
   });
 
@@ -170,20 +173,21 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       <Nav on="today" profile={profile} />
       {tabs}
       <header className="b-hero">
-        <div className="b-eyebrow">{back !== undefined || (away && !away.live) ? "Welcome back · here\u2019s what changed" : moment.label} <span className="live sm" /></div>
+        <div className="b-eyebrow">{back !== undefined || (away && !away.live) ? `Welcome back · ${new Date().toLocaleDateString("en-US", { weekday: "long", timeZone: TZ })}` : moment.label} <span className="live sm" /></div>
         <h1>Good {partOfDay()}, {name}</h1>
         <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>
-        <p className="b-meta">Kept up to date every check · last {beat.last ? fmtTime(beat.last) : "—"} · next {fmtTime(beat.next)}</p>
+        <BriefStatus madeAt={made || null} why={brief ? MADE_WHY[brief.kind] ?? "" : ""} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
+          voicing={!!brief && !brief.has_audio && !!brief.spoken_text && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
         {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
-          <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} n={newer.length} chapters={chapters} />
+          <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} chapters={chapters} />
         ) : brief?.spoken_text ? (
           <div style={{ marginTop: 12 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
         ) : null}
       </header>
 
-      {away && !away.live ? <><AwayReceipt onBrief r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={t.agentDone} /><Scorecard s={t.score} /></> : null}
-
-      {(summary && since) || calLine ? (
+      {away && !away.live ? (
+        <AwayBlock r={away} agentDone={t.agentDone} extra={[calLine, since ? movedLine : ""].filter(Boolean)} />
+      ) : (summary && since) || calLine ? (
         <section className="b-changed" id="ch-changed">
           <div className="h">{calLine ? "While you were away" : <>What&apos;s changed since your last brief · {made}</>}</div>
           {calLine ? <p>{calLine}</p> : null}
@@ -193,7 +197,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       <section className="lb" id="ch-needs">
         <div className="b-label">{firstLabel} <span className="n">{firstUp.length}</span></div>
-        <p className="b-digest">{items.length} on you · {peopleWaiting.length + agents.length} waiting · {resolved.length} resolved{since && changes.length ? ` — ${[nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(" and ") || "nothing new"} since your last briefing` : ""}</p>
+        {(() => {
+          const bits = [peopleWaiting.length + agents.length && `${peopleWaiting.length + agents.length} waiting on others`, resolved.length && `${resolved.length} resolved`, since && changes.length && [nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(", ")].filter(Boolean);
+          return bits.length ? <p className="b-digest">{bits.join(" · ")}</p> : null;
+        })()}
         {firstUp.length ? (
           <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={firstUp} />
         ) : <p className="hint">{light && canWait.length ? "Nothing that can\u2019t wait. The rest is below, for Monday." : "You\u2019re clear."}</p>}
@@ -264,7 +271,6 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length) ? (
         <>
-          <div className="b-label">Inbox <span className="n">{inbox.suggested.length + inbox.archived.length}</span></div>
           <Inbox mode={inbox.mode} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
             reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} trustAfter={TRUST_AFTER} trusted={inbox.trusted.length} />
         </>
@@ -290,6 +296,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       <footer className="b-end">
         <p className="b-meta">That&apos;s everything · next check {fmtTime(beat.next)}</p>
+        <Scorecard s={t.score} />
         <NextSteps
           briefId={brief?.id}
           calmLink={!brief}

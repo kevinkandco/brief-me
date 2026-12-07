@@ -79,12 +79,19 @@ export async function inboxState() {
     select sender from cleanups where user_id = ${USER_ID} group by sender
     having count(*) filter (where status in ('kept','undone')) = 0
        and count(*) filter (where status = 'archived' and archived_by = 'kevin') >= ${TRUST_AFTER}`;
+  const canAll = accounts.length > 0 && accounts.every((a) => a.canArchive);
+  // Archives Kevin approved before Gmail allowed it: do them now that it does.
+  const pending = rows.filter((r) => r.status === "suggested" && r.archived_by === "kevin");
+  if (pending.length && accounts.some((a) => a.canArchive)) {
+    const { after } = await import("next/server");
+    after(async () => { for (const r of pending.slice(0, 50)) await approveCleanup(r.id).catch(() => null); });
+  }
   return {
     mode,
     suggested: rows.filter((r) => r.status === "suggested"),
     archived: rows.filter((r) => r.status === "archived"),
     trusted: trusted.map((t) => t.sender),
-    canArchive: accounts.length > 0 && accounts.every((a) => a.canArchive),
+    canArchive: canAll,
     needsReconnect: accounts.filter((a) => !a.canArchive).map((a) => a.email ?? "Gmail"),
     findUrl: clearedSearchUrl(null),
     findUrls: accounts.map((a, i) => ({ email: a.email, url: clearedSearchUrl(i === 0 ? null : a.email) })),
@@ -97,11 +104,17 @@ async function get(id: string) {
   return r;
 }
 
-/** Kevin tapped Archive on a suggestion. This is the grade that earns a sender autonomy. */
+/**
+ * Kevin tapped Archive on a suggestion. This is the grade that earns a sender autonomy. If Gmail hasn't
+ * given archive permission yet, his yes is saved (still in the inbox) and carried out once it has.
+ */
 export async function approveCleanup(id: string) {
   const r = await get(id);
   if (r.status === "archived") return { ok: true };
-  if (!(await canArchive(r.account))) throw new Error("Reconnect Gmail in Settings so I can archive");
+  if (!(await canArchive(r.account))) {
+    await sql()`update cleanups set archived_by = 'kevin', acted_at = now() where id = ${id} and status = 'suggested'`;
+    return { ok: true, pending: true };
+  }
   await archiveThread(r.thread_id, r.account);
   await sql()`update cleanups set status = 'archived', archived_by = 'kevin', acted_at = now() where id = ${id}`;
   return { ok: true };
@@ -110,7 +123,7 @@ export async function approveCleanup(id: string) {
 /** Kevin said leave it in the inbox. Nothing in Gmail changes; this sender stops being auto-archived. */
 export async function keepCleanup(id: string) {
   await get(id);
-  await sql()`update cleanups set status = 'kept', acted_at = now() where id = ${id} and user_id = ${USER_ID}`;
+  await sql()`update cleanups set status = 'kept', archived_by = null, acted_at = now() where id = ${id} and user_id = ${USER_ID}`;
   return { ok: true };
 }
 

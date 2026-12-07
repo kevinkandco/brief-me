@@ -1,4 +1,3 @@
-import { after } from "next/server";
 import { sql, USER_ID, activeMode, getProfile } from "./db";
 import { endAway } from "./away";
 import { composeBriefIfChanged } from "./compose";
@@ -33,13 +32,7 @@ export async function autoBrief(reason: AutoReason): Promise<AutoResult> {
 
   const id = await composeBriefIfChanged();
   if (!id) return { state: "unchanged" };
-  after(async () => {
-    const [b] = await sql()<{ spoken_text: string | null }[]>`select spoken_text from briefs where id = ${id}`;
-    if (b?.spoken_text) {
-      const { synthesize } = await import("./audio");
-      await synthesize(id, b.spoken_text).catch((e) => console.error("auto brief audio", e));
-    }
-  });
+  // Voicing happens on the next page load (lib/today.ts), which claims it once, so a brief is never voiced twice at the same time.
   return { state: "composed", id };
 }
 

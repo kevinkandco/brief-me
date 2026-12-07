@@ -69,3 +69,40 @@ export function AwayReceipt({ r, briefAt, newSinceBrief, onBrief = false, agentD
     </section>
   );
 }
+
+/**
+ * The brief's version of the receipt: one quiet block, not a card. It folds in "what changed" (your calendar
+ * while you were out, what moved, what wrapped up), so the top of the brief says it once.
+ */
+export function AwayBlock({ r, agentDone = [], extra = [] }: { r: Receipt; agentDone?: string[]; extra?: string[] }) {
+  const window = `${fmtTime(r.session.started_at)}–${fmtTime(r.end ?? new Date())}`;
+  const n = Math.max(r.watched, r.keptN + r.needs.length + r.fyis.length + r.waits.length);
+  const what = [
+    r.needs.length && `${r.needs.length} ${r.needs.length === 1 ? "needs" : "need"} you`,
+    r.fyis.length && `${plural(r.fyis.length, "FYI")} added`,
+    r.waits.length && `${plural(r.waits.length, "reply", "replies")} you're waiting on`,
+    r.keptN && `${r.keptN} kept out`,
+  ].filter(Boolean) as string[];
+  const s: string[] = [];
+  s.push(!n ? "Nothing came in." : `${n} came in${what.length ? `: ${what.join(", ")}` : ""}.`);
+  s.push(r.interrupts ? `I interrupted you ${r.interrupts === 1 ? "once" : `${r.interrupts} times`}.` : "No interruptions.");
+  if (r.needs.length) s.push(`New for you: ${r.needs.slice(0, 2).map((x) => tidy(x.title)).join("; ")}${r.needs.length > 2 ? `, and ${r.needs.length - 2} more` : ""}.`);
+  if (r.updated.length) s.push(`New activity on ${plural(r.updated.length, "item")} already in your brief.`);
+  if (agentDone.length) s.push(`${agentDone.length === 1 ? "An agent finished" : `Agents finished ${agentDone.length} things`}: ${agentDone.slice(0, 2).map(tidy).join("; ")}. Review below.`);
+  return (
+    <section className="b-changed away">
+      <div className="h">While you were away · {window}</div>
+      <p>{s.join(" ")}</p>
+      {extra.map((x) => <p key={x}>{x}</p>)}
+      {r.kept.length || r.notified.length ? (
+        <details className="kept">
+          <summary>{r.notified.length ? `What I pinged you about and what I kept out` : `What I kept out (${r.keptN})`}</summary>
+          <ul>
+            {r.notified.map((x, i) => <li key={`n${i}`}>Pinged you: {tidy(x.summary)}</li>)}
+            {r.kept.map((k, i) => <li key={i}>{tidy(k)}</li>)}
+          </ul>
+        </details>
+      ) : null}
+    </section>
+  );
+}

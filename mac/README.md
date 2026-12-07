@@ -3,8 +3,9 @@
 A menu bar app for Kevin. It wraps the web app in a floating panel and floats an interrupt card when something breaks through.
 
 - Click ◐ in the menu bar to show or hide Brief Me. The number next to it is how many things need you.
+- It's a normal window: drag the edges to resize, green button to zoom, ⌘W to close, ⌘R to reload. It remembers its size and place, and shows in the Dock while it's open. Closing it keeps Brief Me watching from the menu bar.
 - Option-click (or right-click) for Focus and Quit.
-- When the check-in interrupts you, a card floats in the top-right corner with why. Open takes you to the interrupt card, where you grade it.
+- When something breaks through, a dark glass card slides in at the top right with what it is and why. Click it (or Open) to go to the item, where you grade the call; Later dismisses it.
 - Links to Gmail, Slack and Notion open in your browser.
 - Signing in: the first time, tap Continue with Google. It finishes in your browser, then hands you back to the app (it asks to open Brief Me once). You stay signed in for a year.
 

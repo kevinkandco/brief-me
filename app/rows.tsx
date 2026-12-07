@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { createPortal } from "react-dom";
 import { dispatchItem, draftReply, grade, prepareSend, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 
 export type RowItem = {
@@ -253,12 +254,40 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
 }
 
 const initials = (n: string) => n.replace(/^(Claude|Codex): /, "").replace(/[<"].*$/, "").trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join("");
-/** A chip with a hover card (tap on phones), like Lovable's EntityChip. */
+/** A chip with a hover card, like Lovable's EntityChip. On phones (no hover) a tap opens the same card as a bottom sheet. */
 function Chip({ cls, icon, label, children }: { cls: string; icon: string; label: string; children: React.ReactNode }) {
+  const [sheet, setSheet] = useState(false);
+  const id = useRef(Math.random().toString(36).slice(2));
+  useEffect(() => {
+    if (!sheet) return;
+    // One sheet at a time, closes on Escape, and the page behind it doesn't scroll.
+    window.dispatchEvent(new CustomEvent("bm-chip", { detail: id.current }));
+    const other = (e: Event) => { if ((e as CustomEvent).detail !== id.current) setSheet(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSheet(false); };
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    window.addEventListener("bm-chip", other);
+    window.addEventListener("keydown", esc);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("bm-chip", other); window.removeEventListener("keydown", esc); };
+  }, [sheet]);
+  const onTap = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    if (window.matchMedia("(hover: none)").matches) setSheet((v) => !v);
+  };
   return (
     <span className="hc">
-      <button type="button" className={`ent ${cls}`} onClick={(e) => e.stopPropagation()}><i>{icon}</i><span className="l">{label}</span></button>
+      <button type="button" className={`ent ${cls}`} onClick={onTap} aria-expanded={sheet}><i>{icon}</i><span className="l">{label}</span></button>
       <span className="hc-card" role="tooltip">{children}</span>
+      {sheet ? createPortal(
+        <div className="hc-sheet-wrap" onClick={(e) => { e.stopPropagation(); setSheet(false); }}>
+          <div className="hc-card hc-sheet" role="dialog" aria-label={label} onClick={(e) => e.stopPropagation()}>
+            <span className="hc-grab" aria-hidden />
+            <button type="button" className="hc-x" aria-label="Close" onClick={() => setSheet(false)}>✕</button>
+            {children}
+          </div>
+        </div>,
+        document.body,
+      ) : null}
     </span>
   );
 }

@@ -11,11 +11,15 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: [{ media: "(prefers-color-scheme: light)", color: "#FFFFFF" }, { media: "(prefers-color-scheme: dark)", color: "#131A1C" }] };
 
+const AUTO_THEME = `(function(){var m=matchMedia("(prefers-color-scheme: dark)"),h=document.documentElement;function s(){h.setAttribute("data-theme",m.matches?"dark":"light")}s();m.addEventListener("change",s)})()`;
+
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const theme = (await cookies()).get("bm_theme")?.value;
   return (
-    <html lang="en" data-theme={theme === "light" || theme === "dark" ? theme : undefined}>
+    <html lang="en" data-theme={theme === "light" || theme === "dark" ? theme : undefined} suppressHydrationWarning>
       <head>
+        {/* Auto theme: mirror the system setting onto data-theme before paint, so every html[data-theme=dark] rule applies (and keeps following the system). */}
+        {theme === "light" || theme === "dark" ? null : <script dangerouslySetInnerHTML={{ __html: AUTO_THEME }} />}
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />

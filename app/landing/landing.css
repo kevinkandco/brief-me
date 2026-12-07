@@ -362,3 +362,30 @@
   .lp-hero-copy{min-width:0;max-width:100%}
   .lp-logos{max-width:100%;overflow:hidden}
 }
+
+/* ---- v7 ---- */
+.lp-chat{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.lp-chat div{font-size:14px;line-height:20px;padding:9px 12px;border-radius:14px;max-width:88%}
+.lp-chat .me{align-self:flex-end;background:var(--bg2);color:var(--ink)}
+.lp-chat .bm{align-self:flex-start;background:var(--mint);color:var(--ink)}
+.lp-badges{border-radius:24px;background:var(--bg2);border:1px solid var(--line);padding:28px 32px;margin-bottom:48px;display:flex;flex-direction:column;gap:22px}
+.lp-badges-row{display:grid;grid-template-columns:140px 1fr;align-items:center;gap:20px}
+.lp-badges-lbl{font:500 12px/16px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.lp-apps{display:flex;flex-wrap:wrap;gap:18px}
+.lp-app{position:relative;width:56px;height:56px;border-radius:14px;background:var(--bg);border:1px solid var(--line);display:flex;align-items:center;justify-content:center}
+.lp-app svg{width:26px;height:26px;fill:var(--ink)}
+.lp-app em{position:absolute;top:-8px;right:-10px;min-width:22px;height:22px;padding:0 6px;border-radius:11px;background:#E5484D;color:#fff;font:600 11px/22px var(--mono);font-style:normal;text-align:center}
+.lp-badges-row.after .lp-app svg{opacity:.35}
+.lp-app.bm{border:0;overflow:visible}
+.lp-app.bm img{width:56px;height:56px;border-radius:14px}
+.lp-app.bm em{background:var(--hi)}
+@media (max-width:640px){
+  .lp-badges{padding:20px}
+  .lp-badges-row{grid-template-columns:1fr;gap:12px}
+  .lp-apps{gap:14px}
+  .lp-app,.lp-app.bm img{width:46px;height:46px}
+  .lp-app svg{width:22px;height:22px}
+}
+.lp-badges-lbl b{display:block;font:700 15px/20px var(--sans,inherit);letter-spacing:-.01em;text-transform:none;color:var(--ink);margin-top:4px;font-family:Inter,system-ui,sans-serif}
+.lp-badges-row{grid-template-columns:160px 1fr}
+@media (max-width:640px){.lp-badges-row{grid-template-columns:1fr}}

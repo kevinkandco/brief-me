@@ -21,6 +21,8 @@ export const metadata: Metadata = {
 
 const MARQUEE = ["Gmail", "Slack", "Google Calendar", "Notion", "Linear", "Claude", "GitHub", "Google Drive", "Figma", "Zoom", "Asana", "HubSpot"];
 
+const BADGES: [string, number][] = [["Gmail", 128], ["Slack", 47], ["Google Calendar", 6], ["Linear", 12], ["Notion", 9], ["Asana", 14], ["GitHub", 21], ["Claude", 3]];
+
 export default function Landing() {
   return (
     <div className="lp" data-landing>
@@ -94,10 +96,11 @@ export default function Landing() {
       <section className="lp-wrap lp-brief-sec-wrap">
         <div className="lp-brief-copy">
           <div className="lp-eyebrow">Your brief</div>
-          <h2>Your brief updates all day. Open it when you&apos;re ready.</h2>
+          <h2>You won&apos;t miss what matters at work. So you can stop checking at dinner.</h2>
           <p className="lp-body">
-            Everything Brief Me finds goes into one brief, and it keeps itself current. Skim it in a minute, or have it
-            read to you on a walk. Replies come drafted.
+            Everything Brief Me finds goes into one brief that updates all day. Open it when you&apos;re ready. Skim it in
+            a minute, or have it read to you on a walk. Replies come drafted. The rest of the time, you can be where you
+            are.
           </p>
           <ul className="lp-notes">
             <li><b>A ping, rarely</b><span>Only when something can&apos;t wait. It says why, and if it was wrong, tap once and it learns.</span></li>
@@ -146,10 +149,14 @@ export default function Landing() {
       <section className="lp-wrap lp-learn">
         <div className="lp-learn-copy">
           <div className="lp-eyebrow">Built on your AI</div>
-          <h2>It builds on what your AI already knows about you.</h2>
+          <h2>It starts with what your AI knows. Then it keeps learning.</h2>
           <p className="lp-body">
             You&apos;ve spent months teaching Claude about your work. Brief Me starts there. Every ping you act on, or wave
             off, teaches it a little more. When the models get better, so does Brief Me.
+          </p>
+          <p className="lp-body">
+            It works inside your AI too. Ask Claude &ldquo;what needs me?&rdquo; and you get the same answer, and can
+            act on it right there.
           </p>
           <p className="lp-body lp-aside">(You don&apos;t have to train another assistant from scratch. Once was enough.)</p>
           <p className="lp-record">
@@ -166,6 +173,11 @@ export default function Landing() {
           <div className="lp-rule new">Renewals: tell me right away</div>
           <div className="lp-rule new">Linear status changes: keep out</div>
           <div className="lp-rule new">Anything from the kids&apos; school: always</div>
+          <div className="lp-know-plus">In Claude</div>
+          <div className="lp-chat">
+            <div className="me">what needs me?</div>
+            <div className="bm">One thing: Acme&apos;s renewal needs your signature by 3 PM. Want me to open the doc?</div>
+          </div>
         </div>
       </section>
 
@@ -173,6 +185,25 @@ export default function Landing() {
       <section className="lp-wrap lp-isnt">
         <div className="lp-eyebrow">Where it fits</div>
         <h2>One less thing to check.</h2>
+        <div className="lp-badges" aria-hidden>
+          <div className="lp-badges-row">
+            <div className="lp-badges-lbl">Today<b>240 unread</b></div>
+            <div className="lp-apps">
+              {BADGES.map(([n, c]) => (
+                <span key={n} className="lp-app"><Logo name={n} /><em>{c}</em></span>
+              ))}
+            </div>
+          </div>
+          <div className="lp-badges-row after">
+            <div className="lp-badges-lbl">With Brief Me<b>1 that matters</b></div>
+            <div className="lp-apps">
+              {BADGES.map(([n]) => (
+                <span key={n} className="lp-app"><Logo name={n} /></span>
+              ))}
+              <span className="lp-app bm"><img src="/icon-192.png" alt="" /><em>1</em></span>
+            </div>
+          </div>
+        </div>
         <div className="lp-isnt-grid">
           <div>
             <h3>Keep your to-do app</h3>

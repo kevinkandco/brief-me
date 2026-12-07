@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
 import "./landing.css";
-import { Waitlist } from "./parts";
-import { LOGOS } from "./logos";
+import { LiveBrief, Scanner, Waitlist } from "./parts";
+import { Logo } from "./icons";
 
 const APP = "https://hey.brief-me.app";
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://brief-me.app"),
-  title: "Brief Me · Close Slack. We'll tell you if anything's on fire.",
+  title: "Brief Me · Close every tab. We'll tell you if anything's on fire.",
   description:
-    "Brief Me watches your work tools and your AI agents. It learns from the AI you already use, and only brings you what needs you.",
+    "Brief Me watches Slack, email, your calendar and your AI agents. It learns from the AI you already use, and only brings you what needs you.",
   openGraph: {
-    title: "Close Slack. We'll tell you if anything's on fire.",
+    title: "Close every tab. We'll tell you if anything's on fire.",
     description: "Brief Me watches your work tools and your AI agents, and only brings you what needs you.",
     url: "https://brief-me.app",
     siteName: "Brief Me",
@@ -19,49 +19,9 @@ export const metadata: Metadata = {
   },
 };
 
-function SlackMark() {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden>
-      <rect x="7" y="2" width="3.6" height="20" rx="1.8" />
-      <rect x="13.4" y="2" width="3.6" height="20" rx="1.8" />
-      <rect x="2" y="7" width="20" height="3.6" rx="1.8" />
-      <rect x="2" y="13.4" width="20" height="3.6" rx="1.8" />
-    </svg>
-  );
-}
-function Logo({ name }: { name: string }) {
-  if (name === "Slack") return <SlackMark />;
-  const l = LOGOS.find((x) => x.name === name);
-  return l ? <svg viewBox="0 0 24 24" aria-hidden><path d={l.d} /></svg> : null;
-}
 const MARQUEE = ["Gmail", "Slack", "Google Calendar", "Notion", "Linear", "Claude", "GitHub", "Google Drive", "Figma", "Zoom", "Asana", "HubSpot"];
 
-/* One afternoon's feed, trimmed. */
-const FEED: [string, string, string][] = [
-  ["Slack", "#growth", "anyone have the Q4 deck?"],
-  ["Gmail", "Uber", "Your Tuesday receipt"],
-  ["Google Calendar", "Dana", "Moved Thursday sync to 3:30"],
-  ["Linear", "Linear", "4 issues moved to In review"],
-  ["Slack", "Maya", "can you look at this when you get a sec"],
-  ["Claude", "Claude Code", "Finished: fix sign-in redirect"],
-  ["Gmail", "The Download", "AI agents edition"],
-  ["Notion", "Sam", "Edited the roadmap page"],
-  ["GitHub", "GitHub", "PR #41: all checks passed"],
-  ["Slack", "#random", "lunch?"],
-];
-
-/* 214 pings across 8 AM to 6 PM, deterministic. */
-function pings(n: number) {
-  const out: number[] = [];
-  let s = 7;
-  const rnd = () => ((s = (s * 9301 + 49297) % 233280), s / 233280);
-  for (let i = 0; i < n; i++) out.push(Math.min(99.5, Math.max(0.5, ((rnd() + rnd() + rnd()) / 3) * 120 - 10)));
-  return out;
-}
-const pct = (h: number, m = 0) => ((h - 8 + m / 60) / 10) * 100;
-
 export default function Landing() {
-  const ticks = pings(214);
   return (
     <div className="lp" data-landing>
       <header className="lp-wrap lp-nav">
@@ -80,10 +40,10 @@ export default function Landing() {
       <section className="lp-wrap lp-hero">
         <div className="lp-hero-copy">
           <h1>
-            Close Slack. <span>We&apos;ll tell you if anything&apos;s on fire.</span>
+            Close every tab. <span>We&apos;ll tell you if anything&apos;s on fire.</span>
           </h1>
           <p className="lp-lede">
-            Brief Me watches your work tools and your AI agents for you. It learns from the AI you already use, so it
+            Slack, email, your calendar, your AI agents. Brief Me watches all of it for you. It learns from the AI you already use, so it
             knows your people and projects from day one. Most things wait for your next brief. The few that can&apos;t, it
             brings to you.
           </p>
@@ -97,26 +57,7 @@ export default function Landing() {
           </div>
         </div>
 
-        <div className="lp-feed" aria-hidden>
-          <div className="lp-feed-h"><span>This afternoon</span><span>214 came in</span></div>
-          <div className="lp-feed-win">
-            <ul className="lp-feed-list">
-              {[...FEED, ...FEED].map(([src, who, what], i) => (
-                <li key={i}>
-                  <i><Logo name={src} /></i>
-                  <b>{who}</b>
-                  <span>{what}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="lp-hit">
-            <div className="lp-hit-tag">Needs you now</div>
-            <p>Acme&apos;s renewal: legal needs your signature by 3 PM, or the $84k contract lapses.</p>
-            <small>Why now: it&apos;s due in 40 minutes, and you told me renewals come first.</small>
-          </div>
-          <div className="lp-feed-f">The other 213 can wait. Next brief at 4:30.</div>
-        </div>
+        <Scanner />
       </section>
 
       {/* How it decides */}
@@ -132,13 +73,13 @@ export default function Landing() {
             </li>
             <li>
               <span>02</span>
-              <h3>It reads each message against that</h3>
-              <p>It looks at who sent it, what it&apos;s about, any deadline, and what&apos;s on your calendar right now.</p>
+              <h3>It reads each message against your people and projects</h3>
+              <p>Who sent it, what it&apos;s about, any deadline, and what&apos;s on your calendar right now.</p>
             </li>
             <li>
               <span>03</span>
-              <h3>It picks the moment</h3>
-              <p>Right now, your next brief, or never. Each call comes with one line on why, so you can check its work.</p>
+              <h3>It gets the timing right</h3>
+              <p>So you always know what to tackle, and when. Right now, your next brief, or never. Each call comes with one line on why, so you can check its work.</p>
             </li>
           </ol>
           <div className="lp-outs">
@@ -149,79 +90,21 @@ export default function Landing() {
         </div>
       </section>
 
-      {/* Your day */}
-      <section className="lp-wrap lp-day">
-        <div className="lp-eyebrow">Your day</div>
-        <h2>Same 214 messages. You looked 4 times.</h2>
-        <div className="lp-tl">
-          <div className="lp-tl-row">
-            <div className="lp-tl-lbl">Without Brief Me<small>214 times</small></div>
-            <div className="lp-tl-track"><div>
-              {ticks.map((x, i) => (
-                <i key={i} className="lp-tick" style={{ left: `${x}%`, height: `${12 + ((i * 37) % 26)}px` }} />
-              ))}
-            </div></div>
-          </div>
-          <div className="lp-tl-row">
-            <div className="lp-tl-lbl">With Brief Me<small>4 times</small></div>
-            <div className="lp-tl-track"><div>
-              <span className="lp-mark" style={{ left: `${pct(9)}%` }}><i />9:00 brief</span>
-              <span className="lp-mark" style={{ left: `${pct(12, 30)}%` }}><i />12:30 brief</span>
-              <span className="lp-mark now" style={{ left: `${pct(14, 20)}%` }}><i />2:20 Acme</span>
-              <span className="lp-mark" style={{ left: `${pct(16, 30)}%` }}><i />4:30 brief</span>
-            </div></div>
-          </div>
-          <div className="lp-tl-axis">
-            <span />
-            <div>{["8 AM", "10", "12 PM", "2", "4", "6 PM"].map((t) => <span key={t}>{t}</span>)}</div>
-          </div>
+      {/* Your brief */}
+      <section className="lp-wrap lp-brief-sec-wrap">
+        <div className="lp-brief-copy">
+          <div className="lp-eyebrow">Your brief</div>
+          <h2>Your brief updates all day. Open it when you&apos;re ready.</h2>
+          <p className="lp-body">
+            Everything Brief Me finds goes into one brief, and it keeps itself current. Skim it in a minute, or have it
+            read to you on a walk. Replies come drafted.
+          </p>
+          <ul className="lp-notes">
+            <li><b>A ping, rarely</b><span>Only when something can&apos;t wait. It says why, and if it was wrong, tap once and it learns.</span></li>
+            <li><b>Back from a meeting?</b><span>The brief starts with what changed while you were gone. (Mostly, it filed newsletters.)</span></li>
+          </ul>
         </div>
-      </section>
-
-      {/* Three ways it talks to you */}
-      <section className="lp-wrap lp-ways">
-        <div className="lp-ways-copy">
-          <div className="lp-eyebrow">What you see</div>
-          <h2>Three ways it talks to you.</h2>
-          <ol className="lp-ways-list">
-            <li className="w1"><b>A ping, rarely</b><span>It always says why. If it was wrong, tap once and it learns.</span></li>
-            <li className="w2"><b>A brief, when you choose</b><span>Listen on a walk or skim it in a minute. Replies come drafted.</span></li>
-            <li className="w3"><b>A recap, when you&apos;re back</b><span>What came in, and what Brief Me did with it. (Mostly, it filed newsletters.)</span></li>
-          </ol>
-        </div>
-        <div className="lp-stage" aria-hidden>
-          <div className="lp-scene s1">
-            <div className="lp-mini-notif">
-              <div className="lp-notif-top"><b>Brief Me</b><span>now</span></div>
-              <div className="lp-notif-t">Acme&apos;s renewal: legal needs your signature by 3 PM.</div>
-              <div className="lp-notif-why">Why now: due in 40 minutes. Renewals come first.</div>
-            </div>
-          </div>
-          <div className="lp-scene s2">
-            <div className="lp-player">
-              <div className="lp-play"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M8 5v14l11-7z" fill="currentColor" /></svg></div>
-              <div className="lp-player-main">
-                <b>Your 4:30 brief</b>
-                <div className="lp-wave">{Array.from({ length: 30 }, (_, i) => <i key={i} style={{ height: `${5 + ((i * 53) % 17)}px` }} className={i < 10 ? "on" : ""} />)}</div>
-              </div>
-              <span className="lp-dur">4:12</span>
-            </div>
-            <ul className="lp-chapters">
-              <li><span>Needs you</span><b>2</b></li>
-              <li><span>Waiting on others</span><b>3</b></li>
-              <li><span>Handled</span><b>12</b></li>
-            </ul>
-          </div>
-          <div className="lp-scene s3">
-            <div className="lp-eyebrow">While you were in meetings</div>
-            <div className="lp-receipt-h">214 came in. 1 needed you.</div>
-            <div className="lp-receipt-n">
-              <div><b>214</b>watched</div>
-              <div><b>1</b>ping</div>
-              <div><b>0</b>missed</div>
-            </div>
-          </div>
-        </div>
+        <LiveBrief />
       </section>
 
       {/* Your agents */}
@@ -309,7 +192,7 @@ export default function Landing() {
       {/* Close */}
       <section className="lp-close" id="join">
         <div className="lp-wrap">
-          <h2>Close a few tabs. We&apos;ll keep watch.</h2>
+          <h2>Go do your work. We&apos;ll keep watch.</h2>
           <p className="lp-body">We&apos;re letting people in a few at a time.</p>
           <Waitlist id="bottom" />
         </div>

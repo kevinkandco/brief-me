@@ -1129,3 +1129,11 @@ html[data-theme=dark] .pk-back{background:#fff;color:#0b0f11}
 .mb-back{margin-left:auto;padding:6px 12px;border-radius:999px;background:var(--ink);color:var(--bg);font-weight:600;font-size:12.5px;text-decoration:none;white-space:nowrap}
 html[data-theme=dark] .mb-back{background:#fff;color:#0b0f11}
 @media (max-width:520px){.mb-note{display:none}}
+.know a.bring-b.go{text-decoration:none;background:var(--green);border-color:var(--green);color:#fff}
+.know a.bring-b.go:hover{filter:brightness(1.08)}
+.know .bring-more{flex:none;font-size:13px;color:var(--mute)}
+.know .bring[open] .bring-more{display:none}
+.know .bring[open] a.bring-b.go{display:none}
+.know .bring-c .btn{align-self:flex-start}
+.know .bring-row{display:flex;align-items:center;gap:8px}
+.know .bring-row .copyline{flex:1;min-width:0}

@@ -23,8 +23,8 @@ function UpdateButton() {
  * The brief refreshes itself when you come back, so a manual button only shows when something arrived
  * after the brief and no refresh is already under way.
  */
-export function BriefStatus({ madeAt, why, last, next, voicing, newer }: {
-  madeAt: string | null; why: string; last: string | null; next: string; voicing: boolean; newer: number;
+export function BriefStatus({ madeAt, last, next, voicing, newer }: {
+  madeAt: string | null; last: string | null; next: string; voicing: boolean; newer: number;
 }) {
   const router = useRouter();
   const [auto, setAuto] = useState<AutoState>("idle");
@@ -45,18 +45,18 @@ export function BriefStatus({ madeAt, why, last, next, voicing, newer }: {
   }, [voicing, router]);
 
   const spin = (text: string) => <p className="b-status busy"><span className="spin" aria-hidden /><span>{text}</span></p>;
-  if (auto === "checking") return spin(`Checking what came in${last ? ` since ${last}` : ""}…`);
+  if (auto === "checking") return spin(`Checking what's new${last ? ` since ${last}` : ""}…`);
   if (auto === "updating") return spin("Looking for anything new…");
   if (!madeAt) return <p className="b-status">No brief yet · next check {next}</p>;
-  if (voicing) return spin(`Voicing your ${madeAt} brief…`);
+  if (voicing) return spin("Voicing your brief…");
   if (newer > 0) {
     return (
       <form action={refreshBrief} className="b-status stale">
         <span className="dot" aria-hidden />
-        <span>{newer} new since your {madeAt} brief</span>
+        <span>{newer} new since {madeAt}</span>
         <UpdateButton />
       </form>
     );
   }
-  return <p className="b-status"><span className="dot" aria-hidden /><span>Up to date · brief from {madeAt}{why ? `, ${why}` : ""} · next check {next}</span></p>;
+  return <p className="b-status"><span className="dot" aria-hidden /><span>Up to date · next check {next}</span></p>;
 }

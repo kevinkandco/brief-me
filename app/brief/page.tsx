@@ -15,7 +15,7 @@ import { Scorecard } from "../scorecard";
 import { QuickChecks } from "../quickcheck";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
-import { inboxState, KIND_LABEL, TRUST_AFTER, type Cleanup } from "@/lib/cleanup";
+import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
 import { renderMarkdown } from "@/lib/md";
 import { sql, USER_ID } from "@/lib/db";
@@ -36,7 +36,6 @@ const changeOf = (first: string | undefined, last: string | undefined, since: Da
   if (last && new Date(last).getTime() - since.getTime() > 60_000) return "updated";
   return "carried";
 };
-const MADE_WHY: Record<string, string> = { back_from_away: "when you came back", morning: "this morning", evening: "this evening" };
 const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried: "" };
 
 /**
@@ -146,7 +145,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const made = brief ? clock(brief.created_at) : "";
   const inbox = await inboxState().catch(() => null);
   const ibRow = (c: Cleanup): InboxRow => ({
-    id: c.id, sender: c.sender, who: c.sender_name ?? c.sender, subject: c.subject ?? "", kind: KIND_LABEL[c.kind] ?? "Bulk mail", reason: c.reason, url: c.source_url,
+    id: c.id, sender: c.sender, who: c.sender_name ?? c.sender, subject: c.subject ?? "", kind: KIND_LABEL[c.kind] ?? "Bulk mail", kindKey: c.kind, reason: c.reason, url: c.source_url,
     when: isToday(c.acted_at ?? c.created_at) ? clock(c.acted_at ?? c.created_at) : tabLabel(c.acted_at ?? c.created_at), by: c.archived_by,
   });
 
@@ -174,10 +173,14 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       <Nav on="today" profile={profile} />
       {tabs}
       <header className="b-hero">
-        <div className="b-eyebrow">{back !== undefined || (away && !away.live) ? `Welcome back · ${new Date().toLocaleDateString("en-US", { weekday: "long", timeZone: TZ })}` : moment.label} <span className="live sm" /></div>
+        {/* The brief's time lives up here, so the status line under the greeting stays one line. */}
+        <div className="b-eyebrow">{[
+          back !== undefined || (away && !away.live) ? "Welcome back" : brief && !isToday(brief.created_at) ? null : new Date().toLocaleDateString("en-US", { weekday: "long", timeZone: TZ }),
+          brief ? `${isToday(brief.created_at) ? made : tabLabel(brief.created_at)} brief` : null,
+        ].filter(Boolean).join(" · ")} <span className="live sm" /></div>
         <h1>Good {partOfDay()}, {name}</h1>
         <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>
-        <BriefStatus madeAt={made || null} why={brief ? MADE_WHY[brief.kind] ?? "" : ""} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
+        <BriefStatus madeAt={made || null} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
           voicing={!!brief && !brief.has_audio && !!brief.spoken_text && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
         {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
           <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} chapters={chapters} />
@@ -272,8 +275,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length) ? (
         <>
-          <Inbox mode={inbox.mode} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
-            reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} trustAfter={TRUST_AFTER} trusted={inbox.trusted.length} />
+          <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
+            reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />
         </>
       ) : null}
 

@@ -221,7 +221,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Suggest mail to clear from the inbox",
       description:
-        "Gmail threads still in the inbox that are bulk or automated (newsletters, receipts and order/shipping notices, automated notifications, promotions) and need nothing from the user. They appear in the brief as 'I'd archive these' with Archive and Keep buttons; the app does the archiving (out of the inbox + a 'Brief Me/Cleared' label, never deleted) and earns per-sender autonomy from the user's taps. Never suggest mail a real person wrote to them, anything with a question or deadline, security alerts, or bills to pay. It archives right away only for senders the user has already approved enough times; everything else waits for their tap.",
+        "Gmail threads still in the inbox that are bulk or automated (newsletters, receipts and order/shipping notices, automated notifications, promotions) and need nothing from the user. The app archives them under the user's own rules (which kinds of bulk mail to clear, and senders to always keep): out of the inbox + a 'Brief Me/Cleared' label, never deleted, undoable for 7 days. Never suggest mail a real person wrote to them, anything with a question or deadline, security alerts, or bills to pay.",
       inputSchema: {
         threads: z
           .array(

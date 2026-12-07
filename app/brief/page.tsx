@@ -4,11 +4,10 @@ import { Player, type Mark } from "../player";
 import { momentNow, waitsForMonday } from "@/lib/week";
 import { calendarWhileAway, phrase } from "@/lib/calendar";
 import { Listen } from "../listen";
-import { Ask } from "../ask";
 import { Rows } from "../rows";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
-import { NextSteps } from "../next";
+import { ModeDock } from "../dock";
 import { AwayBlock } from "../receipt";
 import { BriefStatus } from "../status";
 import { Scorecard } from "../scorecard";
@@ -300,14 +299,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       <footer className="b-end">
         <p className="b-meta">That&apos;s everything · next check {fmtTime(beat.next)}</p>
         <Scorecard s={t.score} />
-        <NextSteps
-          briefId={brief?.id}
-          calmLink={!brief}
-          lead={items.length ? <Link className="btn primary" href="/triage?one">Triage {plural(items.length, "thing")} →</Link> : null}
-        />
+        {items.length ? <div className="nextsteps"><Link className="btn primary" href="/triage?one">Triage {plural(items.length, "thing")} →</Link></div> : null}
       </footer>
 
-      <Ask floating placeholder="Ask about this brief…" chip="Living brief" suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]
+      <ModeDock briefId={brief?.id} suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]
           : moment.key === "monday_morning" ? ["What happened over the weekend?", "What should I focus on this week?", "Which meetings need prep?"]
           : light ? ["Does anything really need me this weekend?", "What's first on Monday?"]
           : ["What changed since this morning?", "What needs me most right now?", "What can wait until tomorrow?"]} />

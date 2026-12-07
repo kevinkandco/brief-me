@@ -339,6 +339,21 @@ export async function cleanupAct(ids: string[], act: "archive" | "keep" | "undo"
   return { ok: !error, done, error };
 }
 
+/** Inbox cleanup rules: which kinds of bulk mail Brief Me may clear, and which senders always stay. */
+export async function inboxRule(kind: "newsletter" | "receipt" | "notification" | "promo", on: boolean) {
+  const { setInboxRule } = await import("@/lib/cleanup");
+  try { await setInboxRule(kind, on); } catch { return { ok: false, error: "Couldn't save that rule. Try again in a minute." }; }
+  revalidatePath("/brief");
+  return { ok: true };
+}
+
+export async function inboxKeep(sender: string, on: boolean) {
+  const { setInboxKeep } = await import("@/lib/cleanup");
+  try { await setInboxKeep(sender, on); } catch { return { ok: false, error: "Couldn't save that. Try again in a minute." }; }
+  revalidatePath("/brief");
+  return { ok: true };
+}
+
 export async function saveCleanupMode(formData: FormData) {
   const { setCleanupMode } = await import("@/lib/cleanup");
   await setCleanupMode(String(formData.get("mode") ?? ""));

@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
 import { editLesson, forget, saveCleanupMode, saveProfile, saveSchedule, teach, testAlert } from "../actions";
-import { TRUST_AFTER } from "@/lib/cleanup";
 import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
 import { Alerts } from "../alerts";
@@ -85,7 +84,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
   // Settings values, one short phrase each.
   const schedValue = `${sched.weekends ? "Every day" : "Weekdays"}, ${sched.mode === "calendar" ? "before meetings" : t12(sched.morning)}${sched.evening ? ` + ${t12(sched.evening)}` : ""}`;
-  const cleanLabel = cleanMode === "off" ? "Off" : cleanMode === "suggest" ? "Only suggest" : "Suggest, then earn it";
+  const cleanLabel = cleanMode === "off" ? "Off" : cleanMode === "suggest" ? "Only list" : "Clean up by type";
   const needsArchive = gmail ? gmail.accounts.filter((a) => !a.canArchive) : [];
   const needsCalendar = gmail ? gmail.accounts.filter((a) => !a.canCalendar) : [];
   const names = (xs: { email: string | null }[]) => xs.map((a) => a.email ?? "Gmail").join(", ");
@@ -255,8 +254,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
               <Row label="Inbox cleanup" value={cleanLabel} warn={cleanMode !== "off" && needsArchive.length > 0} id="inbox">
                 <form action={saveCleanupMode} className="sched">
-                  <label className="opt"><input type="radio" name="mode" value="earn" defaultChecked={cleanMode === "earn"} /><span><b>Suggest, then earn it</b><small>I list newsletters, receipts and notices I&apos;d archive. Once you&apos;ve archived {TRUST_AFTER} from a sender and never kept one, I archive that sender on my own.</small></span></label>
-                  <label className="opt"><input type="radio" name="mode" value="suggest" defaultChecked={cleanMode === "suggest"} /><span><b>Only suggest</b><small>I never move anything unless you tap Archive.</small></span></label>
+                  <label className="opt"><input type="radio" name="mode" value="earn" defaultChecked={cleanMode === "earn"} /><span><b>Clean up by type</b><small>I archive the kinds of bulk mail you turn on (newsletters, notices, receipts, promos), except senders you always keep. Set both at the end of your brief.</small></span></label>
+                  <label className="opt"><input type="radio" name="mode" value="suggest" defaultChecked={cleanMode === "suggest"} /><span><b>Only list</b><small>I show what I&apos;d clear, and never move anything.</small></span></label>
                   <label className="opt"><input type="radio" name="mode" value="off" defaultChecked={cleanMode === "off"} /><span><b>Off</b><small>Leave my inbox as it is.</small></span></label>
                   <p className="fine">Archiving only takes mail out of the inbox and labels it Brief Me/Cleared. Nothing is deleted or marked read, and every move has an Undo in your brief.{gmail ? <> <a href={clearedSearchUrl(null)} target="_blank" rel="noreferrer">See everything I cleared</a>.</> : null}</p>
                   {needsArchive.length ? (

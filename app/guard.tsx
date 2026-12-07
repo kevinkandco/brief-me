@@ -42,7 +42,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
   }, [left, router]);
   const timerLabel = mode === "focus" && left != null ? "Remaining" : mode === "offline" && untilLabel ? "Back" : "Time away";
   const timer = mode === "focus" && left != null ? fmt(left) : mode === "offline" && untilLabel ? `Until ${untilLabel}` : span(now - new Date(startedAt).getTime());
-  const next = mode === "focus" ? "When your focus ends, your brief will be ready with everything that happened."
+  const next = mode === "focus" ? `When ${until ? "your focus ends" : "you end focus"}, your brief will be ready with everything that happened.`
     : mode === "away" ? "When you're back, I'll have a catch-up brief ready."
     : mode === "vacation" ? `Enjoy the time off${untilLabel ? ` until ${untilLabel}` : ""}. I'll keep things from slipping.`
     : `You'll come back online ${untilLabel ? `at ${untilLabel}` : "when you say so"}.`;
@@ -61,7 +61,8 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
         <p className="g-sub">I&apos;m watching your apps. Only what can&apos;t wait will break through.</p>
         <p className="g-next">{next}</p>
         <div className="g-btns">
-          {mode === "focus" ? (
+          {/* Extend only makes sense for a timed mode; "until I return" has no end time to push. */}
+          {mode === "focus" && until ? (
             ext ? (
               <div className="g-ext">
                 {[15, 30, 60].map((m) => (

@@ -4,7 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 APP="Brief Me.app"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O -o "$APP/Contents/MacOS/BriefMe" BriefMe.swift -framework AppKit -framework WebKit
+# One module: top-level code is only allowed in main.swift, so join the sources into it.
+SRC="$(mktemp -d)/main.swift"
+cat Agents.swift BriefMe.swift > "$SRC"
+swiftc -O -o "$APP/Contents/MacOS/BriefMe" "$SRC" -framework AppKit -framework WebKit
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

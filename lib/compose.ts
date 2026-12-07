@@ -5,7 +5,7 @@ import { awaySentence, calendarWhileAway, phrase, type Away } from "./calendar";
 import { ptAt, waitsForMonday, type Chapter, type ChapterKey } from "./week";
 
 const TZ = "America/Los_Angeles";
-const who = (c: string | null) => (c ?? "").replace(/^Claude: /, "Claude, on ");
+const who = (c: string | null) => (c ?? "").replace(/^(Claude|Codex): /, "$1, on ");
 const clean = (s: string | null | undefined) => (s ?? "").trim().replace(/\s+/g, " ").replace(/\.$/, "");
 
 type Ctx = {
@@ -37,8 +37,9 @@ const bullet = (l: L) => `- **${clean(l.title)}**${l.counterparty ? ` (${l.count
  */
 function handledSpoken(finished: { counterparty: string | null }[], handled: { summary: string }[]) {
   const out: string[] = [];
-  const names = finished.map((f) => clean((f.counterparty ?? "a session").replace(/^Claude: /, "")));
-  if (names.length) out.push(`Claude finished ${names.length === 1 ? names[0] : `${n(names.length, "session")}: ${list(names)}`}.`);
+  const names = finished.map((f) => clean((f.counterparty ?? "a session").replace(/^(Claude|Codex): /, "")));
+  const agent = finished.every((f) => /^Codex: /.test(f.counterparty ?? "")) ? "Codex" : finished.some((f) => /^Codex: /.test(f.counterparty ?? "")) ? "Claude and Codex" : "Claude";
+  if (names.length) out.push(`${agent} finished ${names.length === 1 ? names[0] : `${n(names.length, "session")}: ${list(names)}`}.`);
   let kept = 0;
   const other: string[] = [];
   for (const h of handled) {
@@ -70,7 +71,7 @@ async function buildBrief() {
     select id, title, why, counterparty, source, kind, urgency, due_at, first_seen_at, last_seen_at, context from loops
     where user_id = ${USER_ID} and status in ('open','waiting') and kind = 'they_owe' order by first_seen_at limit 8`;
   const finished = await db<{ counterparty: string | null; did: string | null }[]>`
-    select counterparty, context->>'did' as did from loops where user_id = ${USER_ID} and source = 'claude' and status = 'closed'
+    select counterparty, context->>'did' as did from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed'
     and closed_at > now() - interval '36 hours' order by closed_at desc limit 4`;
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled' and created_at > now() - interval '36 hours' order by created_at desc limit 6`;
@@ -87,7 +88,7 @@ async function buildBrief() {
   // One item per topic, same as the home page. Meetings to prep, clashes and promises are "coming up".
   const seen = new Set<string>();
   const all = open.filter((l) => {
-    if (l.source === "claude" && l.kind === "fyi") return false;
+    if ((l.source === "claude" || l.source === "codex") && l.kind === "fyi") return false;
     const t = l.context?.topic?.trim().toLowerCase();
     if (!t) return true;
     if (seen.has(t)) return false;
@@ -96,7 +97,7 @@ async function buildBrief() {
   });
   const ahead = all.filter((l) => l.context?.ahead).sort((a, b) => aheadAt(a).getTime() - aheadAt(b).getTime());
   const needs = all.filter((l) => !l.context?.ahead);
-  const moving = open.filter((l) => l.source === "claude" && l.kind === "fyi");
+  const moving = open.filter((l) => (l.source === "claude" || l.source === "codex") && l.kind === "fyi");
   const light = waitsForMonday(m);
 
   const parts: Part[] = [];
@@ -160,7 +161,7 @@ async function buildBrief() {
                 and closed_reason ~ ${KEVIN_RE})::int as mine,
              (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${m.recapFrom}
                 and coalesce(closed_reason, '') !~ ${KEVIN_RE})::int as auto,
-             (select count(*) from loops where user_id = ${USER_ID} and source = 'claude' and status = 'closed' and closed_at > ${m.recapFrom})::int as claude,
+             (select count(*) from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed' and closed_at > ${m.recapFrom})::int as claude,
              (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${m.recapFrom})::int as quiet`;
     const sp = [
       w && (w.mine || w.auto) ? `This week you closed ${n(w.mine, "thing")}, and ${n(w.auto, "more")} wrapped up without you.` : "It was a quiet week.",
@@ -205,7 +206,7 @@ async function buildBrief() {
   if (wait.length && m.key !== "weekend" && m.key !== "sunday_evening") {
     parts.push({ key: "waiting", title: "Waiting on others", spoken: [`You're waiting on ${wait.slice(0, 3).join("; ")}.`], md: wait.map((w) => `- ${w}`) });
   }
-  const done = [...finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^Claude: /, "Claude finished ")}${f.did ? `: ${clean(f.did)}` : ""}`), ...handled.map((h) => clean(h.summary))];
+  const done = [...finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "$1 finished ")}${f.did ? `: ${clean(f.did)}` : ""}`), ...handled.map((h) => clean(h.summary))];
   if (done.length) {
     parts.push(light
       ? { key: "handled", title: "Handled", spoken: [`I handled ${n(done.length, "thing")} quietly.`], md: done.map((d) => `- ${d}`) }
@@ -282,6 +283,6 @@ export async function sinceBrief(at: Date) {
   return sql()<{ title: string; counterparty: string | null; source: string | null }[]>`
     select title, counterparty, source from loops
     where user_id = ${USER_ID} and first_seen_at > ${at} and status in ('open','waiting')
-      and not (source = 'claude' and kind = 'fyi')
+      and not (source in ('claude','codex') and kind = 'fyi')
     order by first_seen_at desc limit 20`;
 }

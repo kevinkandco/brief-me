@@ -211,7 +211,8 @@ export async function setMode(formData: FormData) {
     revalidatePath("/");
     revalidatePath("/brief");
     const { redirect } = await import("next/navigation");
-    redirect(changed ? "/brief?back" : "/?back");
+    // From a peek, "open the full brief" means exactly that, whether or not it was rewritten.
+    redirect(formData.get("then") === "brief" || changed ? "/brief?back" : "/?back");
   }
   revalidatePath("/away");
   revalidatePath("/");

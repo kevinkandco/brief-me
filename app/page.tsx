@@ -14,6 +14,9 @@ import { clock, loadToday, partOfDay, plural } from "@/lib/today";
 
 export const dynamic = "force-dynamic";
 
+// Only what the peek needs, as plain strings for the client.
+const row = (r: { id: string; title: string; source: string | null; why: string | null; at: Date }) => ({ id: r.id, title: r.title, source: r.source, why: r.why, at: new Date(r.at).toISOString() });
+
 const KIND: Record<string, string> = { morning: "Morning brief", back_from_away: "Welcome-back brief", evening: "Evening brief" };
 
 /** Calm: the resting state. One next step, a quiet ask bar, and the latest brief one tap away. */
@@ -37,7 +40,12 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       : fmtTime(until)) : null;
     return (
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
-        untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held} />
+        untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
+        peek={{
+          since: new Date(away.session.started_at).toISOString(),
+          needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),
+          keptN: away.keptN, watched: away.watched, interrupts: away.interrupts,
+        }} />
     );
   }
 

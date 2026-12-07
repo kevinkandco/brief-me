@@ -329,6 +329,13 @@ export async function caughtUp(formData: FormData) {
   redirect("/");
 }
 
+/** Opening the brief counts as reading it (replaces the old "I'm caught up" button): home stops saying "Your brief is ready". */
+export async function markBriefSeen(id: string) {
+  if (!/^[\w-]{1,64}$/.test(id)) return;
+  const { cookies } = await import("next/headers");
+  (await cookies()).set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
+}
+
 // ---------- inbox cleanup (archive + label only; every move can be undone) ----------
 
 export async function cleanupAct(ids: string[], act: "archive" | "keep" | "undo") {

@@ -34,13 +34,15 @@ export async function loadToday() {
   const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5), awayState(), trustRecord()]);
   const beat = heartbeat(profile);
 
-  // Briefs written by the check-in arrive without audio: voice the newest one once, in the background.
+  // Briefs written by the check-in (or the Update button) arrive without audio: voice the newest one in the
+  // background. One try at a time; if ElevenLabs failed, the next look after 4 minutes tries again.
   if (brief && !brief.has_audio && brief.spoken_text && process.env.ELEVENLABS_API_KEY) {
     const id = brief.id, text = brief.spoken_text;
     after(async () => {
       const [claimed] = await db<{ n: number }[]>`
         insert into events (user_id, type, summary) select ${USER_ID}, 'run', ${`voicing:${id}`}
-        where not exists (select 1 from events where user_id = ${USER_ID} and type = 'run' and summary = ${`voicing:${id}`})
+        where not exists (select 1 from events where user_id = ${USER_ID} and type = 'run' and summary = ${`voicing:${id}`}
+                          and created_at > now() - interval '4 minutes')
         returning 1 as n`;
       if (claimed) await synthesize(id, text).catch(() => false);
     });
@@ -85,7 +87,7 @@ export async function loadToday() {
     if (t) byTopic.set(t, it);
     grouped.push(it);
   }
-  const isAgent = (i: { source: string | null }) => i.source === "claude";
+  const isAgent = (i: { source: string | null }) => i.source === "claude" || i.source === "codex";
   const isAhead = (i: RowItem) => !!i.context?.ahead;
   const aheadAt = (i: RowItem) => new Date(i.context?.meeting?.start ?? i.context?.conflict?.when ?? i.context?.promise?.due ?? "2999-01-01").getTime();
   // Looking around corners: meetings to prep, clashes, and things Kevin said he'd do. Soonest first.

@@ -5,7 +5,7 @@ import { awaySentence, calendarWhileAway, phrase, type Away } from "./calendar";
 import { ptAt, waitsForMonday, type Chapter, type ChapterKey } from "./week";
 
 const TZ = "America/Los_Angeles";
-const who = (c: string | null) => (c ?? "").replace(/^Claude: /, "Claude, on ");
+const who = (c: string | null) => (c ?? "").replace(/^(Claude|Codex): /, "$1, on ");
 const clean = (s: string | null | undefined) => (s ?? "").trim().replace(/\s+/g, " ").replace(/\.$/, "");
 
 type Ctx = {
@@ -32,6 +32,27 @@ const item = (l: L) => `${lower(clean(l.title))}${clean(l.why) ? `. ${clean(l.wh
 const bullet = (l: L) => `- **${clean(l.title)}**${l.counterparty ? ` (${l.counterparty})` : ""}${l.why ? `. ${clean(l.why)}` : ""}`;
 
 /**
+ * The "Handled" chapter, said once and short: which Claude sessions finished (by name, not their whole
+ * report), and a total of what was kept out, instead of reading every "Kept 2 newsletters out" line.
+ */
+function handledSpoken(finished: { counterparty: string | null }[], handled: { summary: string }[]) {
+  const out: string[] = [];
+  const names = finished.map((f) => clean((f.counterparty ?? "a session").replace(/^(Claude|Codex): /, "")));
+  const agent = finished.every((f) => /^Codex: /.test(f.counterparty ?? "")) ? "Codex" : finished.some((f) => /^Codex: /.test(f.counterparty ?? "")) ? "Claude and Codex" : "Claude";
+  if (names.length) out.push(`${agent} finished ${names.length === 1 ? names[0] : `${n(names.length, "session")}: ${list(names)}`}.`);
+  let kept = 0;
+  const other: string[] = [];
+  for (const h of handled) {
+    const k = h.summary.match(/^Kept (\d+|one|a|an)\b/i);
+    if (k) kept += /^\d+$/.test(k[1]) ? Number(k[1]) : 1;
+    else other.push(clean(h.summary));
+  }
+  if (kept) out.push(`I kept ${n(kept, "low-signal email")} out of your brief.`);
+  if (other.length) out.push(`I also handled ${list(other.slice(0, 2).map(lower))}${other.length > 2 ? `, and ${other.length - 2} more` : ""}.`);
+  return out.join(" ") || "Nothing else to report.";
+}
+
+/**
  * What a brief written right now would say, as chapters. It leads with what changed while you were
  * away, then the top priorities, then the rest, and its shape follows the week (lib/week.ts): Monday
  * morning recaps the weekend and sets up the week, Friday afternoon wraps the week and says what can
@@ -50,7 +71,7 @@ async function buildBrief() {
     select id, title, why, counterparty, source, kind, urgency, due_at, first_seen_at, last_seen_at, context from loops
     where user_id = ${USER_ID} and status in ('open','waiting') and kind = 'they_owe' order by first_seen_at limit 8`;
   const finished = await db<{ counterparty: string | null; did: string | null }[]>`
-    select counterparty, context->>'did' as did from loops where user_id = ${USER_ID} and source = 'claude' and status = 'closed'
+    select counterparty, context->>'did' as did from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed'
     and closed_at > now() - interval '36 hours' order by closed_at desc limit 4`;
   const handled = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled' and created_at > now() - interval '36 hours' order by created_at desc limit 6`;
@@ -67,7 +88,7 @@ async function buildBrief() {
   // One item per topic, same as the home page. Meetings to prep, clashes and promises are "coming up".
   const seen = new Set<string>();
   const all = open.filter((l) => {
-    if (l.source === "claude" && l.kind === "fyi") return false;
+    if ((l.source === "claude" || l.source === "codex") && l.kind === "fyi") return false;
     const t = l.context?.topic?.trim().toLowerCase();
     if (!t) return true;
     if (seen.has(t)) return false;
@@ -76,10 +97,15 @@ async function buildBrief() {
   });
   const ahead = all.filter((l) => l.context?.ahead).sort((a, b) => aheadAt(a).getTime() - aheadAt(b).getTime());
   const needs = all.filter((l) => !l.context?.ahead);
-  const moving = open.filter((l) => l.source === "claude" && l.kind === "fyi");
+  const moving = open.filter((l) => (l.source === "claude" || l.source === "codex") && l.kind === "fyi");
   const light = waitsForMonday(m);
 
   const parts: Part[] = [];
+  // The few things that matter most right now (said in chapter 2). Computed first so the other chapters
+  // don't read the same item out again: Monday's 8:49 brief named Paul's group four times.
+  const pri = light ? needs.filter(urgent).slice(0, 3) : needs.slice(0, 3);
+  const rest = needs.filter((l) => !pri.includes(l));
+  const said = new Set(pri.map((l) => l.id));
 
   // 1. What changed while you were away.
   {
@@ -98,7 +124,12 @@ async function buildBrief() {
       if (line) { sp.push(line); md.push(...cal.events.slice(0, 6).map((e) => `- Calendar: ${phrase(e)}`)); }
     }
     if (fresh.length) {
-      sp.push(`${sp.length ? "Meanwhile" : when}, ${n(fresh.length, "new thing")} came in: ${list(fresh.slice(0, 3).map((l) => lower(clean(l.title))))}${fresh.length > 3 ? `, and ${fresh.length - 3} more` : ""}.`);
+      const unsaid = fresh.filter((l) => !said.has(l.id));
+      const inTop = fresh.length - unsaid.length;
+      const named = unsaid.slice(0, 3).map((l) => lower(clean(l.title)));
+      const tail = inTop ? `${named.length ? `, plus ${inTop === 1 ? "one" : inTop} in your top priorities` : `. ${inTop === 1 ? "It's" : "They're"} in your top priorities`}` : "";
+      sp.push(`${sp.length ? "Meanwhile" : when}, ${n(fresh.length, "new thing")} came in${named.length ? `: ${list(named)}${unsaid.length > 3 ? `, and ${unsaid.length - 3} more` : ""}` : ""}${tail}.`);
+      unsaid.slice(0, 3).forEach((l) => said.add(l.id));
       md.push(...fresh.slice(0, 6).map((l) => `- New: ${clean(l.title)}${l.counterparty ? ` (${l.counterparty})` : ""}`));
     }
     moved.slice(0, 2).forEach((l) => { sp.push(`${cap(lower(clean(l.title)))} moved: ${clean(l.context!.change)}.`); md.push(`- Moved: ${clean(l.title)}. ${clean(l.context!.change)}`); });
@@ -114,8 +145,6 @@ async function buildBrief() {
   }
 
   // 2. The few things that matter most right now.
-  const pri = light ? needs.filter(urgent).slice(0, 3) : needs.slice(0, 3);
-  const rest = needs.filter((l) => !pri.includes(l));
   {
     const title = m.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can't wait" : "Top priorities";
     const ord = ["First", "Then", "And"];
@@ -132,7 +161,7 @@ async function buildBrief() {
                 and closed_reason ~ ${KEVIN_RE})::int as mine,
              (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${m.recapFrom}
                 and coalesce(closed_reason, '') !~ ${KEVIN_RE})::int as auto,
-             (select count(*) from loops where user_id = ${USER_ID} and source = 'claude' and status = 'closed' and closed_at > ${m.recapFrom})::int as claude,
+             (select count(*) from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed' and closed_at > ${m.recapFrom})::int as claude,
              (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${m.recapFrom})::int as quiet`;
     const sp = [
       w && (w.mine || w.auto) ? `This week you closed ${n(w.mine, "thing")}, and ${n(w.auto, "more")} wrapped up without you.` : "It was a quiet week.",
@@ -144,10 +173,12 @@ async function buildBrief() {
   } else if (m.key === "monday_morning" || m.key === "sunday_evening") {
     const horizon = Date.now() + 7 * 86_400_000;
     const coming = [...ahead, ...needs.filter((l) => l.due_at)].filter((l) => aheadAt(l).getTime() < horizon).sort((a, b) => aheadAt(a).getTime() - aheadAt(b).getTime()).slice(0, 4);
-    const sp = coming.length
-      ? [`This week: ${coming.map((l) => `${dayName(aheadAt(l))}, ${lower(clean(l.title))}`).join("; ")}.`]
-      : ["Nothing on the calendar this week needs prep yet."];
-    if (m.key === "monday_morning" && pri.length) sp.push(`If you only get to one thing today, make it ${lower(clean(pri[0].title))}.`);
+    const fresh = coming.filter((l) => !said.has(l.id));
+    const sp = fresh.length
+      ? [`${coming.length > fresh.length ? "Also this week" : "This week"}: ${fresh.map((l) => `${dayName(aheadAt(l))}, ${lower(clean(l.title))}`).join("; ")}.`]
+      : [coming.length ? "Nothing else this week needs prep yet." : "Nothing on the calendar this week needs prep yet."];
+    fresh.forEach((l) => said.add(l.id));
+    if (m.key === "monday_morning" && pri.length > 1) sp.push("If you only get to one thing today, make it the first one.");
     parts.push({ key: "week", title: "Your week ahead", spoken: sp, md: coming.length ? coming.map((l) => `- ${dayName(aheadAt(l))}: ${clean(l.title)}`) : ["- Nothing needs prep yet."] });
   }
 
@@ -163,10 +194,11 @@ async function buildBrief() {
 
   // 5. The rest of the list: "can wait till Monday" at the end of the week.
   if (rest.length) {
-    const names = rest.slice(0, 2).map((l) => lower(clean(l.title)));
+    const unsaid = rest.filter((l) => !said.has(l.id));
+    const names = unsaid.slice(0, 2).map((l) => lower(clean(l.title)));
     parts.push(light
-      ? { key: "later", title: "Can wait till Monday", spoken: [`${cap(n(rest.length, "thing"))} can wait till Monday, like ${list(names)}.`], md: rest.slice(0, 8).map((l) => `- ${clean(l.title)}`) }
-      : { key: "later", title: "Also on your list", spoken: [`Also on your list: ${list(names)}${rest.length > 2 ? `, plus ${rest.length - 2} more` : ""}.`], md: rest.slice(0, 8).map(bullet) });
+      ? { key: "later", title: "Can wait till Monday", spoken: [`${cap(n(rest.length, "thing"))} can wait till Monday${names.length ? `, like ${list(names)}` : ""}.`], md: rest.slice(0, 8).map((l) => `- ${clean(l.title)}`) }
+      : { key: "later", title: "Also on your list", spoken: [names.length ? `Also on your list: ${list(names)}${rest.length > names.length ? `, plus ${rest.length - names.length} more` : ""}.` : `${cap(n(rest.length, "more thing"))} ${rest.length === 1 ? "is" : "are"} on your list.`], md: rest.slice(0, 8).map(bullet) });
   }
 
   // 6. Waiting on others, and 7. what was handled. The weekend skips the detail.
@@ -174,11 +206,11 @@ async function buildBrief() {
   if (wait.length && m.key !== "weekend" && m.key !== "sunday_evening") {
     parts.push({ key: "waiting", title: "Waiting on others", spoken: [`You're waiting on ${wait.slice(0, 3).join("; ")}.`], md: wait.map((w) => `- ${w}`) });
   }
-  const done = [...finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^Claude: /, "Claude finished ")}${f.did ? `: ${clean(f.did)}` : ""}`), ...handled.map((h) => clean(h.summary))];
+  const done = [...finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "$1 finished ")}${f.did ? `: ${clean(f.did)}` : ""}`), ...handled.map((h) => clean(h.summary))];
   if (done.length) {
     parts.push(light
       ? { key: "handled", title: "Handled", spoken: [`I handled ${n(done.length, "thing")} quietly.`], md: done.map((d) => `- ${d}`) }
-      : { key: "handled", title: "Handled", spoken: [`${finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^Claude: /, "Claude finished ")}${f.did ? `: ${clean(f.did)}` : ""}.`).join(" ")}${handled.length ? `${finished.length ? " " : ""}I handled the rest. ${handled.map((h) => clean(h.summary)).join(". ")}.` : ""}`.trim()], md: done.map((d) => `- ${d}`) });
+      : { key: "handled", title: "Handled", spoken: [handledSpoken(finished, handled)], md: done.map((d) => `- ${d}`) });
   }
 
   const headline = needs.length ? `${needs.length} ${needs.length === 1 ? "thing needs" : "things need"} you.` : "Nothing needs you.";
@@ -251,6 +283,6 @@ export async function sinceBrief(at: Date) {
   return sql()<{ title: string; counterparty: string | null; source: string | null }[]>`
     select title, counterparty, source from loops
     where user_id = ${USER_ID} and first_seen_at > ${at} and status in ('open','waiting')
-      and not (source = 'claude' and kind = 'fyi')
+      and not (source in ('claude','codex') and kind = 'fyi')
     order by first_seen_at desc limit 20`;
 }

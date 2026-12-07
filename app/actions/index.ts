@@ -222,13 +222,11 @@ export async function makeAudio(formData: FormData) {
 
 export async function refreshBrief() {
   const { composeBrief } = await import("@/lib/compose");
-  const id = await composeBrief();
-  const [b] = await sql()<{ spoken_text: string | null }[]>`select spoken_text from briefs where id = ${id}`;
-  if (b?.spoken_text) {
-    const { synthesize } = await import("@/lib/audio");
-    await synthesize(id, b.spoken_text).catch(() => false);
-  }
+  // Only write it; the page voices the newest brief in the background and shows "Voicing…" meanwhile.
+  // (Voicing here too raced the background voice and left Monday's 8:53 brief with no audio.)
+  await composeBrief();
   revalidatePath("/");
+  revalidatePath("/brief");
 }
 
 export async function testAlert() {

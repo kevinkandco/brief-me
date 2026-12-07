@@ -1,8 +1,6 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { useFormStatus } from "react-dom";
-import { refreshBrief } from "./actions";
 
 const fmt = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "");
 
@@ -12,26 +10,6 @@ const SkipIcon = ({ back }: { back?: boolean }) => (
   <svg width="12" height="12" viewBox="0 0 24 24" style={back ? { transform: "scaleX(-1)" } : undefined}><path d="M6 5v14l9-7z" fill="currentColor" /><rect x="16" y="5" width="2.5" height="14" rx="1" fill="currentColor" /></svg>
 );
 
-function RefreshStrip({ n, madeAt }: { n: number; madeAt: string }) {
-  const { pending } = useFormStatus();
-  if (pending) {
-    return (
-      <div className="strip">
-        <span className="orb"><span className="spin" /></span>
-        <span className="mono">Writing and voicing a fresh brief…</span>
-      </div>
-    );
-  }
-  if (!n) return null;
-  return (
-    <div className="strip">
-      <span className="orb"><span className="dot" /></span>
-      <span className="mono grow">{n} new since your {madeAt} brief</span>
-      <button className="mono link" type="submit">Refresh →</button>
-    </div>
-  );
-}
-
 export type Mark = { key: string; title: string; frac?: number; at?: number };
 
 /**
@@ -39,7 +17,15 @@ export type Mark = { key: string; title: string; frac?: number; at?: number };
  * split into chapter segments, previous/next skip between chapters (also from the lock screen and
  * headphones, via Media Session), and a chapter list lets you start from any one.
  */
-export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src: string | null; n: number; chapters?: Mark[] }) {
+export function Player(props: { madeAt: string; src: string | null; chapters?: Mark[] }) {
+  // The recording you started is the one you hear to the end. If the brief is rewritten while you
+  // listen (you came back, a check-in landed), the page updates but the audio doesn't jump to the new
+  // version and start over: that's what made Monday's brief sound like it repeated itself.
+  type Take = { madeAt: string; src: string | null; chapters: Mark[] };
+  const incoming: Take = { madeAt: props.madeAt, src: props.src, chapters: props.chapters ?? [] };
+  const [take, setTake] = useState<Take>(incoming);
+  const [waiting, setWaiting] = useState<Take | null>(null);
+  const { madeAt, src, chapters } = take;
   const a = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
@@ -47,13 +33,22 @@ export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src:
   const [rate, setRate] = useState(1);
   const [open, setOpen] = useState(false);
   const started = t > 0 || playing;
+  const [ended, setEnded] = useState(false);
+
+  useEffect(() => {
+    if (incoming.src === take.src) return;
+    if (started && take.src) setWaiting(incoming);
+    else { setTake(incoming); setWaiting(null); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incoming.src]);
+  const playNewer = () => { if (!waiting) return; setTake(waiting); setWaiting(null); setT(0); setD(NaN); setEnded(false); };
 
   useEffect(() => {
     const el = a.current;
     if (!el) return;
-    const on = () => setPlaying(true), off = () => setPlaying(false);
+    const on = () => { setPlaying(true); setEnded(false); }, off = () => setPlaying(false), end = () => { setPlaying(false); setEnded(true); };
     const tu = () => setT(el.currentTime), md = () => setD(el.duration);
-    const ev: [string, () => void][] = [["play", on], ["pause", off], ["ended", off], ["timeupdate", tu], ["loadedmetadata", md], ["durationchange", md]];
+    const ev: [string, () => void][] = [["play", on], ["pause", off], ["ended", end], ["timeupdate", tu], ["loadedmetadata", md], ["durationchange", md]];
     ev.forEach(([k, f]) => el.addEventListener(k, f));
     return () => ev.forEach(([k, f]) => el.removeEventListener(k, f));
   }, [src]);
@@ -107,7 +102,7 @@ export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src:
   );
 
   return (
-    <form action={refreshBrief} className="player">
+    <div className="player">
       {src ? <audio ref={a} src={src} preload="metadata" /> : null}
       {src ? (
         started ? (
@@ -122,8 +117,7 @@ export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src:
         ) : (
           <button type="button" className="strip" onClick={toggle}>
             <span className="orb"><PlayIcon fill="var(--green)" /></span>
-            <span className="mono">Play briefing{len ? ` · ${len}` : ""}{n ? "" : ` · made ${madeAt}`}</span>
-            {n ? <span className="stale">Out of date</span> : null}
+            <span className="mono">Play briefing{len ? ` · ${len}` : ""}</span>
           </button>
         )
       ) : null}
@@ -148,7 +142,12 @@ export function Player({ madeAt, src, n, chapters = [] }: { madeAt: string; src:
           ) : null}
         </div>
       ) : null}
-      <RefreshStrip n={src ? n : Math.max(n, 1)} madeAt={madeAt} />
-    </form>
+      {waiting?.src ? (
+        <p className="newer">
+          {ended ? "That was your " + madeAt + " brief. It has been updated since." : "Your brief was updated while you listened."}
+          {" "}<button type="button" className="link" onClick={playNewer}>{ended ? "Play the new one" : "Switch to it"}</button>
+        </p>
+      ) : null}
+    </div>
   );
 }

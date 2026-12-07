@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { autoRefresh, checkDone, openCheck } from "./actions";
+import { announce } from "./status";
 
 const AWAY_MS = 2 * 60_000; // a quick tab switch isn't "coming back"
 
@@ -33,14 +34,18 @@ export function AutoBrief() {
         if (tries > 40) stop(); // ~10 minutes, then give up quietly
       }, 15_000);
     };
-    const stop = () => { if (waiting.current) clearInterval(waiting.current); waiting.current = null; };
+    const stop = () => { if (waiting.current) clearInterval(waiting.current); waiting.current = null; announce("idle"); };
     const go = async () => {
       if (busy.current || document.visibilityState !== "visible") return;
       busy.current = true;
+      announce("updating");
       try {
         const [brief, check] = await Promise.all([autoRefresh("open").catch(() => null), openCheck().catch(() => null)]);
         if (brief?.state === "composed") router.refresh();
-        if (check?.state === "checking") watchCheck(check.last);
+        if (check?.state === "checking") { announce("checking"); watchCheck(check.last); }
+        else announce("idle");
+      } catch {
+        announce("idle");
       } finally {
         busy.current = false;
       }

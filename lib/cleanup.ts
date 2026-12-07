@@ -98,8 +98,9 @@ export async function inboxState() {
        and count(*) filter (where status = 'archived' and archived_by = 'kevin') >= ${TRUST_AFTER}`;
   const canAll = accounts.length > 0 && accounts.every((a) => a.canArchive);
   const rules = rulesOf(profile), keep = keepOf(profile);
-  // The backlog: everything waiting that Kevin's rules cover (or that he approved before Gmail allowed it).
-  const pending = rows.filter((r) => r.status === "suggested" && !keep.has(r.sender) && (r.archived_by === "kevin" || (mode === "earn" && rules[r.kind])));
+  // Archives Kevin approved before Gmail allowed it: do them now that it does. (The rest of the backlog
+  // waits for his one "Clear these now" tap, so he can pick exceptions first; new mail follows the rules.)
+  const pending = rows.filter((r) => r.status === "suggested" && !keep.has(r.sender) && r.archived_by === "kevin");
   if (pending.length && accounts.some((a) => a.canArchive)) {
     const { after } = await import("next/server");
     after(async () => { for (const r of pending.slice(0, 60)) await applyRule(r).catch(() => null); });
@@ -143,6 +144,23 @@ async function applyRule(r: Cleanup) {
   if (!(await canArchive(r.account))) return;
   await archiveThread(r.thread_id, r.account);
   await sql()`update cleanups set status = 'archived', archived_by = coalesce(archived_by, 'brief_me'), acted_at = now() where id = ${r.id} and status = 'suggested'`;
+}
+
+/** "Clear these now": archive everything waiting that the rules cover, except kept senders. */
+export async function clearBacklog() {
+  const p = await getProfile();
+  const rules = rulesOf(p), keep = keepOf(p);
+  const rows = await sql()<Cleanup[]>`select * from cleanups where user_id = ${USER_ID} and status = 'suggested' order by created_at desc limit 200`;
+  let n = 0;
+  for (const r of rows) {
+    if (keep.has(r.sender) || !rules[r.kind]) continue;
+    if (!(await canArchive(r.account))) continue;
+    await archiveThread(r.thread_id, r.account);
+    // He tapped it, so it reads "you archived it".
+    await sql()`update cleanups set status = 'archived', archived_by = 'kevin', acted_at = now() where id = ${r.id} and status = 'suggested'`;
+    n++;
+  }
+  return n;
 }
 
 /** Turn a kind of bulk mail on or off. */

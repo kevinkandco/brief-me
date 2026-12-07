@@ -1134,3 +1134,4 @@ html[data-theme=dark] .mb-back{background:#fff;color:#0b0f11}
 .know .bring-c .btn{align-self:flex-start}
 .know .bring-row{display:flex;align-items:center;gap:8px}
 .know .bring-row .copyline{flex:1;min-width:0}
+.ib .undo.strong{font-weight:600}

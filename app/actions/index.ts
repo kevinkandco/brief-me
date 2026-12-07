@@ -347,6 +347,12 @@ export async function inboxRule(kind: "newsletter" | "receipt" | "notification" 
   return { ok: true };
 }
 
+export async function inboxClearNow() {
+  const { clearBacklog } = await import("@/lib/cleanup");
+  try { const n = await clearBacklog(); revalidatePath("/brief"); return { ok: true, n }; }
+  catch { return { ok: false, n: 0, error: "Couldn't clear them. Try again in a minute." }; }
+}
+
 export async function inboxKeep(sender: string, on: boolean) {
   const { setInboxKeep } = await import("@/lib/cleanup");
   try { await setInboxKeep(sender, on); } catch { return { ok: false, error: "Couldn't save that. Try again in a minute." }; }

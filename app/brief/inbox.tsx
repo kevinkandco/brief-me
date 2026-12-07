@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { cleanupAct, inboxKeep, inboxRule } from "../actions";
+import { cleanupAct, inboxClearNow, inboxKeep, inboxRule } from "../actions";
 
 export type InboxRow = { id: string; sender: string; who: string; subject: string; kind: string; kindKey: string; reason: string | null; url: string | null; when: string; by?: "kevin" | "brief_me" | null };
 type Kind = "newsletter" | "notification" | "receipt" | "promo";
@@ -24,6 +24,7 @@ export function Inbox({ mode, rules: initialRules, keep: initialKeep, suggested,
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const [more, setMore] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [cleared, setCleared] = useState<number | null>(null);
   const [, start] = useTransition();
   const blocked = !canArchive && reconnect.length > 0;
   const applies = mode === "earn";
@@ -38,6 +39,10 @@ export function Inbox({ mode, rules: initialRules, keep: initialKeep, suggested,
     setKeep((s) => { const n = new Set(s); if (on) n.add(sender); else n.delete(sender); return n; });
     start(async () => { const r = await inboxKeep(sender, on); if (!r.ok) setErr(r.error ?? null); });
   };
+  const clearNow = () => start(async () => {
+    const r = await inboxClearNow();
+    if (!r.ok) setErr(r.error ?? null); else setCleared(r.n);
+  });
   const undo = (id: string) => {
     setUndone((s) => new Set(s).add(id));
     start(async () => { const r = await cleanupAct([id], "undo"); if (r.error) setErr(r.error); });
@@ -98,8 +103,12 @@ export function Inbox({ mode, rules: initialRules, keep: initialKeep, suggested,
           </div>
         ) : null}
 
+        {applies && !blocked && covered.length && cleared === null ? (
+          <p className="ib-todo">New bulk mail follows these rules on its own. <button type="button" className="undo strong" onClick={clearNow}>Clear the {covered.length} waiting now</button></p>
+        ) : null}
+        {cleared !== null ? <p className="ib-todo">Cleared {cleared}. They&apos;re under Brief Me/Cleared, and you can undo any of them below for {undoDays} days.</p> : null}
         {blocked && applies ? (
-          <p className="ib-todo">Reconnect Gmail in <a href="/settings?live=1#inbox">Settings</a> and I&apos;ll start with {covered.length === 1 ? "this one" : `these ${covered.length}`}. Google asks once more because archiving needs one extra permission.</p>
+          <p className="ib-todo">Reconnect Gmail in <a href="/settings?live=1#inbox">Settings</a> and I&apos;ll take it from there. Google asks once more because archiving needs one extra permission.</p>
         ) : null}
 
         {recent.length ? (

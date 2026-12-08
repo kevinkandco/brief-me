@@ -560,3 +560,35 @@ export async function undoLesson(id: string) {
   revalidatePath("/learn");
   return { ok: true };
 }
+
+/** Music in modes (Spotify). Pause / play / pick from the mode screen; defaults from Settings. */
+export async function musicAction(formData: FormData) {
+  const m = await import("@/lib/spotify");
+  const op = String(formData.get("op") ?? "");
+  const mode = String(formData.get("mode") ?? "focus");
+  if (op === "pause") await m.musicPause();
+  else if (op === "play") await m.musicPlay(mode);
+  else if (op === "pick") {
+    const uri = String(formData.get("uri") ?? "");
+    if (uri.startsWith("spotify:")) await m.musicPlay(mode, { uri, name: String(formData.get("name") ?? "").slice(0, 120), sub: String(formData.get("sub") ?? "").slice(0, 120) || null });
+  }
+  revalidatePath("/");
+}
+
+export async function musicSearch(q: string) {
+  const { searchMusic } = await import("@/lib/spotify");
+  return searchMusic(String(q).slice(0, 100)).catch(() => []);
+}
+
+export async function musicDefaults(formData: FormData) {
+  const m = await import("@/lib/spotify");
+  if (formData.get("op") === "disconnect") { await m.disconnectSpotify(); revalidatePath("/settings"); return; }
+  for (const which of ["focus", "away"] as const) {
+    if (!formData.has(which)) continue;
+    const v = String(formData.get(which) ?? "");
+    if (!v) { await m.setDefault(which, null); continue; }
+    const [uri, name, sub] = v.split("\u001f");
+    if (uri?.startsWith("spotify:")) await m.setDefault(which, { uri, name: name ?? "", sub: sub || null });
+  }
+  revalidatePath("/settings");
+}

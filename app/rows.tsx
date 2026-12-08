@@ -32,6 +32,10 @@ export type RowItem = {
     captured?: { said?: string; via?: string; at?: string; pending?: boolean }; filed?: { tool?: string; url?: string; when?: string };
     /** Held for the right moment: when it comes back, and why then. */
     resurface?: { at?: string; reason?: string };
+    /** Where to focus: the check-in's pick (rank 1-3) with the reason, and when it was made. */
+    focus?: { rank?: number; why?: string; at?: string };
+    /** Slipping: going stale, with one line on how ("Nothing sent in 2 weeks"). */
+    slipping?: { why?: string; days?: number } | boolean;
     /** Linked task in Kevin's task tool (any connected task tool). */
     task?: { source?: string; id?: string; title?: string; url?: string; timebox?: { start?: string; end?: string } }; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean };
     /** Claude work: where it runs (a project thread, a cloud session, or Claude Code on the Mac). */

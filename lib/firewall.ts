@@ -250,7 +250,7 @@ export async function scorecard(days = 7): Promise<Scorecard | null> {
 // ---- Task tools: plan and timebox ----------------------------------------------------------------
 
 export type Timebox = { title: string; start: string; end: string; source: string; task_id?: string | null; url?: string | null };
-export type PlanTask = { id?: string; title: string; done?: boolean; timebox?: { start: string; end: string } | null; rolled_over_days?: number; objective?: string | null; minutes_planned?: number | null; minutes_spent?: number | null; url?: string | null; notes?: string | null; linked?: { kind: string; url?: string; title?: string; state?: string }[] };
+export type PlanTask = { id?: string; title: string; done?: boolean; timebox?: { start: string; end: string } | null; rolled_over_days?: number; objective?: string | null; minutes_planned?: number | null; minutes_spent?: number | null; project?: string | null; url?: string | null; notes?: string | null; linked?: { kind: string; url?: string; title?: string; state?: string }[] };
 export type Plan = { tasks?: PlanTask[]; timeboxes?: Timebox[]; objectives?: { title: string; id?: string }[]; docs?: { title: string; url?: string; edited_at?: string; by?: string }[]; note?: string };
 
 export async function savePlan(source: string, day: string, plan: Plan) {

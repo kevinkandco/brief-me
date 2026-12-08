@@ -8,6 +8,8 @@ import { Rows } from "../rows";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { ModeDock } from "../dock";
+import { TimeLine } from "./time";
+import { focusRank } from "@/lib/focus";
 import { AwayBlock } from "../receipt";
 import { BriefStatus } from "../status";
 import { Scorecard } from "../scorecard";
@@ -43,7 +45,7 @@ const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried:
 export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string }> }) {
   const { v, back, log } = await searchParams;
   const t = await loadToday();
-  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, ahead, name, away } = t;
+  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, ahead, slipping, focus, time, name, away } = t;
   const onLog = log !== undefined || !!v;
 
   const tabs = (
@@ -154,7 +156,11 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const urgentNow = (i: (typeof marked)[number]) => i.urgency === "now" || i.urgency === "today";
   const firstUp = light ? marked.filter(urgentNow) : marked;
   const canWait = light ? marked.filter((i) => !urgentNow(i)) : [];
-  const firstLabel = moment.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can\u2019t wait" : "Needs you";
+  const firstLabel = moment.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can\u2019t wait" : "Where to focus";
+  // Where to focus: the check-in's picks (each with its reason), else the top three. The rest follows.
+  const picked = firstUp.filter((i) => focusRank(i.context) !== null).slice(0, 3);
+  const focusRows = (picked.length ? picked : firstUp.slice(0, 3)).map((i) => i.context?.focus?.why ? { ...i, summary: i.context.focus.why } : i);
+  const alsoRows = firstUp.filter((i) => !focusRows.some((f) => f.id === i.id));
   const aheadLabel = moment.key === "monday_morning" || moment.key === "sunday_evening" ? "Your week ahead" : moment.key === "friday_wrap" ? "Coming up, incl. the weekend" : "Coming up";
   const KEV = "^(Done |Draft approved |Not important \\(you said)";
   const [week] = moment.key === "friday_wrap" && moment.recapFrom ? await sql()<{ mine: number; auto: number; quiet: number }[]>`
@@ -177,7 +183,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           brief ? `${isToday(brief.created_at) ? made : tabLabel(brief.created_at)} brief` : null,
         ].filter(Boolean).join(" · ")} <span className="live sm" /></div>
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>
+        {focus ? <p className="b-focus">{focus.line}</p> : <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>}
         <BriefStatus madeAt={made || null} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
           voicing={!!brief && !brief.has_audio && !!brief.spoken_text && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
         {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
@@ -198,15 +204,22 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       ) : null}
 
       <section className="lb" id="ch-needs">
-        <div className="b-label">{firstLabel} <span className="n">{firstUp.length}</span></div>
+        <div className="b-label">{firstLabel} <span className="n">{focusRows.length}</span></div>
         {(() => {
           const bits = [peopleWaiting.length + agents.length && `${peopleWaiting.length + agents.length} waiting on others`, resolved.length && `${resolved.length} resolved`, since && changes.length && [nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(", ")].filter(Boolean);
           return bits.length ? <p className="b-digest">{bits.join(" · ")}</p> : null;
         })()}
-        {firstUp.length ? (
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={firstUp} />
+        {focusRows.length ? (
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={focusRows} />
         ) : <p className="hint">{light && canWait.length ? "Nothing that can\u2019t wait. The rest is below, for Monday." : "You\u2019re clear."}</p>}
       </section>
+      {time ? <TimeLine t={time} /> : null}
+      {alsoRows.length ? (
+        <section className="lb" id="ch-also">
+          <div className="b-label">Also needs you <span className="n">{alsoRows.length}</span></div>
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={alsoRows} />
+        </section>
+      ) : null}
 
       {week ? (
         <section className="lb" id="ch-week">
@@ -227,6 +240,17 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         </section>
       ) : null}
 
+      {slipping.length ? (
+        <section className="lb" id="ch-slipping">
+          <div className="b-label">Slipping <span className="n">{slipping.length}</span></div>
+          <p className="b-digest">Going stale. Open one to make it smaller, hand it off, move it or drop it.</p>
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={withPeople(decorate(slipping)).map((i) => {
+            const sl = typeof i.context?.slipping === "object" ? i.context.slipping : null;
+            const why = sl?.why ?? i.context?.inferred?.evidence;
+            return why ? { ...i, summary: why } : i;
+          })} />
+        </section>
+      ) : null}
       {canWait.length ? (
         <section className="lb" id="ch-later">
           <div className="b-label">Can wait till Monday <span className="n">{canWait.length}</span></div>

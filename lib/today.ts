@@ -5,6 +5,7 @@ import { awayState, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
+import { focusRank, isSlipping, latestFocus, latestTime } from "@/lib/focus";
 import { AGENT_LABEL, currentTimebox, dispatchesFor, nextBlindPair, runningDispatches, scorecard } from "@/lib/firewall";
 
 export const TZ = "America/Los_Angeles";
@@ -98,15 +99,20 @@ export async function loadToday() {
   const isAgent = (i: { source: string | null }) => i.source === "claude" || i.source === "codex";
   const isAhead = (i: RowItem) => !!i.context?.ahead;
   const aheadAt = (i: RowItem) => new Date(i.context?.meeting?.start ?? i.context?.conflict?.when ?? i.context?.promise?.due ?? "2999-01-01").getTime();
+  // Where to focus: the check-in's top picks lead the list, whatever kind of item they are.
+  const focused = (i: RowItem) => focusRank(i.context) !== null;
+  // Slipping: tasks and threads going stale. Shown on their own, not as "coming up".
+  const slipping = grouped.filter((i) => !focused(i) && isSlipping(i.context) && !(isAgent(i) && i.kind === "fyi"));
   // Looking around corners: meetings to prep, clashes, and things Kevin said he'd do. Soonest first.
-  const ahead = grouped.filter(isAhead).sort((a, b) => aheadAt(a) - aheadAt(b));
-  const items = grouped.filter((i) => !isAhead(i) && !(isAgent(i) && i.kind === "fyi"));
+  const ahead = grouped.filter((i) => isAhead(i) && !focused(i) && !isSlipping(i.context)).sort((a, b) => aheadAt(a) - aheadAt(b));
+  const items = grouped.filter((i) => (focused(i) || (!isAhead(i) && !isSlipping(i.context))) && !(isAgent(i) && i.kind === "fyi"))
+    .sort((a, b) => (focusRank(a.context) ?? 99) - (focusRank(b.context) ?? 99));
   // The next meeting that has prep, within 3 hours, for the calm home's nudge.
   const upNext = ahead.find((i) => i.context?.ahead === "meeting" && i.context.meeting?.start && aheadAt(i) > Date.now() && aheadAt(i) - Date.now() < 3 * 3600_000) ?? null;
   const agentMoving = grouped.filter((i) => isAgent(i) && i.kind === "fyi");
   const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
 
-  const [running, timebox, score, blind] = await Promise.all([runningDispatches(), currentTimebox(), scorecard(7), nextBlindPair()]);
+  const [running, timebox, score, blind, focus, time] = await Promise.all([runningDispatches(), currentTimebox(), scorecard(7), nextBlindPair(), latestFocus(), latestTime()]);
   // Agent work finished while Kevin was away, for the away receipt.
   const agentDone = away && !away.live
     ? (await db<{ result: string | null; task: string }[]>`
@@ -125,7 +131,7 @@ export async function loadToday() {
   const closedAll = closed;
 
   return {
-    versions, closedAll, agentMoving, ahead, upNext, timebox, score, blind, agentDone,
+    versions, closedAll, agentMoving, ahead, slipping, focus, time, upNext, timebox, score, blind, agentDone,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
     filtered, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),

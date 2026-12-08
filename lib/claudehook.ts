@@ -27,8 +27,12 @@ export type HookEvent = {
   session_title?: string;
   /** Codex PermissionRequest */
   tool_name?: string;
-  tool_input?: { description?: string | null; command?: unknown } | null;
+  tool_input?: { description?: string | null; command?: unknown; file_path?: string; url?: string } | null;
+  /** Stop: true when Claude is already continuing because of a stop hook. */
+  stop_hook_active?: boolean;
 };
+/** What a held hook should wait for, when Brief Me is holding it for Kevin's tap (see /api/claude-hook). */
+export type Hold = { key: string; at: string; kind: "permission" | "question"; loopId: string };
 export type Agent = "claude" | "codex";
 
 const clip = (s: string, n: number) => {
@@ -51,7 +55,18 @@ const firstSentences = (t: string, n = 2) => clip(t.split(/(?<=[.!?])\s+/).slice
 
 const NEEDS = new Set(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]);
 
-export async function ingestHook(e: HookEvent, agent: Agent = "claude"): Promise<{ ok: boolean; did: string }> {
+/** One line for what a tool wants to do, from a PermissionRequest. */
+function toolWhat(e: HookEvent): string {
+  const i = e.tool_input ?? {};
+  const cmd = typeof i.command === "string" ? i.command : "";
+  return clip(i.description || (cmd ? `run ${cmd}` : "") || (i.file_path ? `${e.tool_name === "Read" ? "read" : "change"} ${i.file_path.split("/").slice(-2).join("/")}` : "") || (i.url ? `open ${i.url}` : "") || `use ${e.tool_name || "a tool"}`, 120);
+}
+
+/**
+ * hold: Kevin is away, so the route keeps this hook open for a few minutes and he can answer from Brief Me.
+ * Only PermissionRequest and a Stop that ends on a question are held. Everything else returns at once.
+ */
+export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { hold?: boolean; holdMs?: number } = {}): Promise<{ ok: boolean; did: string; hold?: Hold }> {
   const sid = e.session_id?.trim();
   const ev = e.hook_event_name;
   if (!sid || !ev || !/^[\w-]{6,80}$/.test(sid)) return { ok: false, did: "missing session" };
@@ -86,7 +101,7 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude"): Promise
     const p = clip(r.text ? (r.relayed ? `From another session: ${r.text}` : r.text) : "", 400);
     if (!p) return { ok: true, did: "skipped markup-only prompt" };
     // Kevin just answered or asked: Claude owes him now. Clear any open question.
-    await upsert("they_owe", "waiting", clip(p, 90), { asked: p, needs: "", next: `${AG} is working on it`, ...(cur ? { change: `You asked: ${clip(p, 120)}`, change_at: now } : {}) }, null);
+    await upsert("they_owe", "waiting", clip(p, 90), { asked: p, needs: "", next: `${AG} is working on it`, mac_ask: null, ...(cur ? { change: `You asked: ${clip(p, 120)}`, change_at: now } : {}) }, null);
     return { ok: true, did: "working" };
   }
 
@@ -95,8 +110,16 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude"): Promise
     if (!msg.trim() && !cur) return { ok: true, did: "nothing to show" };
     const q = msg ? endingQuestion(msg) : null;
     if (q) {
-      await upsert("you_owe", "open", `Answer ${AG}: ${clip(q, 110)}`, { needs: clip(q, 280), did: firstSentences(msg), next: `${AG} waits for your answer in ${TOOL} on your Mac`, change: `${AG} asked you something`, change_at: now }, clip(msg, 600));
-      return { ok: true, did: "question" };
+      const hold = opts.hold && !e.stop_hook_active;
+      const ask = hold ? { kind: "question", at: now, until: new Date(Date.now() + (opts.holdMs ?? 0)).toISOString() } : null;
+      await upsert("you_owe", "open", `Answer ${AG}: ${clip(q, 110)}`, {
+        needs: clip(q, 280), did: firstSentences(msg), change: `${AG} asked you something`, change_at: now,
+        next: hold ? `${AG} waits a few minutes for your reply here, then asks on your Mac` : `${AG} waits for your answer in ${TOOL} on your Mac`,
+        ...(ask ? { mac_ask: ask } : {}),
+      }, clip(msg, 600));
+      if (!ask) return { ok: true, did: "question" };
+      const [row] = await db<{ id: string }[]>`select id from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
+      return { ok: true, did: "question (held)", hold: { key, at: now, kind: "question", loopId: row.id } };
     }
     // A finished turn with no question: Claude delivered. Show it under Handled as Claude's own work.
     if (!cur) await upsert("they_owe", "waiting", asked ? clip(asked, 90) : `Session in ${name}`, {}, null);
@@ -107,10 +130,17 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude"): Promise
   }
 
   if (ev === "PermissionRequest") {
-    // Codex is about to ask for approval. Brief Me never decides it; it only tells Kevin.
-    const what = clip(e.tool_input?.description || e.tool_name || "run a tool", 120);
-    await upsert("you_owe", "open", clip(`Approve in ${TOOL}: ${what}`, 120), { needs: `Approve: ${what}`, next: `${AG} is paused until you answer in ${TOOL} on your Mac`, change: `${AG} asked to ${what}`, change_at: now }, asked ? `You asked: ${clip(asked, 200)}` : null);
-    return { ok: true, did: "needs you" };
+    // About to ask for approval. Brief Me never decides it. While Kevin is away it can carry his tap to Claude Code.
+    const what = toolWhat(e);
+    const ask = opts.hold ? { kind: "permission", at: now, until: new Date(Date.now() + (opts.holdMs ?? 0)).toISOString(), what } : null;
+    await upsert("you_owe", "open", clip(`Approve in ${TOOL}: ${what}`, 120), {
+      needs: `Approve: ${what}`, change: `${AG} asked to ${what}`, change_at: now,
+      next: ask ? `${AG} waits a few minutes for your answer here, then asks on your Mac` : `${AG} is paused until you answer in ${TOOL} on your Mac`,
+      ...(ask ? { mac_ask: ask } : {}),
+    }, asked ? `You asked: ${clip(asked, 200)}` : null);
+    if (!ask) return { ok: true, did: "needs you" };
+    const [row] = await db<{ id: string }[]>`select id from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
+    return { ok: true, did: "needs you (held)", hold: { key, at: now, kind: "permission", loopId: row.id } };
   }
 
   if (ev === "Notification") {
@@ -130,4 +160,38 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude"): Promise
     return { ok: true, did: "ended" };
   }
   return { ok: true, did: `ignored ${ev}` };
+}
+
+/**
+ * Kevin answered a held item from Brief Me. Record it as his doing (never Brief Me's) and build the hook
+ * response Claude Code expects. The text Claude sees says plainly that it came from Kevin through Brief Me.
+ */
+export async function settleHeld(h: Hold, ans: { kind: "allow" | "deny" | "reply"; text?: string }): Promise<Record<string, unknown>> {
+  const db = sql();
+  const now = new Date().toISOString();
+  const [l] = await db<{ title: string; context: { mac_ask?: { what?: string } } | null }[]>`select title, context from loops where id = ${h.loopId}`;
+  const what = l?.context?.mac_ask?.what ?? "that step";
+  const said = ans.text?.trim() ?? "";
+  const line =
+    h.kind === "question" ? `You replied to Claude Code from Brief Me: ${clip(said, 120)}`
+    : ans.kind === "allow" ? `You allowed Claude Code to ${what}, from Brief Me`
+    : said ? `You said no to Claude Code (${what}) from Brief Me: ${clip(said, 100)}`
+    : `You said no to Claude Code (${what}), from Brief Me`;
+  await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null, last_seen_at = now(),
+    context = (coalesce(context, '{}'::jsonb) - 'mac_ask' - 'mac_answer') || ${db.json({ needs: "", next: "Claude is working on it", change: line, change_at: now, ...(said ? { asked: said } : {}) } as Record<string, string>)}
+    where id = ${h.loopId}`;
+  await db`insert into actions (user_id, loop_id, action, via, note, snapshot)
+           values (${USER_ID}, ${h.loopId}, 'waiting', 'app', ${line}, ${db.json({ title: l?.title ?? "", answer: ans.kind })})`.catch(() => null);
+  await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${line}, ${h.loopId}, 'claude')`.catch(() => null);
+
+  if (h.kind === "question") {
+    return { hookSpecificOutput: { hookEventName: "Stop", additionalContext: `Kevin answered from his phone, through Brief Me: ${said}` } };
+  }
+  if (ans.kind === "allow") return { hookSpecificOutput: { hookEventName: "PermissionRequest", decision: { behavior: "allow" } } };
+  return {
+    hookSpecificOutput: {
+      hookEventName: "PermissionRequest",
+      decision: { behavior: "deny", message: said ? `Kevin said no from his phone, through Brief Me: ${said}` : "Kevin said no from his phone, through Brief Me. Don't retry this step; wait for him." },
+    },
+  };
 }

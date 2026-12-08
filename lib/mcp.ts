@@ -7,6 +7,7 @@ import { classifyItems, DECISION_MODEL, BUCKETS } from "./classify";
 import { ACTIONS, addLesson, applyAction, forgetLesson, getLessons, getQueue, getWaiting, gradeCall, learningStats, ungradedCalls } from "./triage";
 import { TRIAGE_UI, triageWidgetHtml } from "./triage-widget";
 import { knowledgeText, listKnowledge, suggest, suggestFromSignals, type Suggestion } from "./knowledge";
+import { saveFocus } from "./focus";
 import { CALLS, capture, currentTimebox, dispatchRecord, recordShadowRun, runningDispatches, savePlan, scorecard, todaysPlans } from "./firewall";
 
 const json = (data: unknown) => ({
@@ -221,7 +222,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Suggest mail to clear from the inbox",
       description:
-        "Gmail threads still in the inbox that are bulk or automated (newsletters, receipts and order/shipping notices, automated notifications, promotions) and need nothing from the user. They appear in the brief as 'I'd archive these' with Archive and Keep buttons; the app does the archiving (out of the inbox + a 'Brief Me/Cleared' label, never deleted) and earns per-sender autonomy from the user's taps. Never suggest mail a real person wrote to them, anything with a question or deadline, security alerts, or bills to pay. It archives right away only for senders the user has already approved enough times; everything else waits for their tap.",
+        "Gmail threads still in the inbox that are bulk or automated (newsletters, receipts and order/shipping notices, automated notifications, promotions) and need nothing from the user. The app archives them under the user's own rules (which kinds of bulk mail to clear, and senders to always keep): out of the inbox + a 'Brief Me/Cleared' label, never deleted, undoable for 7 days. Never suggest mail a real person wrote to them, anything with a question or deadline, security alerts, or bills to pay.",
       inputSchema: {
         threads: z
           .array(
@@ -682,6 +683,7 @@ export function registerTools(server: McpServer) {
             timebox: z.object({ start: z.string(), end: z.string() }).nullable().optional(),
             rolled_over_days: z.number().optional(), objective: z.string().nullable().optional(),
             minutes_planned: z.number().nullable().optional(), minutes_spent: z.number().nullable().optional(),
+            project: z.string().nullable().optional(),
             url: z.string().nullable().optional(), notes: z.string().nullable().optional(),
             linked: z.array(z.object({ kind: z.string(), url: z.string().optional(), title: z.string().optional(), state: z.string().optional() })).optional(),
           })).optional(),
@@ -693,6 +695,27 @@ export function registerTools(server: McpServer) {
       },
     },
     async ({ source, day, plan }) => { await savePlan(source, day, plan); return json({ ok: true, timebox_now: await currentTimebox() }); }
+  );
+
+  server.registerTool(
+    "set_focus",
+    {
+      title: "Say where the user should focus",
+      description:
+        "After reading everything (what the user is doing, what's coming in, what's coming up, what's slipping, across every connected tool), make the focus call the brief opens with: one plain sentence on where their attention should go today and why, up to 3 ranked items (existing loop ids; upsert a loop first for a task or thread that isn't one yet) each with a one-line reason, what's slipping, and where their time went lately. Replaces the previous call. Never edits the user's task tool.",
+      inputSchema: {
+        line: z.string().min(1).max(220).describe("The focus call, shown under the greeting and said first: \"Today's about the Sound raise. It's been slipping for a week.\" Plain, direct, no em dashes."),
+        spoken: z.string().max(400).optional().describe("One or two extra sentences for the audio only, e.g. what the time picture shows."),
+        items: z.array(z.object({ loop_id: z.string().uuid(), rank: z.number().int().min(1).max(3), why: z.string().min(1).max(160) })).max(3),
+        slipping: z.array(z.object({ loop_id: z.string().uuid(), why: z.string().min(1).max(160).describe("How it's going stale: \"Nothing sent in 2 weeks.\""), days: z.number().int().optional() })).max(8).optional(),
+        time: z.object({
+          summary: z.string().min(1).max(200).describe("One sentence: \"Brief Me 9h, personal 2h. The Sound got none, and you marked fundraising Always.\""),
+          since: z.string().optional().describe("ISO start of the window"),
+          buckets: z.array(z.object({ label: z.string(), hours: z.number().min(0), always: z.boolean().optional() })).max(6),
+        }).optional(),
+      },
+    },
+    async (input) => json(await saveFocus(input))
   );
 
   server.registerTool(

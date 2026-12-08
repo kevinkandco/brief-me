@@ -3,6 +3,7 @@ import { sql, USER_ID } from "./db";
 import { briefFrame } from "./framing";
 import { awaySentence, calendarWhileAway, phrase, type Away } from "./calendar";
 import { ptAt, waitsForMonday, type Chapter, type ChapterKey } from "./week";
+import { focusRank, isSlipping, latestFocus, type FocusMark } from "./focus";
 
 const TZ = "America/Los_Angeles";
 const who = (c: string | null) => (c ?? "").replace(/^(Claude|Codex): /, "$1, on ");
@@ -11,6 +12,7 @@ const clean = (s: string | null | undefined) => (s ?? "").trim().replace(/\s+/g,
 type Ctx = {
   topic?: string; next?: string; did?: string; change?: string; change_at?: string;
   ahead?: string; meeting?: { start?: string }; conflict?: { when?: string }; promise?: { due?: string };
+  focus?: FocusMark; slipping?: { why?: string } | boolean; inferred?: { evidence?: string };
 };
 type L = {
   id: string; title: string; why: string | null; counterparty: string | null; source: string | null; kind: string; urgency: string | null;
@@ -95,15 +97,25 @@ async function buildBrief() {
     seen.add(t);
     return true;
   });
-  const ahead = all.filter((l) => l.context?.ahead).sort((a, b) => aheadAt(a).getTime() - aheadAt(b).getTime());
-  const needs = all.filter((l) => !l.context?.ahead);
+  // Where to focus: the check-in's picks lead, whatever kind of item they are. Slipping items get their own chapter.
+  const focused = (l: L) => focusRank(l.context) !== null;
+  const slipping = all.filter((l) => !focused(l) && isSlipping(l.context) && !((l.source === "claude" || l.source === "codex") && l.kind === "fyi"));
+  const ahead = all.filter((l) => l.context?.ahead && !focused(l) && !isSlipping(l.context)).sort((a, b) => aheadAt(a).getTime() - aheadAt(b).getTime());
+  const needs = all.filter((l) => focused(l) || (!l.context?.ahead && !isSlipping(l.context)))
+    .sort((a, b) => (focusRank(a.context) ?? 99) - (focusRank(b.context) ?? 99));
+  const focusCall = await latestFocus();
   const moving = open.filter((l) => (l.source === "claude" || l.source === "codex") && l.kind === "fyi");
   const light = waitsForMonday(m);
 
   const parts: Part[] = [];
   // The few things that matter most right now (said in chapter 2). Computed first so the other chapters
   // don't read the same item out again: Monday's 8:49 brief named Paul's group four times.
-  const pri = light ? needs.filter(urgent).slice(0, 3) : needs.slice(0, 3);
+  const picked = needs.filter(focused).slice(0, 3);
+  const pri = light ? needs.filter((l) => urgent(l) || focused(l)).slice(0, 3) : picked.length ? picked : needs.slice(0, 3);
+  // A focus pick says why it was picked, in the check-in's words.
+  const why = (l: L) => clean(l.context?.focus?.why) || clean(l.why);
+  const priItem = (l: L) => `${lower(clean(l.title))}${why(l) ? `. ${why(l)}` : ""}`;
+  const priBullet = (l: L) => `- **${clean(l.title)}**${l.counterparty ? ` (${l.counterparty})` : ""}${why(l) ? `. ${why(l)}` : ""}`;
   const rest = needs.filter((l) => !pri.includes(l));
   const said = new Set(pri.map((l) => l.id));
 
@@ -127,7 +139,7 @@ async function buildBrief() {
       const unsaid = fresh.filter((l) => !said.has(l.id));
       const inTop = fresh.length - unsaid.length;
       const named = unsaid.slice(0, 3).map((l) => lower(clean(l.title)));
-      const tail = inTop ? `${named.length ? `, plus ${inTop === 1 ? "one" : inTop} in your top priorities` : `. ${inTop === 1 ? "It's" : "They're"} in your top priorities`}` : "";
+      const tail = inTop ? `${named.length ? `, plus ${inTop === 1 ? "one" : inTop} up top` : `. ${inTop === 1 ? "It's" : "They're"} up top`}` : "";
       sp.push(`${sp.length ? "Meanwhile" : when}, ${n(fresh.length, "new thing")} came in${named.length ? `: ${list(named)}${unsaid.length > 3 ? `, and ${unsaid.length - 3} more` : ""}` : ""}${tail}.`);
       unsaid.slice(0, 3).forEach((l) => said.add(l.id));
       md.push(...fresh.slice(0, 6).map((l) => `- New: ${clean(l.title)}${l.counterparty ? ` (${l.counterparty})` : ""}`));
@@ -144,14 +156,17 @@ async function buildBrief() {
     parts.push({ key: "changed", title, spoken: sp, md });
   }
 
-  // 2. The few things that matter most right now.
+  // 2. The few things that matter most right now. Moved to the front below: the brief opens with the focus.
   {
-    const title = m.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can't wait" : "Top priorities";
+    const title = m.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can't wait" : "Focus";
     const ord = ["First", "Then", "And"];
+    const lead = focusCall ? [clean(focusCall.line) + ".", ...(focusCall.spoken ? [clean(focusCall.spoken) + "."] : [])] : [];
     const sp = pri.length
-      ? [pri.length === 1 ? `The one thing that matters most: ${item(pri[0])}.` : `The ${pri.length} things that matter most.`, ...(pri.length > 1 ? pri.map((l, i) => `${ord[i]}, ${item(l)}.`) : [])]
-      : [m.key === "friday_wrap" ? "Nothing has to happen before the weekend." : light ? "Nothing needs you before Monday." : "Nothing needs you right now."];
-    parts.push({ key: "priorities", title, spoken: sp, md: pri.length ? pri.map(bullet) : ["- Nothing right now."] });
+      ? [...lead, pri.length === 1 ? `The one thing that matters most: ${priItem(pri[0])}.` : focusCall ? "Here's where to put your attention." : `The ${pri.length} things that matter most.`, ...(pri.length > 1 ? pri.map((l, i) => `${ord[i]}, ${priItem(l)}.`) : [])]
+      : [...lead, m.key === "friday_wrap" ? "Nothing has to happen before the weekend." : light ? "Nothing needs you before Monday." : "Nothing needs you right now."];
+    const md = [...(focusCall ? [`_${clean(focusCall.line)}._`] : []), ...(pri.length ? pri.map(priBullet) : ["- Nothing right now."])];
+    // Open with the focus: it goes ahead of what changed.
+    parts.unshift({ key: "priorities", title, spoken: sp, md });
   }
 
   // 3. The week: a recap on Friday, a look ahead on Monday morning and Sunday evening.
@@ -190,6 +205,13 @@ async function buildBrief() {
     const monday = ptAt(new Date(), -3, 0).getTime(); // Friday → Monday 12 AM Pacific
     const wknd = ahead.filter((l) => aheadAt(l).getTime() < monday).slice(0, 3);
     parts.push({ key: "ahead", title: "This weekend", spoken: [wknd.length ? `This weekend: ${wknd.map((l) => `${dayName(aheadAt(l))}, ${lower(clean(l.title))}`).join("; ")}.` : "Nothing's on your calendar this weekend."], md: wknd.length ? wknd.map((l) => `- ${dayName(aheadAt(l))}: ${clean(l.title)}`) : ["- Nothing on the calendar."] });
+  }
+
+  // 4b. Slipping: tasks and threads going stale, said once and short.
+  if (slipping.length && m.key !== "weekend") {
+    const unsaid = slipping.filter((l) => !said.has(l.id)).slice(0, 3);
+    const note = (l: L) => { const sl = l.context?.slipping; return clean(typeof sl === "object" && sl ? sl.why : l.context?.inferred?.evidence); };
+    if (unsaid.length) parts.push({ key: "slipping", title: "Slipping", spoken: [`Slipping: ${list(unsaid.map((l) => lower(clean(l.title))))}.`], md: slipping.slice(0, 6).map((l) => `- **${clean(l.title)}**${note(l) ? `. ${note(l)}` : ""}`) });
   }
 
   // 5. The rest of the list: "can wait till Monday" at the end of the week.

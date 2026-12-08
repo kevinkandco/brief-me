@@ -1075,6 +1075,7 @@ button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!impor
 .pv-list span:nth-child(2){animation-delay:.06s}.pv-list span:nth-child(3){animation-delay:.12s}.pv-list span:nth-child(4){animation-delay:.18s}
 .pv-list span.need{font-size:15px;font-weight:600;color:#fff}
 .pv-list span.more{font-size:13.5px;color:rgba(255,255,255,.5)}
+.pv-list span.small{font-size:13.5px;color:rgba(255,255,255,.6);margin-top:6px;padding-top:12px;border-top:1px solid rgba(255,255,255,.1)}
 .pv-hint{font-size:13px;color:rgba(255,255,255,.5);margin:0}
 
 .pk{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;justify-content:flex-end;animation:fadein .2s ease}

@@ -69,6 +69,14 @@ export async function smartDefault(now = new Date()): Promise<ModeDefault> {
   return { mode: evening || weekend ? "away" : "focus", focus, away };
 }
 
+/** The call right after a focus block ends (within 20 min), so the guard can say why it ends when it does. */
+export async function callAfter(until: Date): Promise<CalEvent | null> {
+  try {
+    const { events } = await calendarWhileAway(until, new Date(until.getTime() + 20 * 60_000));
+    return events.find((e) => !e.allDay && e.kind === "meeting" && e.start.getTime() >= until.getTime()) ?? null;
+  } catch { return null; }
+}
+
 // ---- What you're working on -------------------------------------------------------------------------
 
 export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null };

@@ -4,7 +4,7 @@ import { reportMissed, setMode } from "../actions";
 import { activeMode, getProfile } from "@/lib/db";
 import { learningStats } from "@/lib/triage";
 import { slackStatusReady } from "@/lib/slackstatus";
-import { smartDefault, suggestSmallOn } from "@/lib/modes";
+import { smallThings, smartDefault, suggestSmallOn } from "@/lib/modes";
 import { ModePicker } from "./picker";
 
 export const dynamic = "force-dynamic";
@@ -20,7 +20,8 @@ export default async function Away() {
   const tomorrow = day(1);
   const dow = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles" })).getDay();
   const nextMonday = day(((8 - dow) % 7) || 7);
-  const [d, small] = mode ? [null, true] : await Promise.all([smartDefault(), suggestSmallOn()]);
+  const [d, small, things] = mode ? [null, true, []] : await Promise.all([smartDefault(), suggestSmallOn(), smallThings()]);
+  const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
   const stamp = new Date().toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
 
   return (
@@ -40,6 +41,7 @@ export default async function Away() {
           focus={{ until: d!.focus.until.toISOString(), label: d!.focus.label, reason: d!.focus.reason }}
           away={{ until: d!.away.until ? d!.away.until.toISOString() : "", label: d!.away.label, reason: d!.away.reason }}
           tomorrow={tomorrow} nextMonday={nextMonday} suggestSmall={small} slackReady={slackReady}
+          evening={hour >= 17 || hour < 6} smallN={things.length} smallEx={things[0]?.title ?? null}
         />
       )}
 

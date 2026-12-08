@@ -51,7 +51,7 @@ export function HoldButton({ mode, start, stop }: { mode: string; start: () => v
   );
 }
 
-export function PeekView({ mode, stage, data, label, waitFor }: { mode: string; stage: Stage; data: PeekData; label: string; waitFor: string }) {
+export function PeekView({ mode, stage, data, label, waitFor, small = null }: { mode: string; stage: Stage; data: PeekData; label: string; waitFor: string; small?: string | null }) {
   const { needs, other } = data;
   const came = needs.length + other.length;
   const head = needs.length ? (needs.length === 1 ? "One thing may need you." : `${needs.length} things may need you.`)
@@ -80,6 +80,7 @@ export function PeekView({ mode, stage, data, label, waitFor }: { mode: string; 
       <div className="pv-list">
         {stage === "peek" ? lead.map((r) => <span key={r.id} className={needs.length ? "need" : ""}>{r.title}</span>) : null}
         {stage === "peek" && rest > 0 ? <span className="more">+ {rest} more that can wait</span> : null}
+        {stage === "peek" && small && !needs.length ? <span className="small">If you want something small: {small}</span> : null}
       </div>
       <p className="pv-hint">{stage === "peek" ? `Let go to ${stay}` : `Keep holding to peek · Let go to ${stay}`}</p>
     </div>

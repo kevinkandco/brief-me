@@ -1527,11 +1527,9 @@ html[data-theme=dark] .tr-scrim{background:rgba(0,0,0,.55)}
   .brief-page .lb.fold.mob-only+.lb.fold.mob-only{border-top:1px solid var(--line)}
   .brief-page .lb.fold.mob-only[open]>summary .m{font-size:0}
 }
-/* guard v3: calm drawn scene (app/scene.tsx) instead of a photo. Lighter veil so the motion reads. */
-.guard .g-scene{position:absolute;inset:0;width:100%;height:100%;display:block}
-.guard .g-veil,html[data-theme=dark] .guard .g-veil{background:
-  radial-gradient(120% 70% at 50% 45%,rgba(8,12,14,.05) 0%,rgba(8,12,14,.45) 75%),
-  linear-gradient(180deg,rgba(8,12,14,.25) 0%,rgba(8,12,14,0) 35%,rgba(8,12,14,.4) 80%,rgba(8,12,14,.75) 100%)}
+/* guard v3: original photo + slow drifting mist on a canvas (app/scene.tsx). Keeps the v2 veil. */
+.guard .g-scene{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
+@media (prefers-reduced-motion: reduce){.g-bg{animation:none}}
 
 /* ---- Learning place (/learn, Paper "Learning place (Dec 8)") ---- */
 .learn .lq-meters{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 0 18px}

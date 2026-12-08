@@ -106,3 +106,22 @@ export function AwayBlock({ r, agentDone = [], extra = [] }: { r: Receipt; agent
     </section>
   );
 }
+
+/**
+ * Home's version (Paper: "Calm home, simpler (Dec 8)"): one faint line that opens to the full receipt on tap.
+ * Home stops showing it once Kevin has opened the brief or triaged since coming back.
+ */
+export function AwayLine({ r, briefAt, newSinceBrief, agentDone = [] }: { r: Receipt; briefAt: Date | string | null; newSinceBrief: number; agentDone?: string[] }) {
+  const n = Math.max(r.watched, r.keptN + r.needs.length + r.fyis.length + r.waits.length);
+  const bits = [
+    !n ? "nothing came in" : `${n} came in`,
+    r.keptN ? `${r.keptN} kept out` : null,
+    r.interrupts ? `${r.interrupts === 1 ? "1 interruption" : `${r.interrupts} interruptions`}` : "no interruptions",
+  ].filter(Boolean);
+  return (
+    <details className="awayline">
+      <summary>While you were away: {bits.join(", ")}<span className="more"> · Details</span></summary>
+      <AwayReceipt r={r} briefAt={briefAt} newSinceBrief={newSinceBrief} agentDone={agentDone} />
+    </details>
+  );
+}

@@ -6,13 +6,14 @@ import { setMode } from "./actions";
 import { Alerts } from "./alerts";
 import { Ask } from "./ask";
 import { Guard } from "./guard";
-import { AwayReceipt, receiptLead } from "./receipt";
+import { AwayLine, receiptLead } from "./receipt";
 import { Scorecard } from "./scorecard";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
 import { focusPicks, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
+import { sql, USER_ID } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,9 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
 
   const t = await loadToday();
   const { profile, brief, beat, away, items, name, upNext, newer, timebox, score, agentDone } = t;
-  const seen = (await cookies()).get("bm_seen")?.value;
+  const jar = await cookies();
+  const seen = jar.get("bm_seen")?.value;
+  const seenAt = Number(jar.get("bm_seen_at")?.value ?? 0);
   const fresh = !!brief && seen !== brief.id && Date.now() - new Date(brief.created_at).getTime() < 12 * 3600_000;
   const vapidKey = await vapidPublicKey();
   const n = items.length;
@@ -64,15 +67,21 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     );
   }
 
-  // Just back from offline: lead with what happened while away, not with an older brief.
-  const back = !!away && !away.live;
+  // Just back from offline: lead with what happened while away, not with an older brief. Once Kevin has
+  // opened the brief or triaged anything since coming back, he's caught up on it and home goes back to calm.
+  const returned = !!away && !away.live;
+  const endedAt = returned ? new Date(away.end).getTime() : 0;
+  const handled = returned && (seenAt > endedAt || await sql()<{ n: number }[]>`
+    select count(*)::int as n from actions where user_id = ${USER_ID} and via <> 'auto' and created_at > ${new Date(endedAt)}`
+    .then(([r]) => r.n > 0).catch(() => false));
+  const back = returned && !handled;
   const newNeeds = back ? away.needs.length : 0;
   // The one recommendation: listen to a brief you haven't heard, else triage, else protect the time.
   // Right after a return, only push the brief if it actually changed while away.
   const rec = fresh && (!back || newer.length > 0)
     ? { href: "/brief", icon: "▶", label: `Listen to your ${briefName.toLowerCase()}`, detail: `${clock(brief!.created_at)} · ${n ? plural(n, "thing needs", "things need") + " you" : "nothing urgent"}` }
     : n
-      ? { href: "/triage", icon: "☰", label: `Go through ${plural(n, "thing")} that need you`, detail: back && !newNeeds ? `All from before you left · about ${Math.max(2, Math.round(n * 0.7))} min` : `About ${Math.max(2, Math.round(n * 0.7))} min · one at a time or as a list` }
+      ? { href: "/triage", icon: "☰", label: `Go through ${plural(n, "thing that needs", "things that need")} you`, detail: back && !newNeeds ? `All from before you left · about ${Math.max(2, Math.round(n * 0.7))} min` : `About ${Math.max(2, Math.round(n * 0.7))} min · one at a time or as a list` }
       : null;
 
   return (
@@ -81,15 +90,14 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up for now."}</p>
-        {back ? <><AwayReceipt r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /><Scorecard s={score} /></> : timebox ? (
+        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}</p>
+        {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : timebox ? (
           <p className="meta">Holding {n ? plural(n, "thing") : "everything"} for your next brief{items.some((i) => i.urgency === "now") ? "" : ", none urgent"} · Only something critical breaks through · From {timebox.source[0].toUpperCase() + timebox.source.slice(1)}</p>
-        ) : (
-          <p className="meta">Watching your email live · Full sweep at {fmtTime(beat.next)}</p>
-        )}
+        ) : null}
 
+        {/* The one next step: the only filled button on the page. */}
         {rec ? (
-          <Link className="rec" href={rec.href}>
+          <Link className="rec primary" href={rec.href}>
             <span className="ic">{rec.icon}</span>
             <span className="txt"><span className="t">{rec.label}</span><span className="s">{rec.detail}</span></span>
             <span className="arr">→</span>
@@ -97,7 +105,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         ) : (
           <form action={setMode} className="rec-form">
             <input type="hidden" name="mode" value="focus" /><input type="hidden" name="minutes" value="60" />
-            <button type="submit" className="rec">
+            <button type="submit" className="rec primary">
               <span className="ic">◎</span>
               <span className="txt"><span className="t">Focus until {fmtTime(new Date(Date.now() + 3600_000))}</span><span className="s">Clear window ahead. I&apos;ll hold everything that can wait.</span></span>
               <span className="arr">→</span>
@@ -105,24 +113,24 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           </form>
         )}
 
-        {upNext ? (
-          <Link className="upnext" href="/brief">
-            <span className="k">Up next</span>
-            <span className="t">{upNext.context?.meeting?.title ?? upNext.title} · {clock(upNext.context!.meeting!.start!)}</span>
-            {upNext.context?.meeting?.prep ? <span className="s">Prep: {upNext.context.meeting.prep}</span> : null}
-          </Link>
-        ) : null}
-
         <Ask placeholder="Ask, or tell me something to remember…" suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]} />
 
-        {brief ? (
-          <Link className="reopen" href="/brief">
-            <span>{briefName} · {clock(brief.created_at)}</span><b>{fresh ? "Open" : "Reopen"}</b>
-          </Link>
-        ) : null}
-        {back ? <p className="meta" style={{ marginTop: 18 }}>Watching your email live · Full sweep at {fmtTime(beat.next)}</p> : null}
+        {/* Everything else is one tap away, in a faint footer. */}
+        <div className="calmfoot">
+          {upNext ? (
+            <Link href="/brief">Up next: {upNext.context?.meeting?.title ?? upNext.title} · {clock(upNext.context!.meeting!.start!)}{upNext.context?.meeting?.prep ? ` · Prep: ${upNext.context.meeting.prep}` : ""}</Link>
+          ) : null}
+          {brief ? (
+            <Link className="reopen" href="/brief">
+              <span>{briefName} · {clock(brief.created_at)}</span><b>{fresh ? "Open" : "Reopen"}</b>
+            </Link>
+          ) : null}
+          <span>Watching your email live · Full sweep at {fmtTime(beat.next)}</span>
+        </div>
       </div>
-      {vapidKey ? <div style={{ marginTop: 40 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
+      {/* Track record: nice to see, but it sits at the bottom, away from the main content. */}
+      <div className="calmrecord"><Scorecard s={score} quiet /></div>
+      {vapidKey ? <div style={{ marginTop: 16 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
     </main>
   );
 }

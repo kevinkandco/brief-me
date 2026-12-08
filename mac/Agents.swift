@@ -41,7 +41,8 @@ enum Agents {
 
     static func text(_ u: URL) -> String { (try? String(contentsOf: u, encoding: .utf8)) ?? "" }
     static func isWired(_ t: AgentTool) -> Bool {
-        t.id == "claude" ? text(claudeSettings).contains(marker) : text(codexHooks).contains("agent-hook.sh")
+        // Claude counts as wired only with the Dec 8 hooks (PermissionRequest), so older installs get offered the upgrade.
+        t.id == "claude" ? (text(claudeSettings).contains(marker) && text(claudeSettings).contains("PermissionRequest")) : text(codexHooks).contains("agent-hook.sh")
     }
 
     static func readJSON(_ u: URL) -> [String: Any] {
@@ -73,10 +74,11 @@ enum Agents {
     static func wireClaude(url: String, token: String) throws {
         var s = readJSON(claudeSettings)
         var hooks = strip((s["hooks"] as? [String: Any]) ?? [:]) { (($0["url"] as? String) ?? "").contains(marker) }
-        let h: [String: Any] = ["type": "http", "url": url, "headers": ["x-hook-token": token], "timeout": 5]
-        let plan: [(String, String?)] = [("UserPromptSubmit", nil), ("Stop", nil), ("SessionEnd", nil),
-                                          ("Notification", "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input")]
-        for (ev, matcher) in plan {
+        // Stop and PermissionRequest may wait (only while Kevin is away) for his answer from Brief Me; the rest return at once.
+        let plan: [(String, String?, Int)] = [("UserPromptSubmit", nil, 5), ("Stop", nil, 295), ("SessionEnd", nil, 5), ("PermissionRequest", nil, 295),
+                                               ("Notification", "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input", 5)]
+        for (ev, matcher, timeout) in plan {
+            let h: [String: Any] = ["type": "http", "url": url, "headers": ["x-hook-token": token], "timeout": timeout]
             var g: [String: Any] = ["hooks": [h]]
             if let m = matcher { g["matcher"] = m }
             hooks[ev] = ((hooks[ev] as? [[String: Any]]) ?? []) + [g]

@@ -3,6 +3,7 @@ import { synthesize } from "@/lib/audio";
 import { sinceBrief } from "@/lib/compose";
 import { awayState, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
+import { draftClaudeQuestions } from "@/lib/claudeanswer";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
 import { AGENT_LABEL, currentTimebox, dispatchesFor, nextBlindPair, runningDispatches, scorecard } from "@/lib/firewall";
@@ -33,6 +34,8 @@ export async function loadToday() {
     from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
   const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5), awayState(), trustRecord()]);
   const beat = heartbeat(profile);
+  // Claude asked something that can be answered from here: have a draft reply ready, like an email.
+  after(() => draftClaudeQuestions().catch(() => 0));
 
   // Briefs written by the check-in (or the Update button) arrive without audio: voice the newest one in the
   // background. One try at a time; if ElevenLabs failed, the next look after 4 minutes tries again.

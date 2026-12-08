@@ -4,6 +4,7 @@ import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
 import { checkOnOpen, lastRun } from "@/lib/opencheck";
+import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeReply } from "@/lib/reply";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 
@@ -25,6 +26,26 @@ export async function sendNow(loopId: string, text: string, confirmedTo: string,
     const r = await sendReply(loopId, text, confirmedTo, all);
     revalidatePath("/");
     return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message.slice(0, 160) };
+  }
+}
+
+/** Kevin picked one of a Claude decision card's options. It goes to that thread at the next check-in. */
+export async function chooseCard(loopId: string, index: number) {
+  try {
+    const r = await chooseCardOption(loopId, index);
+    revalidatePath("/");
+    return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message.slice(0, 160) };
+  }
+}
+
+/** Kevin tapped Allow once or Deny (optionally with a note) for Claude Code holding on his Mac. */
+export async function answerClaudeCode(loopId: string, kind: "allow" | "deny" | "reply", text?: string) {
+  try {
+    return await answerMac(loopId, kind, text);
   } catch (e) {
     return { ok: false, error: (e as Error).message.slice(0, 160) };
   }

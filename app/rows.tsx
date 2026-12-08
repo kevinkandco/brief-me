@@ -211,6 +211,16 @@ function Linked({ it }: { it: RowItem }) {
   );
 }
 
+/** The one obvious action for a row: send a ready reply, answer on the Mac, or mark it done. */
+const primaryFor = (it: RowItem, canSend: boolean): "send" | "done" | "mac" =>
+  macOnly(it) ? "mac" : it.draft_text && canSendIt(it, canSend) ? "send" : "done";
+const short = (t: string) => (t.trim().length > 24 ? t.trim().slice(0, 22) + "…" : t.trim());
+const firstName = (c: string | null | undefined) => (c ?? "").replace(/^(Claude|Codex): .*/, "").replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim().split(/\s+/)[0] || "";
+const sendLabel = (it: RowItem) =>
+  it.source === "claude" ? `Send "${short(it.draft_text ?? "")}"`
+  : isTool(it.source) || it.source === "slack" ? "Post it"
+  : firstName(it.counterparty) ? `Send to ${firstName(it.counterparty)}` : "Send";
+const replyable = (it: RowItem) => ["gmail", "slack", "claude", "codex"].includes(it.source ?? "") || isTool(it.source);
 const where = (it: RowItem) => (it.source === "slack" || it.source === "gmail" || isTool(it.source) ? SRC[it.source!] : null);
 const chipFor = (it: RowItem) =>
   it.context?.comment_post_error ? `Couldn't post to ${where(it)}: ${it.context.comment_post_error}`
@@ -641,7 +651,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const [skipped, setSkipped] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(focus ?? null);
-  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" } | null>(null);
+  // One-tap send: a 10-second window to undo, then it goes. The recipient is shown while it counts down.
+  const [pend, setPend] = useState<{ id: string; to: string; left: number } | null>(null);
+  const pendTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const [sendingId, setSendNow] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -660,7 +673,34 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     setToast(msg); setTimeout(() => setToast(null), teaches ? 4000 : 1600);
     start(async () => { await triage(it.id, action, snooze, lesson); });
   };
-  const toggle = (id: string, kind: "later" | "dismiss") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
+  const quickSend = (it: RowItem) => {
+    if (!it.draft_text) return;
+    start(async () => {
+      const r = await prepareSend(it.id);
+      if (!r.ok || !r.to) { setToast(r.error ?? "Can't send this one from here"); setTimeout(() => setToast(null), 2600); setReplying(it.id); return; }
+      const to = r.to;
+      setPend({ id: it.id, to, left: 10 });
+      if (pendTimer.current) clearInterval(pendTimer.current);
+      pendTimer.current = setInterval(() => {
+        setPend((p) => {
+          if (!p || p.id !== it.id) return p;
+          if (p.left > 1) return { ...p, left: p.left - 1 };
+          if (pendTimer.current) clearInterval(pendTimer.current);
+          start(async () => {
+            const s2 = await sendNow(it.id, it.draft_text!, to, true);
+            if (s2.ok) {
+              setGone((g) => ({ ...g, [it.id]: "sent" }));
+              setToast(it.source === "claude" ? `Sent "${short(it.draft_text!)}" to Claude` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
+            } else setToast(s2.error ?? "Didn't send");
+            setTimeout(() => setToast(null), 2600);
+          });
+          return null;
+        });
+      }, 1000);
+    });
+  };
+  const undoSend = () => { if (pendTimer.current) clearInterval(pendTimer.current); setPend(null); };
+  const toggle = (id: string, kind: "later" | "dismiss" | "more") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
 
   const live = items.filter((i) => !gone[i.id]);
   const all = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
@@ -795,6 +835,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               {brief && !isOpen && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}
               {!isOpen && chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
+              {pend?.id === it.id ? <p className="pend" role="status">Sending {it.source === "claude" ? `"${short(it.draft_text ?? "")}" to Claude` : pend.to.includes("@") ? `to ${pend.to}` : pend.to} in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></p> : null}
               {isOpen ? (
                 <div className="more">
                   {it.context && (it.context.did || it.context.needs) ? (
@@ -820,19 +861,28 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   ) : it.draft_text ? (
                     <button type="button" className="draft" onClick={() => setReplying(it.id)}><div className="h">Draft{where(it) ? ` · ${where(it)}` : ""} · tap to edit</div><pre>{it.draft_text}</pre></button>
                   ) : null}
-                  <div className="btns">
-                    {replying === it.id || macOnly(it) || it.context?.mac_ask?.kind === "permission" ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
-                    {it.draft_text && canSendIt(it, canSend)
-                      ? <button className="primary" onClick={() => { setSendNow(it.id); setReplying(it.id); }}>{isTool(it.source) || it.source === "slack" ? "Post…" : "Send…"}</button>
-                      : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
-                    <button className={menu?.id === it.id && menu.kind === "later" ? "on" : ""} onClick={() => toggle(it.id, "later")}>Later ▾</button>
-                    <button onClick={() => act(it, "waiting")}>Waiting on them</button>
-                    <button className={menu?.id === it.id && menu.kind === "dismiss" ? "on" : ""} onClick={() => toggle(it.id, "dismiss")}>Dismiss ▾</button>
-                    {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
-                      <button className="agent-go" onClick={() => { setToast("An agent will start at the next check. Results come back in your next brief."); setTimeout(() => setToast(null), 2200); start(async () => { await dispatchItem(it.id); }); }}>Have an agent do it</button>
-                    ) : null}
-                    {it.source_url && it.source !== "gmail" ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
-                  </div>
+                  {replying === it.id ? null : <div className="btns acts1">
+                    {primaryFor(it, canSend) === "send" ? (
+                      <button className="primary" onClick={() => quickSend(it)}>{sendLabel(it)}</button>
+                    ) : primaryFor(it, canSend) === "mac" ? null : (
+                      <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>
+                    )}
+                    {primaryFor(it, canSend) === "send" ? <button onClick={() => act(it, "done")}>Done</button> : null}
+                    {it.draft_text && replying !== it.id && !macOnly(it) ? <button className="ghost" onClick={() => setReplying(it.id)}>{primaryFor(it, canSend) === "send" ? "Edit" : "Reply"}</button>
+                      : !it.draft_text && replying !== it.id && !macOnly(it) && it.context?.mac_ask?.kind !== "permission" && replyable(it) ? <button className="ghost" onClick={() => setReplying(it.id)}>Reply</button> : null}
+                    <button className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
+                    <button className={`ghost more-btn${menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss") ? " on" : ""}`} aria-label="More" onClick={() => toggle(it.id, "more")}>···</button>
+                  </div>}
+                  {menu?.id === it.id && menu.kind === "more" ? (
+                    <div className="tri-pop more-pop" role="menu" aria-label="More">
+                      <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button>
+                      <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
+                      {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
+                        <button role="menuitem" onClick={() => { setMenu(null); setToast("An agent will start at the next check. Results come back in your next brief."); setTimeout(() => setToast(null), 2200); start(async () => { await dispatchItem(it.id); }); }}><span>Have an agent do it</span></button>
+                      ) : null}
+                      {it.source_url ? <a role="menuitem" className="pop-a" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
+                    </div>
+                  ) : null}
                   {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
                   {menu?.id === it.id && menu.kind === "dismiss" ? <DismissMenu it={it} onClose={() => setMenu(null)} onPick={(a, lesson) => act(it, a, undefined, lesson)} /> : null}
                 </div>

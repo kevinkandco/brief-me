@@ -12,11 +12,11 @@ import { focusRank } from "@/lib/focus";
 
 export const dynamic = "force-dynamic";
 
-/** Triage: decide each thing once, then What next leads into focus or away. */
+/** Triage: always one by one. Decide each thing once, then What next leads into focus or away. The list of what needs you lives on home and in the brief. */
 export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string; only?: string }> }) {
-  const { item, one, only } = await searchParams;
+  const { item, only } = await searchParams;
   const t = await loadToday();
-  const { profile, rowCalls, waitingRows, away } = t;
+  const { profile, rowCalls, away } = t;
   // Opened from a Slipping or Coming up row in the brief: that item leads, then the usual queue.
   const extra = item ? [...t.slipping, ...t.ahead].filter((i) => i.id === item) : [];
   const items = [...extra, ...t.items.filter((i) => !extra.some((x) => x.id === i.id))];
@@ -40,24 +40,9 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       <p className="sub">Reply, mark it done, push it to later, or dismiss it. <Link className="teach" href="/learn#how">Each choice teaches me ›</Link></p>
 
       <div style={{ marginTop: 18 }}>
-        <Rows items={queue} focus={item} triage={one !== undefined && queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />
+        <Rows items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />
         <Calls calls={rowCalls} />
       </div>
-
-      {waitingRows.length ? (
-        <section className="b-sec">
-          <div className="b-label">You&apos;re waiting on <span className="n">{waitingRows.length}</span></div>
-          <ul className="waitlist">
-            {waitingRows.map((w) => (
-              <li key={w.id}>
-                <span className="who">{w.who}</span>
-                <span className="what">{w.url ? <a href={w.url} target="_blank" rel="noreferrer">{w.what}</a> : w.what}</span>
-                <span className="age">{w.age}</span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
 
       <footer className="b-end">
         {live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />}

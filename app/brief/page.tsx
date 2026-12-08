@@ -240,6 +240,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         ].filter(Boolean).join(" · ")}</div>
         <h1>Good {partOfDay()}, {name}</h1>
         {focus ? <p className="b-focus">{focus.line}</p> : <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>}
+        {time ? <TimeLine t={time} /> : null}
         <div className="b-listen">
           {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
             <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} chapters={chapters} />
@@ -297,7 +298,6 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
             <Rows {...rowsProps} items={laterRows} />
           </details>
         ) : null}
-        {time ? <TimeLine t={time} /> : null}
       </section>
 
       {week ? (
@@ -326,13 +326,13 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       ) : null}
 
       {waitRows.length ? (
-        <details className="lb grp fold mob-only">
+        <details className="lb grp fold mob-only" open>
           <summary><span>Waiting on others · {waitRows.length}{staleN ? ` · ${staleN} quiet 3+ days` : ""}</span><span className="m">Show ›</span></summary>
           <WaitingList rows={waitRows} show={waitRows.length} />
         </details>
       ) : null}
       {slipRows.length ? (
-        <details className="lb grp fold mob-only">
+        <details className="lb grp fold mob-only" open>
           <summary><span>From your list · {slipRows.length} {slipRows.length === 1 ? "keeps" : "keep"} rolling over</span><span className="m">Show ›</span></summary>
           <SlipList rows={slipRows} items={slipItems} rowsProps={rowsProps} />
         </details>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { chooseWork } from "./actions";
 
 export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null };
@@ -20,7 +20,7 @@ const Arrow = ({ dir }: { dir: "l" | "r" }) => (
 );
 
 /** "What's first?": one pick at a time with why, flip with arrows, write your own, or no task at all. */
-export function PickCard({ picks, windowMin }: { picks: PickT[]; windowMin: number | null }) {
+export function PickCard({ picks, windowMin, music }: { picks: PickT[]; windowMin: number | null; music?: ReactNode }) {
   const [i, setI] = useState(0);
   const [own, setOwn] = useState(picks.length === 0);
   const p = picks[i];
@@ -29,14 +29,15 @@ export function PickCard({ picks, windowMin }: { picks: PickT[]; windowMin: numb
     <div className="fp">
       <h1>What&apos;s first?</h1>
       <p className="g-sub">{picks.length ? `One thing at a time. Here's my pick${windowMin ? ` for the next ${windowMin} minutes` : ""}.` : "Tell me what you're working on, or just focus."}</p>
-      {own ? (
+      {own ? (<>
+        {music}
         <form action={chooseWork} className="fp-own">
           <input type="hidden" name="op" value="own" />
           <input name="title" placeholder="What are you working on?" autoFocus aria-label="What you're working on" maxLength={200} />
           <button type="submit" className="primary">Work on this</button>
           {picks.length ? <button type="button" className="fp-link" onClick={() => setOwn(false)}>Back to my picks</button> : null}
         </form>
-      ) : p ? (
+      </>) : p ? (
         <>
           <div className="fp-card">
             <div className="fp-eyebrow">{p.rank ? `Where to focus #${p.rank}` : "From your plan today"}</div>
@@ -51,6 +52,7 @@ export function PickCard({ picks, windowMin }: { picks: PickT[]; windowMin: numb
               </div>
             ) : null}
           </div>
+          {music}
           <form action={chooseWork} className="fp-go"><input type="hidden" name="op" value="pick" /><Hidden p={p} /><button type="submit" className="primary">Work on this</button></form>
         </>
       ) : null}

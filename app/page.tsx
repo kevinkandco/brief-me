@@ -46,10 +46,12 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         : fmtTime(until)) : null;
     const m = away.session.mode;
     const left = until ? Math.round((new Date(until).getTime() - Date.now()) / 60000) : null;
-    const [working, picksAll, small, smallOn, running, call] = await Promise.all([
+    const { musicNow } = await import("@/lib/spotify");
+    const [working, picksAll, small, smallOn, running, call, music] = await Promise.all([
       getWorking(), m === "focus" ? focusPicks(left) : Promise.resolve([]),
       m === "away" || m === "offline" ? smallThings() : Promise.resolve([]), suggestSmallOn(), runningDispatches(),
       m === "focus" && until ? callAfter(new Date(until)) : Promise.resolve(null),
+      musicNow(m),
     ]);
     const done = new Set(working?.done ?? []);
     const picks = picksAll.filter((p) => !done.has(p.key) && !done.has(p.title));
@@ -58,7 +60,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} music={music} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),

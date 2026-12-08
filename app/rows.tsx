@@ -568,7 +568,7 @@ function LaterMenu({ defaults, onPick, onClose }: { defaults: LaterDefaults; onP
       ) : (
         <button role="menuitem" onClick={() => setPick(true)}><span>Pick date and time</span><small>›</small></button>
       )}
-      <p className="tri-pop-note">If they reply before then, it comes back sooner. <a href="/settings#later">Change these times</a></p>
+      <p className="tri-pop-note">I keep watching it. If they reply or it gets more urgent, it comes back sooner. <a href="/settings#later">Change these times</a></p>
     </div>
   );
 }

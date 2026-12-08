@@ -1514,3 +1514,15 @@ html[data-theme=dark] .tr-scrim{background:rgba(0,0,0,.55)}
   .tr-panel{width:100%;height:auto;max-height:86vh;border-left:0;border-top:1px solid var(--line);border-radius:20px 20px 0 0;padding:14px 20px calc(24px + env(safe-area-inset-bottom));animation:hcUp .22s cubic-bezier(.2,.8,.2,1)}
 }
 @media (prefers-reduced-motion:reduce){.tr-panel{animation:none}}
+
+/* ---- On the go (Paper: "Unshipped designs" G aI5V): phones get the same brief, pared down ------------- */
+.mob-only{display:none}
+@media (max-width:640px){
+  .mob-only{display:revert}
+  span.mob-only{display:inline}
+  details.mob-only{display:block}
+  .dsk-only{display:none !important}
+  .brief-page .lb.fold.mob-only{border-top:1px solid var(--line)}
+  .brief-page .lb.fold.mob-only+.lb.fold.mob-only{border-top:1px solid var(--line)}
+  .brief-page .lb.fold.mob-only[open]>summary .m{font-size:0}
+}

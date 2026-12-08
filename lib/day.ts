@@ -73,3 +73,9 @@ export function busyRun(d: DayShape): { start: number; end: number; n: number } 
   }
   return { start: first.start, end, n };
 }
+
+/** Evenings: tomorrow's shape, for the "Tomorrow" strip (Paper: "On the go", G). Null without a calendar or meetings. */
+export async function tomorrowShape(now = new Date()): Promise<DayShape | null> {
+  const next = new Date(now.getTime() + 24 * 3600_000);
+  return dayShape(new Date(at(next, "07:00")));
+}

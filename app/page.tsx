@@ -7,10 +7,9 @@ import { Alerts } from "./alerts";
 import { Ask } from "./ask";
 import { Guard } from "./guard";
 import { AwayLine, receiptLead } from "./receipt";
-import { Scorecard } from "./scorecard";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
-import { focusPicks, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
+import { callAfter, focusPicks, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
 import { sql, USER_ID } from "@/lib/db";
@@ -47,9 +46,10 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         : fmtTime(until)) : null;
     const m = away.session.mode;
     const left = until ? Math.round((new Date(until).getTime() - Date.now()) / 60000) : null;
-    const [working, picksAll, small, smallOn, running] = await Promise.all([
+    const [working, picksAll, small, smallOn, running, call] = await Promise.all([
       getWorking(), m === "focus" ? focusPicks(left) : Promise.resolve([]),
       m === "away" || m === "offline" ? smallThings() : Promise.resolve([]), suggestSmallOn(), runningDispatches(),
+      m === "focus" && until ? callAfter(new Date(until)) : Promise.resolve(null),
     ]);
     const done = new Set(working?.done ?? []);
     const picks = picksAll.filter((p) => !done.has(p.key) && !done.has(p.title));
@@ -58,7 +58,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length}
+        claudeOn={running.length} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),
@@ -86,7 +86,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
 
   return (
     <main className="shell">
-      <Nav on="today" profile={profile} />
+      <Nav on="today" profile={profile} score={score} />
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
@@ -128,8 +128,6 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           <span>Watching your email live · Full sweep at {fmtTime(beat.next)}</span>
         </div>
       </div>
-      {/* Track record: nice to see, but it sits at the bottom, away from the main content. */}
-      <div className="calmrecord"><Scorecard s={score} quiet /></div>
       {vapidKey ? <div style={{ marginTop: 16 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
     </main>
   );

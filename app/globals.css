@@ -1075,6 +1075,7 @@ button.agent-go{border:1px solid var(--agent)!important;color:var(--agent)!impor
 .pv-list span:nth-child(2){animation-delay:.06s}.pv-list span:nth-child(3){animation-delay:.12s}.pv-list span:nth-child(4){animation-delay:.18s}
 .pv-list span.need{font-size:15px;font-weight:600;color:#fff}
 .pv-list span.more{font-size:13.5px;color:rgba(255,255,255,.5)}
+.pv-list span.small{font-size:13.5px;color:rgba(255,255,255,.6);margin-top:6px;padding-top:12px;border-top:1px solid rgba(255,255,255,.1)}
 .pv-hint{font-size:13px;color:rgba(255,255,255,.5);margin:0}
 
 .pk{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;justify-content:flex-end;animation:fadein .2s ease}
@@ -1531,3 +1532,9 @@ html[data-theme=dark] .tr-scrim{background:rgba(0,0,0,.55)}
 .guard .g-veil,html[data-theme=dark] .guard .g-veil{background:
   radial-gradient(120% 70% at 50% 45%,rgba(8,12,14,.05) 0%,rgba(8,12,14,.45) 75%),
   linear-gradient(180deg,rgba(8,12,14,.25) 0%,rgba(8,12,14,0) 35%,rgba(8,12,14,.4) 80%,rgba(8,12,14,.75) 100%)}
+
+/* ---- Track record chip in the header opens the panel on every page (Dec 8) ---------------------------- */
+.score-line.tr-chipwrap{display:contents}
+nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family:inherit;cursor:pointer;box-shadow:none}
+.score-line .tr-panel a.btn.primary.tr-more{color:#fff}
+.tr-panel .btn.tr-more{align-self:flex-start;margin-top:4px;padding:10px 18px;font-size:14px;text-decoration:none}

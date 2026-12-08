@@ -15,7 +15,6 @@ import { busyRun, dayShape, hmFull, tomorrowShape } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayBlock, awayBits } from "../receipt";
 import { BriefStatus } from "../status";
-import { Scorecard } from "../scorecard";
 import { QuickChecks } from "../quickcheck";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
@@ -224,11 +223,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const quietBits = [filtered.length && `${filtered.length} kept out`, cleared && `${cleared} cleared from your inbox`, sent.length && `${plural(sent.length, "reply", "replies")} you sent`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
   const shortBits = [filtered.length && `${filtered.length} kept out`, cleared && `${cleared} cleared`].filter(Boolean) as string[];
   const showInbox = !!(inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length));
-  const checksLeft = t.blind ? Math.max(1, t.blind.left) : 0;
 
   return (
     <main className="shell brief-page">
-      <Nav on="today" profile={profile} checks={checksLeft} />
+      <Nav on="today" profile={profile} score={t.score} />
       {tabs}
       <header className="b-hero">
         <div className="b-eyebrow">{[
@@ -384,7 +382,6 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
             </section>
           </details>
         ) : null}
-        <div className="calmrecord"><Scorecard s={t.score} quiet /></div>
       </footer>
 
       <ModeDock briefId={brief?.id} triage={triageOffer} suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]

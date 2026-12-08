@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { setMode } from "./actions";
 import { BackButton } from "./back";
+import { useNow } from "./live";
 
 const LABEL: Record<string, string> = { focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" };
 const BACK: Record<string, string> = { focus: "Back to focus", away: "Back to away", offline: "Back to offline", vacation: "Back to vacation" };
@@ -21,12 +22,11 @@ const fmt = (ms: number) => {
  * After two minutes in the app it asks once whether you're still in the mode.
  */
 export function ModeBar({ mode, until, untilLabel, nudge }: { mode: string; until: string | null; untilLabel: string | null; nudge: boolean }) {
-  const [now, setNow] = useState(() => Date.now());
+  const now = useNow();
   const [ask, setAsk] = useState(false);
   useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 1000);
     const n = nudge ? setTimeout(() => setAsk(true), NUDGE_AFTER) : null;
-    return () => { clearInterval(t); if (n) clearTimeout(n); };
+    return () => { if (n) clearTimeout(n); };
   }, [nudge]);
   const left = until ? new Date(until).getTime() - now : null;
   const clock = mode === "focus" && left != null ? fmt(left) : untilLabel ? `until ${untilLabel}` : null;

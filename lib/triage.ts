@@ -54,7 +54,10 @@ export async function getQueue(limit = 30): Promise<QueueItem[]> {
     select * from loops
     where user_id = ${USER_ID} and kind <> 'they_owe'
       and (status = 'open' or (status = 'snoozed' and snooze_until <= now()))
-    order by case urgency when 'now' then 0 when 'today' then 1 else 2 end,
+    order by case when context->'focus'->>'rank' is null then 1
+                  when coalesce(context->'focus'->>'at', '') !~ '^\d{4}-\d{2}-\d{2}T' then 1
+                  when (context->'focus'->>'at')::timestamptz > now() - interval '24 hours' then 0 else 1 end,
+             case urgency when 'now' then 0 when 'today' then 1 else 2 end,
              due_at nulls last, first_seen_at
     limit ${limit}`;
 }

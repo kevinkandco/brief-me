@@ -21,10 +21,11 @@ for ev in list(hooks):
     else: del hooks[ev]
 if token != "--remove":
     if not token: sys.exit("Pass the hook token from Brief Me Settings.")
-    h = {"type": "http", "url": url, "headers": {"x-hook-token": token}, "timeout": 5}
-    plan = {"UserPromptSubmit": None, "Stop": None, "SessionEnd": None,
-            "Notification": "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input"}
-    for ev, matcher in plan.items():
+    # Stop and PermissionRequest may wait (only while you're away in Brief Me) for your answer from the app.
+    plan = {"UserPromptSubmit": (None, 5), "Stop": (None, 295), "SessionEnd": (None, 5), "PermissionRequest": (None, 295),
+            "Notification": ("permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input", 5)}
+    for ev, (matcher, timeout) in plan.items():
+        h = {"type": "http", "url": url, "headers": {"x-hook-token": token}, "timeout": timeout}
         g = {"hooks": [h]}
         if matcher: g["matcher"] = matcher
         hooks.setdefault(ev, []).append(g)

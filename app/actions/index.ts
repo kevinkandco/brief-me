@@ -4,6 +4,7 @@ import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
 import { checkOnOpen, lastRun } from "@/lib/opencheck";
+import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeReply } from "@/lib/reply";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 
@@ -25,6 +26,26 @@ export async function sendNow(loopId: string, text: string, confirmedTo: string,
     const r = await sendReply(loopId, text, confirmedTo, all);
     revalidatePath("/");
     return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message.slice(0, 160) };
+  }
+}
+
+/** Kevin picked one of a Claude decision card's options. It goes to that thread at the next check-in. */
+export async function chooseCard(loopId: string, index: number) {
+  try {
+    const r = await chooseCardOption(loopId, index);
+    revalidatePath("/");
+    return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message.slice(0, 160) };
+  }
+}
+
+/** Kevin tapped Allow once or Deny (optionally with a note) for Claude Code holding on his Mac. */
+export async function answerClaudeCode(loopId: string, kind: "allow" | "deny" | "reply", text?: string) {
+  try {
+    return await answerMac(loopId, kind, text);
   } catch (e) {
     return { ok: false, error: (e as Error).message.slice(0, 160) };
   }
@@ -167,6 +188,9 @@ export async function reportMissed(formData: FormData) {
 export async function extendMode(formData: FormData) {
   const minutes = Math.max(5, Number(formData.get("minutes") ?? 15) || 15);
   const db = sql();
+  // An open-ended ("until I return") mode has no end time to extend; extending it would quietly turn it into a timed one.
+  const [live] = await db<{ planned_until: Date | null }[]>`select planned_until from away_sessions where user_id = ${USER_ID} and ended_at is null limit 1`;
+  if (!live?.planned_until) return;
   await db`update away_sessions set planned_until = greatest(coalesce(planned_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID} and ended_at is null`;
   const [p] = await db<{ mode: string | null; mode_until: Date | null }[]>`update profiles set mode_until = greatest(coalesce(mode_until, now()), now()) + make_interval(mins => ${minutes}) where user_id = ${USER_ID} returning mode, mode_until`;
   if (p?.mode) { const { slackGoQuiet } = await import("@/lib/slackstatus"); await slackGoQuiet(p.mode, p.mode_until).catch(() => null); }
@@ -325,6 +349,13 @@ export async function caughtUp(formData: FormData) {
   const id = String(formData.get("brief") ?? "");
   if (id) (await cookies()).set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
   redirect("/");
+}
+
+/** Opening the brief counts as reading it (replaces the old "I'm caught up" button): home stops saying "Your brief is ready". */
+export async function markBriefSeen(id: string) {
+  if (!/^[\w-]{1,64}$/.test(id)) return;
+  const { cookies } = await import("next/headers");
+  (await cookies()).set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
 }
 
 // ---------- inbox cleanup (archive + label only; every move can be undone) ----------

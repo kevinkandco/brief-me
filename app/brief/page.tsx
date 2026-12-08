@@ -211,14 +211,14 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           return bits.length ? <p className="b-digest">{bits.join(" · ")}</p> : null;
         })()}
         {focusRows.length ? (
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={focusRows} />
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={focusRows} />
         ) : <p className="hint">{light && canWait.length ? "Nothing that can\u2019t wait. The rest is below, for Monday." : "You\u2019re clear."}</p>}
       </section>
       {time ? <TimeLine t={time} /> : null}
       {alsoRows.length ? (
         <section className="lb" id="ch-also">
           <div className="b-label">Also needs you <span className="n">{alsoRows.length}</span></div>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={alsoRows} />
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={alsoRows} />
         </section>
       ) : null}
 
@@ -237,7 +237,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         <section className="lb" id="ch-ahead">
           <div className="b-label">{aheadLabel} <span className="n">{ahead.length}</span></div>
           <p className="b-digest">Meetings to prep, clashes, and things you said you&apos;d do.</p>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={withPeople(decorate(ahead))} />
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={withPeople(decorate(ahead))} />
         </section>
       ) : null}
 
@@ -245,7 +245,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         <section className="lb" id="ch-slipping">
           <div className="b-label">Slipping <span className="n">{slipping.length}</span></div>
           <p className="b-digest">Going stale. Open one to make it smaller, hand it off, move it or drop it.</p>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={withPeople(decorate(slipping)).map((i) => {
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={withPeople(decorate(slipping)).map((i) => {
             const sl = typeof i.context?.slipping === "object" ? i.context.slipping : null;
             const why = sl?.why ?? i.context?.inferred?.evidence;
             return why ? { ...i, summary: why } : i;
@@ -256,14 +256,14 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         <section className="lb" id="ch-later">
           <div className="b-label">Can wait till Monday <span className="n">{canWait.length}</span></div>
           <p className="b-digest">Nothing here needs you before then. It&apos;ll be at the top of Monday&apos;s brief.</p>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={canWait} />
+          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={canWait} />
         </section>
       ) : null}
 
       {peopleWaiting.length || agents.length ? (
         <section className="lb" id="ch-waiting">
           <div className="b-label">Waiting on others <span className="n">{peopleWaiting.length + agents.length}</span></div>
-          {agents.length ? <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} items={agents} /> : null}
+          {agents.length ? <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={agents} /> : null}
           <ul className="lb-list">
             {peopleWaiting.map((w) => {
               const ch = changeOf(w.first, w.last, since);

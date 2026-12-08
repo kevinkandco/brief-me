@@ -177,12 +177,15 @@ input:focus,textarea:focus{outline:none;border-color:var(--green)}
 .tri-go:hover{text-decoration:underline}
 .triage{position:fixed;inset:0;z-index:30;background:var(--bg);overflow:auto;padding:20px 16px 40px;display:flex;flex-direction:column;align-items:center}
 .triage>*{width:100%;max-width:560px}
+.tri-head{flex-shrink:0}
 .tri-top{display:flex;align-items:center;justify-content:space-between}
 .tri-x{all:unset;cursor:pointer;font-size:13.5px;font-weight:600;color:var(--mute)}
 .tri-prog{display:flex;gap:4px;margin:12px 0 28px}
 .tri-prog i{flex:1;height:3px;border-radius:2px;background:var(--line)}
 .tri-prog i.on{background:var(--green)}
 .tri-card{display:flex;flex-direction:column;gap:12px}
+/* Desktop: the card sits in the middle of the screen, the progress bar stays at the top. */
+@media (min-width:768px) and (min-height:600px){.tri-card{margin:auto 0;padding-bottom:6vh}.tri-card.tri-end{padding-top:0}}
 .tri-card h2{margin:0;font-size:28px;line-height:33px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
 .tri-card .when{align-self:flex-start;font-size:12px;font-weight:600;color:var(--mute)}
 .tri-card .when.now{color:var(--hi)}
@@ -192,10 +195,13 @@ input:focus,textarea:focus{outline:none;border-color:var(--green)}
 .tri-card .draft .h{font:500 10px/1.4 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--green);margin-bottom:6px}
 .tri-card .draft pre{margin:0;white-space:pre-wrap;font:15px/22px Inter,sans-serif;color:var(--sub);max-height:300px;overflow:auto}
 .tri-card .src{font-size:13.5px;color:var(--green);text-decoration:none;font-weight:600}
-.tri-btns{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin-top:6px}
-.tri-btns button{padding:13px 8px;font-size:15px}
-.tri-skip{all:unset;cursor:pointer;align-self:center;margin-top:4px;font-size:13.5px;color:var(--mute)}
-.tri-keys{align-self:center;font:500 10px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-top:8px}
+.tri-btns{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}
+.tri-btns button{padding:8px 14px;font-size:13.5px}
+.tri-btns button.primary{padding:8px 16px;font-weight:600}
+.tri-btns button.on,.btns button.on{border-color:var(--green);background:var(--mint);color:var(--ink)}
+.tri-btns .tri-skip,.tri-skip{all:unset;cursor:pointer;margin-left:auto;padding:8px 4px;font-size:13px;color:var(--mute)}
+.tri-skip:hover{color:var(--ink)}
+.tri-keys{font:500 10px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--faint);margin-top:4px}
 @media (hover:none){.tri-keys{display:none}}
 .tri-end{align-items:flex-start;padding-top:40px}
 
@@ -1318,3 +1324,48 @@ html[data-theme=dark] .mp-toggle input:checked+i{background:#FACC14}
 .wn-alt span{width:18px;text-align:center;color:var(--mute)}
 .wn-alt small{margin-left:auto;font-size:13px;color:var(--mute)}
 .tri-end .wn{margin-top:14px}
+
+/* Triage rework (Dec 8): Later and Dismiss menus, the original email, action links, skipped items at the end. */
+.tri-pop{display:flex;flex-direction:column;gap:1px;width:100%;max-width:340px;padding:6px;border-radius:14px;background:var(--card);border:1px solid var(--line2);box-shadow:0 18px 40px rgb(0 0 0 / 18%)}
+html[data-theme=dark] .tri-pop{box-shadow:0 18px 40px rgb(0 0 0 / 45%)}
+.tri-pop button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:8px;font-size:13.5px;color:var(--sub)}
+.tri-pop button:hover,.tri-pop button:focus-visible{background:var(--mint2);color:var(--ink)}
+.tri-pop button small{font-size:12.5px;color:var(--faint);white-space:nowrap}
+.tri-pop hr{border:0;height:1px;background:var(--line);margin:4px 0}
+.tri-in{display:flex;align-items:center;gap:6px}
+.tri-in button{width:auto;flex:0 0 auto}
+.tri-in button:last-child{flex:1}
+.tri-in input{width:46px;padding:4px 6px;border-radius:6px;border:1px solid var(--line2);background:transparent;color:var(--ink);font:inherit;font-size:13px;text-align:center}
+.tri-date{display:flex;gap:8px;padding:6px 10px}
+.tri-date input{flex:1;padding:6px 8px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--ink);font:inherit;font-size:13px;color-scheme:light dark}
+.tri-date button{all:revert;font:inherit}
+.tri-date button.primary{all:unset;cursor:pointer;padding:6px 12px;border-radius:999px;background:var(--green);color:var(--bg);font-size:13px;font-weight:600}
+.tri-pop-note{margin:4px 10px 4px!important;font-size:11.5px!important;line-height:16px!important;color:var(--faint)!important}
+.tri-pop-note a{color:var(--mute)}
+.tri-dismiss button span{display:flex;flex-direction:column;gap:2px}
+.tri-dismiss button b{font-weight:600;color:var(--ink)}
+.tri-dismiss button small{white-space:normal;line-height:17px;color:var(--mute)}
+.tri-rule{display:flex;flex-direction:column;gap:6px;padding-bottom:6px}
+.tri-rule input{margin:0 10px;padding:7px 10px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--sub);font:inherit;font-size:13px}
+.act-link{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:var(--mint);border:1px solid var(--ring);text-decoration:none}
+.act-link span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
+.act-link b{font-size:14px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act-link small{font-size:12px;color:var(--mute)}
+.act-link i{font-style:normal;padding:7px 12px;border-radius:999px;background:var(--green);color:var(--bg);font-size:13px;font-weight:600;white-space:nowrap}
+.act-link:hover i{filter:brightness(1.1)}
+.orig{margin:0;display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;background:var(--mint2);border:1px solid var(--line)}
+.orig.loading span{font-size:13px;color:var(--faint)}
+.orig figcaption{display:flex;justify-content:space-between;gap:10px;font-size:13px}
+.orig figcaption b{font-weight:600;color:var(--sub)}
+.orig figcaption span{color:var(--faint);white-space:nowrap}
+.orig-t{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:21px;color:var(--sub);max-height:126px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent)}
+.orig-t.full{max-height:none;-webkit-mask-image:none}
+.orig-f{display:flex;justify-content:space-between;align-items:center;font-size:12.5px}
+.orig-f button{all:unset;cursor:pointer;font-weight:600;color:var(--green)}
+.orig-f a{color:var(--faint);text-decoration:none}
+.orig-f a:hover{color:var(--mute)}
+.tri-left{list-style:none;margin:0;padding:0;width:100%;border:1px solid var(--line);border-radius:12px}
+.tri-left li{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;font-size:14px;color:var(--sub)}
+.tri-left li+li{border-top:1px solid var(--line)}
+.tri-left small{font-size:12px;color:var(--faint)}
+.need .more .orig,.need .more .act-link{margin-top:4px}

@@ -78,9 +78,10 @@ function render() {
     (it.draft_text ? '<button class="pri" data-a="approve_draft">Looks good, I\\'ll send it <kbd>A</kbd></button>' : "") +
     '<button class="' + (it.draft_text ? "" : "pri") + '" data-a="done">Done <kbd>D</kbd></button>' +
     '<button data-a="snooze">Later <kbd>S</kbd></button>' +
-    '<button data-a="not_important">Not for me <kbd>X</kbd></button>' +
+    '<button data-a="dismiss">Dismiss <kbd>X</kbd></button>' +
+    '<button data-a="not_important">Don\\'t show things like this</button>' +
     '<button data-a="keep">Skip</button></div>' +
-    '<div class="snz" id="snz"><button data-s="tonight">Tonight, 6 PM</button><button data-s="tomorrow">Tomorrow, 9 AM</button><button data-s="next_week">Monday, 9 AM</button></div>';
+    '<div class="snz" id="snz"><button data-s="later_today">In 3 hours</button><button data-s="tonight">Tonight, 6 PM</button><button data-s="tomorrow">Tomorrow, 9 AM</button><button data-s="weekend">Saturday, 10 AM</button><button data-s="next_week">Monday, 9 AM</button></div>';
   root.querySelectorAll("[data-a]").forEach((b) => (b.onclick = () => act(b.dataset.a)));
   root.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => act("snooze", b.dataset.s)));
   const o = $("#open"); if (o) o.onclick = () => app.openLink({ url: it.source_url });
@@ -107,7 +108,8 @@ async function act(action, snooze) {
     const r = await app.callServerTool({ name: "triage_item", arguments: { loop_id: it.id, action, snooze, via: "claude" } });
     if (r?.isError) { toast("Couldn't save that. Try again."); return; }
     cleared++;
-    if (action === "not_important") { learned++; toast("Got it. I'll learn from that."); }
+    if (action === "not_important") { learned++; toast("Got it. I'll show fewer like this."); }
+    else if (action === "dismiss") toast("Cleared");
     else if (action === "snooze") toast("Snoozed");
     else toast("Done");
   }
@@ -117,7 +119,7 @@ async function act(action, snooze) {
 document.addEventListener("keydown", (e) => {
   if (i >= items.length || e.metaKey || e.ctrlKey) return;
   const k = e.key.toLowerCase();
-  if (k === "d") act("done"); else if (k === "s") act("snooze"); else if (k === "x") act("not_important");
+  if (k === "d") act("done"); else if (k === "s") act("snooze"); else if (k === "x") act("dismiss");
   else if (k === "a" && items[i]?.draft_text) act("approve_draft");
 });
 

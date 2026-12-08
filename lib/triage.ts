@@ -6,10 +6,10 @@ import { sql, USER_ID, type Loop } from "./db";
  * correction can become a lesson the next run reads first.
  */
 
-export const ACTIONS = ["done", "snooze", "not_important", "approve_draft", "keep", "reopen", "should_interrupt", "waiting"] as const;
+export const ACTIONS = ["done", "snooze", "not_important", "dismiss", "not_mine", "approve_draft", "keep", "reopen", "should_interrupt", "waiting"] as const;
 export type TriageAction = (typeof ACTIONS)[number];
 export type Via = "app" | "claude" | "phone" | "auto";
-export const SNOOZES = ["tonight", "tomorrow", "next_week"] as const;
+export const SNOOZES = ["later_today", "tonight", "tomorrow", "weekend", "next_week"] as const;
 export type Snooze = (typeof SNOOZES)[number];
 
 export type QueueItem = Loop & { summary: string | null; draft_text: string | null; draft_url: string | null; category: string | null; snooze_until: Date | null };
@@ -32,21 +32,26 @@ function ptAt(days: number, hour: number): Date {
 }
 
 export function snoozeUntil(s: Snooze | string): Date {
-  if (s === "tonight") {
+  if (s === "later_today") return new Date(Date.now() + 3 * 3600_000);
+  if (s === "tonight" || s === "evening") {
     const six = ptAt(0, 18);
     return six.getTime() > Date.now() + 30 * 60000 ? six : new Date(Date.now() + 3 * 3600_000);
   }
   if (s === "tomorrow") return ptAt(1, 9);
+  if (s === "weekend") {
+    const dow = new Date(new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())).getDay();
+    return ptAt(dow === 6 ? 7 : 6 - dow, 10);
+  }
   if (s === "next_week") {
     const dow = new Date(new Intl.DateTimeFormat("en-US", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())).getDay();
     return ptAt(((8 - dow) % 7) || 7, 9);
   }
   const d = new Date(s);
-  if (Number.isNaN(d.getTime())) throw new Error(`Unknown snooze "${s}". Use tonight, tomorrow, next_week or an ISO time.`);
+  if (Number.isNaN(d.getTime())) throw new Error(`Unknown snooze "${s}". Use later_today, tonight, tomorrow, weekend, next_week or an ISO time.`);
   return d;
 }
 
-export const SNOOZE_LABEL: Record<Snooze, string> = { tonight: "Tonight, 6 PM", tomorrow: "Tomorrow, 9 AM", next_week: "Monday, 9 AM" };
+export const SNOOZE_LABEL: Record<Snooze, string> = { later_today: "In 3 hours", tonight: "Tonight, 6 PM", tomorrow: "Tomorrow, 9 AM", weekend: "Saturday, 10 AM", next_week: "Monday, 9 AM" };
 
 /** Items that need the user, most urgent first. Snoozed items come back when their time passes. */
 export async function getQueue(limit = 30): Promise<QueueItem[]> {
@@ -118,6 +123,16 @@ export async function applyAction(
     case "not_important": {
       await db`update loops set status = 'dropped', closed_reason = ${`Not important (you said, ${who})`}, closed_at = now() where id = ${loopId}`;
       const rule = opts.lesson?.trim() || note || `Didn't need me: ${item.title}${item.counterparty ? ` (from ${item.counterparty})` : ""}`;
+      lessonId = await addLesson(rule, "noise", "triage", loopId);
+      break;
+    }
+    case "dismiss":
+      // Just this one: cleared, and nothing learned from it.
+      await db`update loops set status = 'dropped', closed_reason = ${`Dismissed (you, ${who})`}, closed_at = now() where id = ${loopId}`;
+      break;
+    case "not_mine": {
+      await db`update loops set status = 'dropped', closed_reason = ${`Not yours (you said, ${who})`}, closed_at = now() where id = ${loopId}`;
+      const rule = opts.lesson?.trim() || note || `Not mine to handle: ${item.title}${item.counterparty ? ` (from ${item.counterparty})` : ""}`;
       lessonId = await addLesson(rule, "noise", "triage", loopId);
       break;
     }

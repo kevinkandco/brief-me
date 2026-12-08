@@ -6,11 +6,13 @@ import { sql, USER_ID } from "@/lib/db";
 import { checkOnOpen, lastRun } from "@/lib/opencheck";
 import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeReply } from "@/lib/reply";
+import { loadOriginal } from "@/lib/original";
+import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 
-export async function triage(loopId: string, action: string, snooze?: string) {
+export async function triage(loopId: string, action: string, snooze?: string, lesson?: string) {
   if (!(ACTIONS as readonly string[]).includes(action)) return { ok: false };
-  const r = await applyAction(loopId, action as TriageAction, "app", { snooze });
+  const r = await applyAction(loopId, action as TriageAction, "app", { snooze, lesson });
   revalidatePath("/");
   return { ok: r.ok, lesson: !!r.lesson_id };
 }
@@ -129,6 +131,26 @@ export async function saveSchedule(formData: FormData) {
   await db`update profiles set brief_schedule = ${db.json(schedule)} where user_id = ${USER_ID}`;
   revalidatePath("/settings");
   revalidatePath("/");
+}
+
+/** The original message behind an item, read-only, with action links pulled out. */
+export async function original(loopId: string) {
+  try { return await loadOriginal(loopId); } catch (e) { console.error("original", (e as Error).message); return null; }
+}
+
+/** Kevin's Later times (Settings > Later). */
+export async function saveLater(formData: FormData) {
+  const v = laterDefaults({
+    later_hours: Number(formData.get("later_hours")),
+    evening: String(formData.get("evening") ?? ""),
+    morning: String(formData.get("morning") ?? ""),
+    weekend: String(formData.get("weekend") ?? ""),
+    next_week: String(formData.get("next_week") ?? ""),
+  });
+  const db = sql();
+  await db`update profiles set later_defaults = ${db.json(v)} where user_id = ${USER_ID}`;
+  revalidatePath("/settings");
+  revalidatePath("/triage");
 }
 
 /** Files a rule someone typed under the right heading on What I know. */

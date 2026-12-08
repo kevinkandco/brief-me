@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { answerClaudeCode, chooseCard, dispatchItem, draftReply, grade, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { answerClaudeCode, chooseCard, dispatchItem, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
+import type { Original as OriginalMsg } from "@/lib/original";
 
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
@@ -530,42 +532,148 @@ function AgentWork({ it, onDone }: { it: RowItem; onDone: (msg: string) => void 
   return null;
 }
 
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode }) {
+/** Later, Missive-style: named times from Kevin's defaults, then "in N hours/days", then any date. */
+function LaterMenu({ defaults, onPick, onClose }: { defaults: LaterDefaults; onPick: (iso: string, label: string) => void; onClose: () => void }) {
+  const now = new Date();
+  const [h, setH] = useState(2);
+  const [d, setD] = useState(3);
+  const [pick, setPick] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector("button")?.focus({ preventScroll: true }); ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, []);
+  const go = (t: Date, label: string) => onPick(t.toISOString(), label);
+  const hAt = inHours(h, now);
+  const dAt = inDays(d, defaults, now);
+  return (
+    <div className="tri-pop" ref={ref} role="menu" aria-label="Bring it back" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      {laterOptions(defaults, now).map((o) => (
+        <button key={o.key} role="menuitem" onClick={() => go(o.at, o.label.toLowerCase())}><span>{o.label}</span><small>{whenLabel(o.at, now)}</small></button>
+      ))}
+      <hr />
+      <div className="tri-in">
+        <button role="menuitem" onClick={() => go(hAt, `in ${h} ${h === 1 ? "hour" : "hours"}`)}><span>In</span></button>
+        <input type="number" min={1} max={48} value={h} onChange={(e) => setH(Math.max(1, Number(e.target.value) || 1))} aria-label="Hours" />
+        <button role="menuitem" onClick={() => go(hAt, `in ${h} ${h === 1 ? "hour" : "hours"}`)}><span>{h === 1 ? "hour" : "hours"}</span><small>{whenLabel(hAt, now)}</small></button>
+      </div>
+      <div className="tri-in">
+        <button role="menuitem" onClick={() => go(dAt, `in ${d} ${d === 1 ? "day" : "days"}`)}><span>In</span></button>
+        <input type="number" min={1} max={90} value={d} onChange={(e) => setD(Math.max(1, Number(e.target.value) || 1))} aria-label="Days" />
+        <button role="menuitem" onClick={() => go(dAt, `in ${d} ${d === 1 ? "day" : "days"}`)}><span>{d === 1 ? "day" : "days"}</span><small>{whenLabel(dAt, now)}</small></button>
+      </div>
+      <hr />
+      {pick ? (
+        <form className="tri-date" onSubmit={(e) => { e.preventDefault(); const v = new FormData(e.currentTarget).get("at"); const t = v ? new Date(String(v)) : null; if (t && !Number.isNaN(t.getTime()) && t.getTime() > Date.now()) go(t, whenLabel(t, now)); }}>
+          <input type="datetime-local" name="at" required autoFocus defaultValue={`${dAt.getFullYear()}-${String(dAt.getMonth() + 1).padStart(2, "0")}-${String(dAt.getDate()).padStart(2, "0")}T${defaults.morning}`} aria-label="Date and time" />
+          <button type="submit" className="primary">Set</button>
+        </form>
+      ) : (
+        <button role="menuitem" onClick={() => setPick(true)}><span>Pick date and time</span><small>›</small></button>
+      )}
+      <p className="tri-pop-note">If they reply before then, it comes back sooner. <a href="/settings#later">Change these times</a></p>
+    </div>
+  );
+}
+
+/** Dismiss: clear just this one, teach a rule, or say it belongs to someone else. Only the rule ones teach. */
+function DismissMenu({ it, onPick, onClose }: { it: RowItem; onPick: (action: "dismiss" | "not_important" | "not_mine", lesson?: string) => void; onClose: () => void }) {
+  const from = it.counterparty?.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
+  const [rule, setRule] = useState(from ? `Skip ones like this from ${from}` : `Skip ones like "${it.title}"`);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector("button")?.focus({ preventScroll: true }); ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, []);
+  return (
+    <div className="tri-pop tri-dismiss" ref={ref} role="menu" aria-label="Dismiss" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      <button role="menuitem" onClick={() => onPick("dismiss")}><span><b>Just this one</b><small>Clears it. Nothing changes about what I show you.</small></span></button>
+      <div className="tri-rule">
+        <button role="menuitem" onClick={() => onPick("not_important", rule)}><span><b>Don&apos;t show me things like this</b><small>Clears it and saves this rule. Edit it if I got it wrong.</small></span></button>
+        <input value={rule} onChange={(e) => setRule(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") onPick("not_important", rule); }} aria-label="Rule" />
+      </div>
+      <button role="menuitem" onClick={() => onPick("not_mine")}><span><b>Not mine</b><small>Someone else owns this. Clears it, and I&apos;ll learn who handles these.</small></span></button>
+    </div>
+  );
+}
+
+/** The original email, read here instead of in Gmail, with any action link (pay, sign, RSVP) as a button. */
+function Original({ it }: { it: RowItem }) {
+  const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (it.source !== "gmail") return;
+    let on = true;
+    original(it.id).then((r) => { if (on) setO(r); }).catch(() => { if (on) setO(null); });
+    return () => { on = false; };
+  }, [it.id, it.source]);
+  if (it.source !== "gmail") return null;
+  if (o === undefined) return <div className="orig loading" aria-busy="true"><span>Loading the email…</span></div>;
+  if (!o) return null;
+  const long = o.text.length > 420 || o.text.split("\n").length > 7;
+  const date = o.date ? new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  return (
+    <>
+      {o.actions.map((a) => (
+        <a key={a.url} className="act-link" href={a.url} target="_blank" rel="noreferrer noopener">
+          <span><b>{a.label}</b><small>From the email · {a.host}</small></span>
+          <i>Open ↗</i>
+        </a>
+      ))}
+      <figure className="orig">
+        <figcaption><b>{o.from}</b><span>{date}</span></figcaption>
+        <div className={`orig-t ${full || !long ? "full" : ""}`}>{o.text || "(No text in this email.)"}</div>
+        <div className="orig-f">
+          {long ? <button type="button" onClick={() => setFull((v) => !v)}>{full ? "Show less" : "Show full email"}</button> : <span />}
+          {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">Open in Gmail ↗</a> : null}
+        </div>
+      </figure>
+    </>
+  );
+}
+
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
+  const [skipped, setSkipped] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(focus ?? null);
-  const [later, setLater] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" } | null>(null);
   const [sendingId, setSendNow] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [, start] = useTransition();
+  const defaults = laterDefaults(laterPrefs);
 
-  const act = (it: RowItem, action: string, snooze?: string) => {
+  const act = (it: RowItem, action: string, snooze?: string, lesson?: string, label?: string) => {
     setGone((g) => ({ ...g, [it.id]: action }));
-    setOpen(null); setLater(null); setReplying(null);
-    const msg = action === "not_important" ? "Got it. I'll learn from that." : action === "snooze" ? "I'll bring it back" : action === "waiting" ? "Moved to waiting on them" : "Done";
-    setToast(msg); setTimeout(() => setToast(null), 1500);
-    start(async () => { await triage(it.id, action, snooze); });
+    setOpen(null); setMenu(null); setReplying(null);
+    const msg = action === "not_important" ? "Saved. I'll show you fewer like this."
+      : action === "not_mine" ? "Got it. Not yours."
+      : action === "dismiss" ? "Cleared"
+      : action === "snooze" ? `Back ${label ?? "later"}`
+      : action === "waiting" ? "Moved to waiting on them" : "Done";
+    setToast(msg); setTimeout(() => setToast(null), 1600);
+    start(async () => { await triage(it.id, action, snooze, lesson); });
   };
+  const toggle = (id: string, kind: "later" | "dismiss") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
 
   const live = items.filter((i) => !gone[i.id]);
-  const queue = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
+  const all = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
+  // Skipped items don't loop back. They wait at the end, and Kevin decides whether to go through them.
+  const queue = all.filter((i) => !skipped.includes(i.id));
+  const leftOver = all.filter((i) => skipped.includes(i.id));
   const cur = queue[0];
-  const skip = () => { if (cur) { setOrder((o) => [...o.filter((x) => x !== cur.id), cur.id]); setLater(null); setReplying(null); } };
+  const skip = () => { if (cur) { setSkipped((s) => [...s, cur.id]); setMenu(null); setReplying(null); } };
 
   useEffect(() => {
     if (!oneByOne || !cur) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "TEXTAREA" || tag === "INPUT") { if (e.key === "Escape") setReplying(null); return; }
-      if (e.key === "Escape") setTriage(false);
+      if (tag === "TEXTAREA" || tag === "INPUT") { if (e.key === "Escape") { setReplying(null); setMenu(null); } return; }
+      if (e.key === "Escape") { if (menu) setMenu(null); else setTriage(false); }
+      else if (menu) return; // the open menu has focus; its own buttons handle Enter
       else if (e.key === "r") { e.preventDefault(); setReplying((v) => (v ? null : cur.id)); }
       else if (e.key === "w") act(cur, "waiting");
       else if (e.key === "e" || e.key === "d") act(cur, cur.draft_text ? "approve_draft" : "done");
-      else if (e.key === "l") setLater((v) => (v ? null : cur.id));
-      else if (e.key === "n") act(cur, "not_important");
+      else if (e.key === "l") { e.preventDefault(); toggle(cur.id, "later"); }
+      else if (e.key === "x" || e.key === "n") { e.preventDefault(); toggle(cur.id, "dismiss"); }
+      else if (e.key === "o") { const a = document.querySelector<HTMLAnchorElement>(".tri-card .act-link"); if (a) a.click(); }
       else if (e.key === "s" || e.key === "ArrowRight" || e.key === "j") skip();
     };
     window.addEventListener("keydown", onKey);
@@ -577,11 +685,13 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     const total = doneN + live.length;
     return (
       <div className="triage" role="dialog" aria-label="Triage">
-        <div className="tri-top">
-          <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done`}</span>
-          <button className="tri-x" onClick={() => setTriage(false)}>Exit</button>
+        <div className="tri-head">
+          <div className="tri-top">
+            <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done${leftOver.length ? ` · ${leftOver.length} skipped` : ""}`}</span>
+            <button className="tri-x" onClick={() => setTriage(false)}>Exit</button>
+          </div>
+          <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? "on" : ""} />)}</div>
         </div>
-        <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? "on" : ""} />)}</div>
         {cur ? (
           <div className="tri-card" key={cur.id}>
             <div className="prov">{prov(cur)}</div>
@@ -600,6 +710,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 {cur.why ? <p className="why">{cur.why}</p> : null}
               </>
             )}
+            <Original it={cur} />
             <Card it={cur} />
             <MacAsk it={cur} />
             <Linked it={cur} />
@@ -609,25 +720,32 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             ) : cur.draft_text ? (
               <button type="button" className="draft" onClick={() => setReplying(cur.id)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
-            {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">{openLabel(cur)} ↗</a> : null}
+            {cur.source_url && cur.source !== "gmail" ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">{openLabel(cur)} ↗</a> : null}
             <div className="tri-btns">
-              {macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null : <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>}
               {cur.draft_text && canSendIt(cur, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
-              <button onClick={() => setLater(later === cur.id ? null : cur.id)}>Later</button>
-              <button onClick={() => act(cur, "not_important")}>Not for me</button>
+              {macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null : <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>}
+              <button className={menu?.id === cur.id && menu.kind === "later" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "later"} onClick={() => toggle(cur.id, "later")}>Later ▾</button>
+              <button onClick={() => act(cur, "waiting")}>Waiting on them</button>
+              <button className={menu?.id === cur.id && menu.kind === "dismiss" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "dismiss"} onClick={() => toggle(cur.id, "dismiss")}>Dismiss ▾</button>
+              {queue.length > 1 || leftOver.length ? <button className="tri-skip" onClick={skip}>Skip</button> : null}
             </div>
-            {later === cur.id ? (
-              <div className="tri-btns">
-                <button onClick={() => act(cur, "snooze", "tonight")}>Tonight</button>
-                <button onClick={() => act(cur, "snooze", "tomorrow")}>Tomorrow</button>
-                <button onClick={() => act(cur, "snooze", "next_week")}>Monday</button>
-                <button onClick={() => act(cur, "waiting")}>Waiting on them</button>
-              </div>
-            ) : null}
-            {queue.length > 1 ? <button className="tri-skip" onClick={skip}>Skip for now</button> : null}
-            <div className="tri-keys">R reply · E done · L later · W waiting · N not for me · S skip</div>
+            {menu?.id === cur.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(cur, "snooze", iso, undefined, label)} /> : null}
+            {menu?.id === cur.id && menu.kind === "dismiss" ? <DismissMenu it={cur} onClose={() => setMenu(null)} onPick={(a, lesson) => act(cur, a, undefined, lesson)} /> : null}
+            <div className="tri-keys">E done · R reply · L later · W waiting · X dismiss · S skip{cur.source === "gmail" ? " · O open link" : ""}</div>
+          </div>
+        ) : leftOver.length ? (
+          <div className="tri-card tri-end">
+            <h2>{doneN ? `That's the ${doneN} you decided.` : "You skipped everything."}</h2>
+            <p>You skipped {leftOver.length}. {leftOver.length === 1 ? "It stays" : "They stay"} in your brief until you get to {leftOver.length === 1 ? "it" : "them"}.</p>
+            <ul className="tri-left">
+              {leftOver.map((i) => <li key={i.id}><span>{i.title}</span><small>{SRC[i.source ?? ""] ?? ""}</small></li>)}
+            </ul>
+            <div className="tri-btns">
+              <button onClick={() => setSkipped([])}>Go through {leftOver.length === 1 ? "it" : `the ${leftOver.length}`}</button>
+              <button onClick={() => { setOrder((o) => o.filter((id) => !skipped.includes(id))); setSkipped([]); }}>Leave {leftOver.length === 1 ? "it" : "them"}</button>
+            </div>
           </div>
         ) : (
           <div className="tri-card tri-end">
@@ -682,6 +800,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                       {it.why ? <p className="why">{it.why}</p> : null}
                     </>
                   )}
+                  <Original it={it} />
                   <Card it={it} />
                   <MacAsk it={it} />
                   <Linked it={it} />
@@ -696,21 +815,16 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                     {it.draft_text && canSendIt(it, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(it.id); setReplying(it.id); }}>{isTool(it.source) || it.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
-                    <button onClick={() => setLater(later === it.id ? null : it.id)}>Later</button>
-                    <button onClick={() => act(it, "not_important")}>Not for me</button>
+                    <button className={menu?.id === it.id && menu.kind === "later" ? "on" : ""} onClick={() => toggle(it.id, "later")}>Later ▾</button>
+                    <button onClick={() => act(it, "waiting")}>Waiting on them</button>
+                    <button className={menu?.id === it.id && menu.kind === "dismiss" ? "on" : ""} onClick={() => toggle(it.id, "dismiss")}>Dismiss ▾</button>
                     {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
                       <button className="agent-go" onClick={() => { setToast("An agent will start at the next check. Results come back in your next brief."); setTimeout(() => setToast(null), 2200); start(async () => { await dispatchItem(it.id); }); }}>Have an agent do it</button>
                     ) : null}
-                    {it.source_url ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
+                    {it.source_url && it.source !== "gmail" ? <a className="src" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
                   </div>
-                  {later === it.id ? (
-                    <div className="btns">
-                      <button onClick={() => act(it, "snooze", "tonight")}>Tonight</button>
-                      <button onClick={() => act(it, "snooze", "tomorrow")}>Tomorrow</button>
-                      <button onClick={() => act(it, "snooze", "next_week")}>Monday</button>
-                <button onClick={() => act(it, "waiting")}>Waiting on them</button>
-                    </div>
-                  ) : null}
+                  {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
+                  {menu?.id === it.id && menu.kind === "dismiss" ? <DismissMenu it={it} onClose={() => setMenu(null)} onPick={(a, lesson) => act(it, a, undefined, lesson)} /> : null}
                 </div>
               ) : null}
             </div>

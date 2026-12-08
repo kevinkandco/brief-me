@@ -73,6 +73,7 @@ export type Profile = {
   last_notified_at: Date | null;
   last_run_at: Date | null;
   brief_schedule?: BriefSchedule | null;
+  later_defaults?: Partial<import("./later").LaterDefaults> | null;
 };
 export type BriefSchedule = { mode: "set" | "calendar"; morning: string; evening: string | null; weekends: boolean };
 

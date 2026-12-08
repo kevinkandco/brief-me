@@ -1,6 +1,6 @@
 import { Nav } from "../nav";
 import { Rows, Calls } from "../rows";
-import { NextSteps } from "../next";
+import { WhatNext } from "../whatnext";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { InterruptCard, type InterruptEv } from "../interrupt";
@@ -11,7 +11,7 @@ import { ago, loadToday, plural } from "@/lib/today";
 
 export const dynamic = "force-dynamic";
 
-/** Triage: decide each thing once, then go back to focus, offline or calm. */
+/** Triage: decide each thing once, then What next leads into focus or away. */
 export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string }> }) {
   const { item, one } = await searchParams;
   const { profile, items, rowCalls, waitingRows, away, blind } = await loadToday();
@@ -32,7 +32,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       <p className="sub">Reply, mark done, push to later, or tell me it wasn&apos;t for you. Every choice teaches me.</p>
 
       <div style={{ marginTop: 18 }}>
-        <Rows items={items} focus={item} triage={one !== undefined && items.length > 1} canWrite={canWriteNow()} canSend={canSend} />
+        <Rows items={items} focus={item} triage={one !== undefined && items.length > 1} canWrite={canWriteNow()} canSend={canSend} end={live ? null : <WhatNext />} />
         <Calls calls={rowCalls} />
       </div>
 
@@ -54,8 +54,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       ) : null}
 
       <footer className="b-end">
-        <p className="b-meta">Done for now?</p>
-        <NextSteps calmLink />
+        {live ? null : <WhatNext />}
       </footer>
     </main>
   );

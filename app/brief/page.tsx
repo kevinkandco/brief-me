@@ -133,10 +133,12 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const agents = decorate(agentMoving);
   const everything = [...marked, ...agents];
   const nNew = everything.filter((m) => m.ch === "new").length, nUpd = everything.filter((m) => m.ch === "updated").length;
-  const resolved = since ? closedAll.filter((c) => new Date(c.closed_at) > since) : [];
+  const resolved = since ? closedAll.filter((c) => new Date(c.closed_at) > since && !/^\[(subagent|system|internal)/i.test(c.title)) : [];
   const changes = [nNew && `${nNew} new`, nUpd && `${nUpd} updated`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
   const peopleWaiting = waitingRows.filter((w) => !w.who.startsWith("Claude"));
-  const names = (xs: { title: string }[], n = 2) => xs.slice(0, n).map((x) => x.title.replace(/\.$/, "")).join("; ") + (xs.length > n ? `, and ${xs.length - n} more` : "");
+  // Plumbing titles (subagent hand-backs, system notes) never read as news.
+  const junk = (t: string) => /^\[(subagent|system|internal)/i.test(t) || /^the text below is/i.test(t);
+  const names = (all: { title: string }[], n = 2, xs = all.filter((x) => !junk(x.title))) => xs.slice(0, n).map((x) => x.title.replace(/\.$/, "")).join("; ") + (xs.length > n ? `, and ${xs.length - n} more` : "");
   const newOnes = everything.filter((m) => m.ch === "new"), updOnes = everything.filter((m) => m.ch === "updated");
   const newLine = newOnes.length ? `New: ${names(newOnes)}.` : "";
   const movedLine = [
@@ -169,6 +171,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
            (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${moment.recapFrom} and coalesce(closed_reason, '') !~ ${KEV})::int as auto,
            (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${moment.recapFrom})::int as quiet`.catch(() => []) : [];
   // Where you were while away: your calendar for that stretch, at the top of "what changed".
+  const awayWorthOpening = !!away && !away.live && (away.needs.length > 0 || away.interrupts > 0 || away.updated.length > 0 || t.agentDone.length > 0)
+    && (!away.end || Date.now() - new Date(away.end).getTime() < 3 * 3600_000);
   const cal = away && !away.live ? await calendarWhileAway(new Date(away.session.started_at), away.end).catch(() => null) : null;
   const calLine = cal?.events.length ? `On your calendar while you were out: ${cal.events.slice(0, 4).map((e) => phrase(e)).join("; ")}${cal.events.length > 4 ? `, and ${cal.events.length - 4} more` : ""}.` : "";
   const chapters = ((brief?.stats as unknown as { chapters?: Mark[] } | undefined)?.chapters ?? []).filter((c) => c && c.key);
@@ -211,6 +215,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     ...agents.map((a) => ({ id: a.id, who: (a.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "Claude · "), what: a.title, age: a.age, url: a.source_url, days: daysSince(a.first), badge: a.ch === "new" ? "New" : undefined, person: false })),
     ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent") })),
   ];
+  const slipItems = withPeople(decorate(slipping));
   const staleN = waitRows.filter((w) => w.person && w.days >= 3).length;
   const slipRows: SlipRow[] = slipping.map((i) => {
     const sl = typeof i.context?.slipping === "object" ? i.context.slipping as { why?: string; rolled_days?: number } : null;
@@ -243,7 +248,9 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
             voicing={!!brief && !brief.has_audio && !!brief.spoken_text && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
         </div>
         {away && !away.live ? (
-          <details className="awayline b-awayline">
+          // Open on its own when something happened while away (needs you, an interruption, Claude finished
+          // something), and only in the first few hours back. "Nothing came in" stays one line.
+          <details className="awayline b-awayline" open={awayWorthOpening || undefined}>
             <summary>While you were away: {awayBits(away).join(", ")}<span className="more"> · Details</span></summary>
             <AwayBlock r={away} agentDone={t.agentDone} extra={[calLine, since ? movedLine : ""].filter(Boolean)} />
           </details>
@@ -327,7 +334,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       {slipRows.length ? (
         <details className="lb grp fold mob-only">
           <summary><span>From your list · {slipRows.length} {slipRows.length === 1 ? "keeps" : "keep"} rolling over</span><span className="m">Show ›</span></summary>
-          <SlipList rows={slipRows} />
+          <SlipList rows={slipRows} items={slipItems} rowsProps={rowsProps} />
         </details>
       ) : null}
 
@@ -341,7 +348,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       {slipRows.length ? (
         <section className="lb dsk-only" id="ch-slipping">
           <div className="b-label">Slipping <span className="n">{slipRows.length}</span><span className="hint-r">rolling over with no time spent</span></div>
-          <SlipList rows={slipRows} />
+          <SlipList rows={slipRows} items={slipItems} rowsProps={rowsProps} />
         </section>
       ) : null}
 

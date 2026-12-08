@@ -212,6 +212,14 @@ async function postToTool(tool: Tool, loopId: string, body: string): Promise<{ o
  * Send Kevin's reply. Called only after he taps Send and then confirms the target on screen.
  * Gmail: the exact text goes into the thread's draft, then that draft is sent. Notion, Linear, Asana, GitHub: see postToTool.
  */
+/** Kevin's part is done once he confirms: the item leaves Needs you and waits on the other side. */
+async function movedToWaiting(loopId: string, title: string, note: string) {
+  const db = sql();
+  await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null where id = ${loopId} and user_id = ${USER_ID}`;
+  await db`insert into actions (user_id, loop_id, action, via, note, snapshot)
+           values (${USER_ID}, ${loopId}, 'waiting', 'app', ${note}, ${db.json({ title })})`.catch(() => null);
+}
+
 export async function sendReply(loopId: string, text: string, confirmedTo: string, all = true): Promise<{ ok: boolean; later?: boolean; error?: string }> {
   const body = text.trim();
   if (!body) return { ok: false, error: "Nothing to send" };
@@ -224,6 +232,7 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
     await db`update loops set draft_text = ${body},
       context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post_error') || ${db.json({ slack_post: "pending", slack_post_confirmed_at: new Date().toISOString() })}
       where id = ${loopId} and user_id = ${USER_ID}`;
+    await movedToWaiting(loopId, row.title, "Posted your reply in Slack");
     return { ok: true, later: true };
   }
   if (row?.source === "claude" && row.dedupe_key?.startsWith("claude-local:")) {
@@ -238,6 +247,7 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
     await db`update loops set draft_text = ${body},
       context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ session_reply: "pending", session_reply_confirmed_at: new Date().toISOString() })}
       where id = ${loopId} and user_id = ${USER_ID}`;
+    await movedToWaiting(loopId, row.title, "Sent your reply to Claude");
     return { ok: true, later: true };
   }
   if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };

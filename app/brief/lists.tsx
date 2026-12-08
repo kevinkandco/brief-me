@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { draftNudge, saveDraft } from "../actions";
+import { Rows, type RowItem } from "../rows";
+import type { ComponentProps } from "react";
 
 export type WaitRow = { id: string; who: string; what: string; age: string; url: string | null; days: number; badge?: string; person: boolean };
 
@@ -55,18 +57,30 @@ export function WaitingList({ rows, show = 2 }: { rows: WaitRow[]; show?: number
 
 export type SlipRow = { id: string; title: string; why: string | null; days: number | null; tool: string | null };
 
-/** Slipping, compact: title and how long it's been rolling. Open one to act on it in triage. */
-export function SlipList({ rows }: { rows: SlipRow[] }) {
+/** Slipping, compact: title and how long it's been rolling. Tap one to open it right here and act on it. */
+export function SlipList({ rows, items = [], rowsProps }: { rows: SlipRow[]; items?: RowItem[]; rowsProps?: Omit<ComponentProps<typeof Rows>, "items"> }) {
+  const [open, setOpen] = useState<string | null>(null);
   return (
     <ul className="cl">
-      {rows.map((r) => (
-        <li key={r.id}>
-          <Link className="cl-row" href={`/triage?item=${r.id}`} title={r.why ?? undefined}>
-            <span className="t">{r.title}</span>
-            <span className={`m${r.days && r.days >= 14 ? " warn" : ""}`}>{r.days ? `rolled ${r.days} ${r.days === 1 ? "day" : "days"}` : "going stale"}</span>
-          </Link>
-        </li>
-      ))}
+      {rows.map((r) => {
+        const item = items.find((i) => i.id === r.id);
+        return (
+          <li key={r.id} className={open === r.id ? "open" : undefined}>
+            {item ? (
+              <button type="button" className="cl-row" title={r.why ?? undefined} aria-expanded={open === r.id} onClick={() => setOpen((o) => (o === r.id ? null : r.id))}>
+                <span className="t">{r.title}</span>
+                <span className={`m${r.days && r.days >= 14 ? " warn" : ""}`}>{r.days ? `rolled ${r.days} ${r.days === 1 ? "day" : "days"}` : "going stale"}</span>
+              </button>
+            ) : (
+              <Link className="cl-row" href={`/triage?item=${r.id}`} title={r.why ?? undefined}>
+                <span className="t">{r.title}</span>
+                <span className={`m${r.days && r.days >= 14 ? " warn" : ""}`}>{r.days ? `rolled ${r.days} ${r.days === 1 ? "day" : "days"}` : "going stale"}</span>
+              </Link>
+            )}
+            {item && open === r.id ? <div className="cl-open"><Rows {...rowsProps} items={[item]} focus={item.id} /></div> : null}
+          </li>
+        );
+      })}
     </ul>
   );
 }

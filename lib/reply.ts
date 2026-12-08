@@ -3,6 +3,7 @@ import { sql, USER_ID } from "./db";
 import { getItem } from "./triage";
 import { gmailConnected, replyRecipient, sendDraft, upsertReplyDraft } from "./gmail";
 import { commentTarget, isTool, postComment, TOOL_NAME, toolReady, type Tool } from "./comments";
+import { answerMac, macAskLive, type MacAsk } from "./claudeanswer";
 
 /**
  * Replies for any item, drafted on demand. Brief Me never sends: a saved reply is flagged
@@ -92,9 +93,16 @@ export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: 
     Object.keys(ctx).length ? `Notes: ${JSON.stringify(ctx)}` : "",
   ].filter(Boolean).join("\n");
 
+  const isAgent = item.source === "claude" || item.source === "codex";
   const { msg } = await ask({
     max_tokens: 1200,
-    system:
+    system: isAgent
+      ? "You draft Kevin's reply to a Claude coding agent that asked him something. Write it the way he'd type it: one to three plain sentences, " +
+        "a direct answer or instruction, no greeting, no signature. Answer only what was asked, from what the item says. " +
+        "Never approve a merge, a deploy to production, deleting data, sending or posting anything to people, spending money, or changing keys or accounts: " +
+        "for those write that he'll look at it himself. If the answer needs a fact or a choice you don't have, leave a [bracketed blank]." +
+        (voice.length ? `\n\nHow Kevin likes to work:\n- ${voice.map((v) => v.rule).join("\n- ")}` : "")
+      :
       "You draft replies for Kevin, a founder, in his voice: short, warm, direct, no filler. " +
       "For email, end with the signature his lessons below say to use for this kind of contact; for Slack, no signature. " +
       "Write only the reply body, ready to paste. For Slack, one to three sentences and no greeting line. " +
@@ -127,6 +135,10 @@ export async function sendTarget(loopId: string): Promise<Target> {
   const [row] = await sql()<{ dedupe_key: string; source: string | null; source_url: string | null; counterparty: string | null; context: Record<string, unknown> | null }[]>`
     select dedupe_key, source, source_url, counterparty, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
   if (!row) return { ok: false, error: "No such item" };
+  if (row.source === "claude" && row.dedupe_key?.startsWith("claude-local:")) {
+    if (!macAskLive(row.context?.mac_ask as MacAsk | undefined)) return { ok: false, error: "Answer this one on your Mac" };
+    return { ok: true, channel: "claude", to: "a reply to Claude Code on your Mac" };
+  }
   if (row.source === "claude" && row.dedupe_key?.startsWith("claude:")) {
     const name = row.counterparty?.replace(/^Claude: /, "") ?? "that session";
     return { ok: true, channel: "claude", later: true, to: `a reply to Claude in "${name}"` };
@@ -187,6 +199,13 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
       context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post_error') || ${db.json({ slack_post: "pending", slack_post_confirmed_at: new Date().toISOString() })}
       where id = ${loopId} and user_id = ${USER_ID}`;
     return { ok: true, later: true };
+  }
+  if (row?.source === "claude" && row.dedupe_key?.startsWith("claude-local:")) {
+    // Claude Code on the Mac is holding for him right now; the hook hands this over within seconds.
+    const r = await answerMac(loopId, "reply", body);
+    if (!r.ok) return r;
+    await db`update loops set draft_text = ${body} where id = ${loopId} and user_id = ${USER_ID}`;
+    return { ok: true };
   }
   if (row?.source === "claude" && row.dedupe_key?.startsWith("claude:")) {
     // Kevin confirmed; the check-in delivers exactly this text to that Claude session as his message.

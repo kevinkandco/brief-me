@@ -264,7 +264,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         let names = tools.map(\.name).joined(separator: " and ")
         let a = NSAlert()
         a.messageText = "Brief Me found \(names) on this Mac"
-        a.informativeText = "Connect so Brief Me knows when \(tools.count > 1 ? "they start work, need you, or finish" : "it starts work, needs you, or finishes"). It treats them like a coworker: they show up under Needs you, Waiting on others and Handled. Brief Me adds hooks to their settings (with a backup) and never answers or approves anything for you."
+        a.informativeText = "Connect so Brief Me knows when \(tools.count > 1 ? "they start work, need you, or finish" : "it starts work, needs you, or finishes"). It treats them like a coworker: they show up under Needs you, Waiting on others and Handled. Brief Me adds hooks to their settings (with a backup). It never answers or approves anything by itself. While you're away, you can tap Allow or reply in Brief Me and it passes your answer on."
         a.addButton(withTitle: "Connect")
         a.addButton(withTitle: "Not now")
         NSApp.activate(ignoringOtherApps: true)

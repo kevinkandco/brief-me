@@ -32,6 +32,15 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
   const [d, setD] = useState(NaN);
   const [rate, setRate] = useState(1);
   const [open, setOpen] = useState(false);
+  const chapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => { if (chapRef.current && !chapRef.current.contains(e.target as Node)) setOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
   const started = t > 0 || playing;
   const [ended, setEnded] = useState(false);
 
@@ -122,7 +131,7 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
         )
       ) : null}
       {src && marks.length ? (
-        <div className="chapterbar">
+        <div className="chapterbar" ref={chapRef}>
           <button type="button" className="mono chapnow" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
             {started && cur ? <>Chapter {ci + 1} of {marks.length} · <b>{cur.title}</b></> : <>{marks.length} chapters</>}
             <svg className="caret" width="9" height="9" viewBox="0 0 24 24" style={open ? { transform: "rotate(180deg)" } : undefined}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
@@ -131,7 +140,7 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
             <ol className="chaplist">
               {marks.map((c, i) => (
                 <li key={c.key + i}>
-                  <button type="button" className={started && i === ci ? "on" : ""} onClick={() => playFrom(c.s)}>
+                  <button type="button" className={started && i === ci ? "on" : ""} onClick={() => { playFrom(c.s); setOpen(false); }}>
                     <span className="num">{i + 1}</span>
                     <span className="ttl">{c.title}</span>
                     <span className="at">{fmt(c.s)}</span>

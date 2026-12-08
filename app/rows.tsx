@@ -130,7 +130,7 @@ function Card({ it }: { it: RowItem }) {
           </ol>
         )
       ) : null}
-      {sent ? <p className="card-note">{pending || !it.context?.card_choice ? "You chose this in Brief Me. It goes to that Claude thread at the next check-in, within the hour." : "You chose this in Brief Me and it went to the thread. Claude may still ask you to confirm in Claude."}</p> : null}
+      {sent ? <p className="card-note">{pending || !it.context?.card_choice ? "You chose this in Brief Me. It's on its way to that Claude thread now." : "You chose this in Brief Me and it went to the thread. Claude may still ask you to confirm in Claude."}</p> : null}
       {err ? <p className="card-note err">{err}</p> : null}
       <div className="card-btns">
         {canPick && !sent ? <button type="button" className="primary" onClick={choose} disabled={busy}>{busy ? "Sending…" : `Choose ${clipLabel(opts[pick]?.label ?? "")}`}</button> : null}
@@ -214,10 +214,10 @@ function Linked({ it }: { it: RowItem }) {
 const where = (it: RowItem) => (it.source === "slack" || it.source === "gmail" || isTool(it.source) ? SRC[it.source!] : null);
 const chipFor = (it: RowItem) =>
   it.context?.comment_post_error ? `Couldn't post to ${where(it)}: ${it.context.comment_post_error}`
-  : it.context?.comment_post === "pending" ? `Reply confirmed · posts to ${where(it)} next check-in`
-  : it.context?.session_reply === "pending" ? "Reply confirmed · goes to Claude next check-in"
+  : it.context?.comment_post === "pending" ? `Sent · posting to ${where(it)} now`
+  : it.context?.session_reply === "pending" ? "Sent to Claude · on its way"
   : it.context?.slack_post_error ? `Couldn't post to Slack: ${it.context.slack_post_error}`
-  : it.context?.slack_post === "pending" ? "Reply confirmed · posts to Slack next check-in"
+  : it.context?.slack_post === "pending" ? "Sent · posting to Slack now"
   : it.context?.draft_request === "pending" ? "Claude is writing a reply"
   : it.context?.draft_save === "pending" ? `Reply saved · goes to ${where(it) ?? "drafts"} next check-in`
   : it.draft_text ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
@@ -236,6 +236,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   const sendable = canSendIt(it, canSend);
   const verb = isTool(it.source) || it.source === "slack" ? "Post" : "Send";
   const [later, setLater] = useState(false);
+  const [nowGo, setNowGo] = useState(false);
   const isMail = it.source === "gmail" && sendable;
   const [rcpt, setRcpt] = useState<{ to: string; toAll: string; cc: string[] } | null>(null);
   const [all, setAll] = useState(true);
@@ -258,7 +259,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     setState("sending");
     start(async () => {
       const r = await sendNow(it.id, text, to, isMail ? all && !!rcpt?.cc.length : true);
-      if (r.ok) { setLater(!!("later" in r && r.later)); setState("sent"); } else { setErr(r.error ?? "Didn't send"); setState("error"); }
+      if (r.ok) { setLater(!!("later" in r && r.later)); setNowGo(!!("now" in r && r.now)); setState("sent"); } else { setErr(r.error ?? "Didn't send"); setState("error"); }
     });
   };
   const [err, setErr] = useState<string | null>(null);
@@ -293,11 +294,19 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     : state === "copied" ? "Copied. Paste it in and send it yourself."
     : state === "sending" ? (verb === "Post" ? "Posting…" : "Sending…")
     : state === "sent" && !later && it.source === "claude" ? "Sent. Claude Code on your Mac has it now."
-    : state === "sent" && later && it.source === "claude" ? "Confirmed. It goes to that Claude session at the next check-in, within the hour."
-    : state === "sent" && later ? "Confirmed. It posts as you at the next check-in, within the hour."
+    : state === "sent" && later && it.source === "claude" ? (nowGo ? "Sent to Claude. On its way now." : "Sent. It reaches that Claude session within the hour.")
+    : state === "sent" && later ? (nowGo ? "Posted as you. On its way now." : "Confirmed. It posts as you within the hour.")
     : state === "sent" ? (verb === "Post" ? `Posted in ${where(it)}. Moved to waiting on them.` : `Sent to ${to}. Moved to waiting on them.`)
     : state === "error" ? err : null;
 
+  if (state === "sent") {
+    return (
+      <div className="reply reply-sent" role="status">
+        <span className="ok" aria-hidden>✓</span>
+        <div><b>{note}</b><q>{text.trim().length > 90 ? text.trim().slice(0, 90) + "…" : text.trim()}</q><small>Moved to Waiting on others. I&apos;ll tell you when they answer.</small></div>
+      </div>
+    );
+  }
   return (
     <div className="reply">
       <div className="reply-h"><span>{label}</span><button type="button" className="x" onClick={onClose} aria-label="Close reply">Close</button></div>
@@ -316,12 +325,12 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
       <div className="reply-btns">
         <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>
         <button type="button" onClick={write} disabled={state === "writing"}>{text.trim() ? (canWrite ? "Rewrite it" : "Have Claude rewrite it") : canWrite ? "Write it for me" : "Have Claude write it"}</button>
-        {sendable && state !== "sent" ? <button type="button" onClick={askSend} disabled={!text.trim() || state === "writing" || state === "sending" || state === "confirm"}>{verb}…</button> : null}
+        {sendable ? <button type="button" onClick={askSend} disabled={!text.trim() || state === "writing" || state === "sending" || state === "confirm"}>{verb}…</button> : null}
         <button type="button" className="ghost" onClick={copyOpen} disabled={!text.trim()}>{it.source_url ? "Copy & open ↗" : "Copy"}</button>
       </div>
       {state === "confirm" && to ? (
         <div className="reply-after">
-          <span>{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}${later ? " (goes out at the next check-in)" : ""}?` : `Send to ${to}?`}</span>
+          <span>{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}?` : `Send to ${to}?`}</span>
           <button type="button" className="primary" onClick={confirmSend}>{verb === "Post" ? "Yes, post" : "Yes, send"}</button>
           <button type="button" onClick={() => setState("idle")}>Cancel</button>
         </div>

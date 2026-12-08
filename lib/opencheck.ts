@@ -46,3 +46,34 @@ export async function checkOnOpen(): Promise<{ state: "fresh" | "checking" | "of
     return { state: "error", last: lastIso, error: (e as Error).message };
   }
 }
+
+/**
+ * Kevin just confirmed something that only the check-in can deliver (a reply to a Claude thread, a Slack
+ * post, a comment). Fire the check-in now instead of waiting for the hour. One fire per two minutes.
+ */
+export async function fireNow(): Promise<boolean> {
+  if (!canFire()) return false;
+  const db = sql();
+  const [recent] = await db<{ created_at: Date }[]>`
+    select created_at from events where user_id = ${USER_ID} and type = 'run' and summary in ('send-now', 'open-check')
+    and created_at > now() - interval '2 minutes' limit 1`;
+  if (recent) return true;
+  const [claim] = await db<{ created_at: Date }[]>`insert into events (user_id, type, summary) values (${USER_ID}, 'run', 'send-now') returning created_at`;
+  try {
+    const r = await fetch(FIRE_URL(), {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${process.env.CHECKIN_FIRE_TOKEN}`,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": "experimental-cc-routine-2026-04-01",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({}),
+    });
+    if (!r.ok) throw new Error(`fire ${r.status}`);
+    return true;
+  } catch {
+    await db`delete from events where user_id = ${USER_ID} and type = 'run' and summary = 'send-now' and created_at = ${claim.created_at}`.catch(() => {});
+    return false;
+  }
+}

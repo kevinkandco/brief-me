@@ -3,7 +3,7 @@
 import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
-import { checkOnOpen, lastRun } from "@/lib/opencheck";
+import { checkOnOpen, fireNow, lastRun } from "@/lib/opencheck";
 import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } from "@/lib/reply";
 import { loadOriginal } from "@/lib/original";
@@ -26,17 +26,21 @@ export async function prepareSend(loopId: string) {
 export async function sendNow(loopId: string, text: string, confirmedTo: string, all = true) {
   try {
     const r = await sendReply(loopId, text, confirmedTo, all);
+    // Things only the check-in can deliver go out now, not at the top of the hour.
+    const now = r.ok && r.later ? await fireNow().catch(() => false) : false;
     revalidatePath("/");
-    return r;
+    revalidatePath("/brief");
+    return { ...r, now };
   } catch (e) {
     return { ok: false, error: (e as Error).message.slice(0, 160) };
   }
 }
 
-/** Kevin picked one of a Claude decision card's options. It goes to that thread at the next check-in. */
+/** Kevin picked one of a Claude decision card's options. The check-in fires now to take it to the thread. */
 export async function chooseCard(loopId: string, index: number) {
   try {
     const r = await chooseCardOption(loopId, index);
+    if (r.ok) await fireNow().catch(() => false);
     revalidatePath("/");
     return r;
   } catch (e) {

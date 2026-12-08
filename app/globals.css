@@ -1312,10 +1312,10 @@ html[data-theme=dark] .mp-toggle input:checked+i{background:#FACC14}
 .g-claude span{color:#D97757}
 
 .wn{margin:8px 0 10px;text-align:left}
-.wn-label{font:500 12px/16px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mute);margin-bottom:14px}
+.wn-label{font:500 11px/16px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:14px}
 .wn-card{display:flex;flex-direction:column;align-items:flex-start;padding:2px 0 2px 16px;border-left:2px solid var(--green);background:none;border-radius:0}
 .wn-when{font:500 11.5px/16px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--green);margin-bottom:6px}
-.wn-title{font-size:24px;line-height:1.25;letter-spacing:-.02em;font-weight:800;color:var(--ink);margin-bottom:6px}
+.wn-title{font-size:17px;line-height:24px;letter-spacing:-.005em;font-weight:600;color:var(--ink);margin-bottom:4px}
 .wn-why{font-size:14px;line-height:1.45;color:var(--mute);margin:0 0 14px}
 .wn-go{border:0;border-radius:999px;padding:10px 20px;font:600 14px/1 Inter,sans-serif;color:#fff;background:var(--green2);cursor:pointer;box-shadow:none}
 .wn-go:hover{filter:brightness(1.1)}
@@ -1420,7 +1420,7 @@ nav a.tab.icon{display:inline-flex;align-items:center;padding:6px 8px;color:var(
 .b-listen{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 14px;margin-top:12px}
 .b-listen .player{margin-top:0;flex:0 1 auto;min-width:0}
 .b-listen .player:has(.strip.on){flex:1 1 100%}
-.b-listen .b-status{margin:0;align-self:center;text-transform:none;letter-spacing:0;font-family:inherit;font-weight:400;font-size:12.5px;line-height:18px;color:var(--faint)}
+.b-listen .b-status{margin:0;align-self:flex-start;margin-top:15px;text-transform:none;letter-spacing:0;font-family:inherit;font-weight:400;font-size:12.5px;line-height:18px;color:var(--faint)}
 .b-listen .chapterbar{margin-top:2px}
 .b-awayline{text-align:left;margin-top:12px}
 .b-awayline .b-changed{margin:10px 0 4px}
@@ -1726,3 +1726,18 @@ html:not([data-theme=light]) .ss-chips button.on,html:not([data-theme=light]) .s
 .guard .g-pair form,.guard .ft-meta form{margin:0}
 .ft-meta .ft-done{margin-right:12px}
 .guard .ft-meta .ft-done{margin-right:14px}
+
+/* ---- Sent: the reply box collapses to one confirmation (Dec 8) ---------------------------------------- */
+.reply.reply-sent{display:flex;gap:12px;align-items:flex-start;padding:14px 16px}
+.reply-sent .ok{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:var(--bg);font-size:12px;font-weight:700}
+.reply-sent b{display:block;font-weight:600;font-size:14.5px;line-height:21px;color:var(--ink)}
+.reply-sent q{display:block;margin-top:2px;font-size:14px;line-height:20px;color:var(--sub);quotes:"\201C" "\201D"}
+.reply-sent small{display:block;margin-top:4px;font-size:12.5px;line-height:18px;color:var(--faint)}
+
+/* ---- Chapters open as a small popover under the button, so the status line stays put (Dec 8) ------------ */
+.b-listen .chapterbar{position:relative}
+.b-listen .chaplist{position:absolute;z-index:30;top:calc(100% + 4px);left:0;min-width:260px;margin:0;box-shadow:0 12px 32px -12px rgba(0,0,0,.35)}
+button.cl-row{width:100%;margin:0;border:0;border-radius:0;background:none;box-shadow:none;min-height:0;height:auto;font:inherit;text-align:left;cursor:pointer;justify-content:space-between}
+.cl li.open>.cl-row .t{color:var(--green)}
+.cl-open{margin:2px 0 10px}
+button.cl-row:hover .t{color:var(--green)}

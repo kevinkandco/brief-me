@@ -48,7 +48,7 @@ export async function Nav({ on, profile, checks = 0 }: { on: Tab; profile: Profi
         </button>
       </form>
       <Link className={`tab icon ${on === "settings" ? "on" : ""}`} href="/settings" title="What I know and settings" aria-label="What I know and settings"><Sliders /></Link>
-      <Link className={`status ${mode ?? "live"}`} href="/away" title={mode ? undefined : "You're live: Brief Me lets through what needs you now."}><i />{mode ? LABEL[mode] + until : profile.shadow_mode ? "Shadow mode" : "Live"}</Link>
+      <Link className={`status ${mode ?? "is-live"}`} href="/away" title={mode ? undefined : "You're live: Brief Me lets through what needs you now."}><i />{mode ? LABEL[mode] + until : profile.shadow_mode ? "Shadow mode" : "Live"}</Link>
       {checks > 0 ? (
         <Link className="qcue" href="/brief?checks#checks" title={`${checks} quick ${checks === 1 ? "check" : "checks"} would help me learn your timing`} aria-label={`${checks} quick checks`}>
           <span className="bars" aria-hidden><i /><i /><i /></span>{checks}

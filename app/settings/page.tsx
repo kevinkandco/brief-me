@@ -165,7 +165,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
           <WhoMatters />
 
-          <div className="rules-h">
+          <div className="rules-h" id="rules">
             <span className="eyebrow">Rules</span><span className="n">{lessons.length}</span>
           </div>
           <p className="sub sm">I read these before every check-in.{lessons.length ? " Tap one to see all of it, change it or forget it." : " Mark something not important, grade a call, or type a rule below."}</p>

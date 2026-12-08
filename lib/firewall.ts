@@ -166,7 +166,7 @@ export async function nextQuickCheck(): Promise<QuickCheck | null> {
 /** Record Kevin's pick. Each system's call is right when it lands in the same bucket (now / later / never). */
 export async function gradeQuickCheck(runId: string, itemKey: string, pick: Pick) {
   const db = sql();
-  const [bm] = await db<{ call: Call }[]>`select call from shadow_calls where run_id = ${runId} and item_key = ${itemKey} and system = 'briefme'`;
+  const [bm] = await db<{ call: Call; item: ShadowItem }[]>`select call, item from shadow_calls where run_id = ${runId} and item_key = ${itemKey} and system = 'briefme'`;
   const [bl] = await db<{ call: Call }[]>`select call from shadow_calls where run_id = ${runId} and item_key = ${itemKey} and system = 'baseline'`;
   if (!bm || !bl) return { ok: false as const };
   const bmRight = bucketOf(bm.call) === pick, blRight = bucketOf(bl.call) === pick;
@@ -179,7 +179,20 @@ export async function gradeQuickCheck(runId: string, itemKey: string, pick: Pick
            values (${USER_ID}, ${runId}, ${itemKey}, 'briefme', ${answer}, ${same}) on conflict (run_id, item_key) do nothing`);
   await db`update shadow_calls set grade = ${bmRight ? "right" : "wrong"}, graded_at = now() where run_id = ${runId} and item_key = ${itemKey} and system = 'briefme'`;
   await db`update shadow_calls set grade = ${blRight ? "right" : "wrong"}, graded_at = now() where run_id = ${runId} and item_key = ${itemKey} and system = 'baseline'`;
-  return { ok: true as const, briefme: bmRight, baseline: blRight };
+  // When I got the timing wrong, Kevin's answer becomes a rule the live sorter and the check-in follow.
+  let lesson: { id: string; rule: string } | null = null;
+  if (!bmRight) lesson = await lessonFromCheck(bm.item, pick).catch((e) => { console.error("lessonFromCheck", e); return null; });
+  return { ok: true as const, briefme: bmRight, baseline: blRight, lesson };
+}
+
+/** A plain rule from one quick check where Brief Me's call landed in the wrong bucket. */
+async function lessonFromCheck(item: ShadowItem, pick: Pick) {
+  const { addLesson } = await import("./triage");
+  const what = `${item.title}${item.from ? ` (from ${item.from})` : ""}`;
+  const [rule, kind] = pick === "now" ? [`Reach me right away for things like: ${what}`, "interrupt"]
+    : pick === "later" ? [`Things like this can wait for my next brief: ${what}`, "dont_interrupt"]
+    : [`Keep things like this out: ${what}`, "noise"];
+  return { id: await addLesson(rule, kind, "check"), rule };
 }
 
 // ---- Scorecard ------------------------------------------------------------------------------------

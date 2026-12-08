@@ -647,7 +647,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       : action === "dismiss" ? "Cleared"
       : action === "snooze" ? `Back ${label ?? "later"}`
       : action === "waiting" ? "Moved to waiting on them" : "Done";
-    setToast(msg); setTimeout(() => setToast(null), 1600);
+    const teaches = action === "not_important" || action === "not_mine";
+    setToast(msg); setTimeout(() => setToast(null), teaches ? 4000 : 1600);
     start(async () => { await triage(it.id, action, snooze, lesson); });
   };
   const toggle = (id: string, kind: "later" | "dismiss") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
@@ -755,7 +756,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             {end ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
           </div>
         )}
-        {toast ? <div className="toast" role="status">{toast}</div> : null}
+        {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
       </div>
     );
   }
@@ -831,7 +832,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
           </li>
         );
       })}
-      {toast ? <div className="toast" role="status">{toast}</div> : null}
+      {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
     </ul>
     </>
   );

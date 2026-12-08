@@ -113,11 +113,11 @@ export function TrackRecordBody({ s }: { s: Score }) {
           <div className="top"><span>Who and what matters</span><Meter score={k.matters.score} /></div>
           <p>
             You&apos;ve confirmed {k.matters.people} {k.matters.people === 1 ? "person" : "people"} and {k.matters.projects} {k.matters.projects === 1 ? "project" : "projects"}.
-            {k.matters.waiting ? <> <Link href="/settings">{k.matters.waiting} of my guesses are waiting on you.</Link></> : null}
+            {k.matters.waiting ? <> <Link href="/learn">{k.matters.waiting} of my guesses are waiting on you.</Link></> : null}
           </p>
         </div>
       </div>
-      {b.left ? <Link className="btn primary tr-more" href="/brief?checks=more#checks">Help me learn faster</Link> : null}
+      <Link className="btn primary tr-more" href="/learn">{b.left + k.matters.waiting ? "Help me learn faster" : "See what I've learned"}</Link>
     </div>
   );
 }

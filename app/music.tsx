@@ -13,16 +13,6 @@ const Note = () => (
   </svg>
 );
 
-function Op({ mode, op, label }: { mode: string; op: string; label: string }) {
-  return (
-    <form action={musicAction} className="mu-f">
-      <input type="hidden" name="op" value={op} />
-      <input type="hidden" name="mode" value={mode} />
-      <button type="submit" className="fp-link">{label}</button>
-    </form>
-  );
-}
-
 /** Pick other music in place: the same picker as Settings. A pick plays now and becomes this mode's default. */
 function Change({ mode, now, close }: { mode: string; now: Now; close: () => void }) {
   return (
@@ -36,28 +26,31 @@ function Change({ mode, now, close }: { mode: string; now: Now; close: () => voi
   );
 }
 
-/** One quiet line about music in a mode. Renders nothing unless Spotify is connected and this mode has music. */
-export function MusicLine({ mode, now, toggle }: { mode: string; now: Now | null; toggle?: boolean }) {
+const Play = () => <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" /></svg>;
+const Pause = () => <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d="M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.5z" fill="currentColor" /></svg>;
+
+/**
+ * One small line about music in a mode: note, the playlist name (tap to change), and a play/pause button.
+ * Renders nothing unless Spotify is connected and this mode has music.
+ */
+export function MusicLine({ mode, now }: { mode: string; now: Now | null }) {
   const [open, setOpen] = useState(false);
   if (!now) return null;
-  const name = now.choice.name;
-  if (toggle) {
-    const on = now.state === "playing";
-    return (
-      <form action={musicAction} className="mu mu-tog">
-        <input type="hidden" name="op" value={on ? "pause" : "play"} /><input type="hidden" name="mode" value={mode} />
-        <Note /><span className="mu-t">Play <u>{name}</u> on Spotify</span>
-        <button type="submit" role="switch" aria-checked={on} aria-label={on ? "Pause music" : "Play music"} className={`mu-sw${on ? " on" : ""}`}><i /></button>
-      </form>
-    );
-  }
+  const on = now.state === "playing";
+  const problem = now.state === "no_device" ? "Open Spotify on a device" : now.state === "premium" ? "Needs Spotify Premium" : null;
   return (
-    <div className="mu">
+    <div className={`mu${on ? " on" : ""}`}>
       <Note />
-      {now.state === "no_device" ? (<><span>Open Spotify on any device and I&apos;ll start {name}.</span><Op mode={mode} op="play" label="Try again" /></>)
-        : now.state === "premium" ? <span>Spotify only lets apps start music on Premium accounts.</span>
-        : now.state === "paused" ? (<><span>{name} · paused</span><Op mode={mode} op="play" label="Play" /><button type="button" className="fp-link" onClick={() => setOpen(!open)}>Change</button></>)
-        : (<><span>{name}{now.device ? ` · Spotify on ${now.device}` : " · Spotify"}</span><Op mode={mode} op="pause" label="Pause" /><button type="button" className="fp-link" onClick={() => setOpen(!open)}>Change</button></>)}
+      <button type="button" className="mu-name" onClick={() => setOpen(!open)} aria-haspopup="dialog" aria-expanded={open} title="Change music">
+        {now.choice.name}<svg width="9" height="9" viewBox="0 0 24 24" aria-hidden><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+      {problem ? <span className="mu-why">{problem}</span> : null}
+      {now.state === "premium" ? null : (
+        <form action={musicAction} className="mu-f">
+          <input type="hidden" name="op" value={on ? "pause" : "play"} /><input type="hidden" name="mode" value={mode} />
+          <button type="submit" className="mu-pp" aria-label={on ? "Pause music" : problem ? "Try again" : "Play music"} title={on ? "Pause" : "Play"}>{on ? <Pause /> : <Play />}</button>
+        </form>
+      )}
       {open ? <Change mode={mode} now={now} close={() => setOpen(false)} /> : null}
     </div>
   );

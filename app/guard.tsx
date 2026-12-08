@@ -56,7 +56,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
         <div className="g-ic" aria-hidden>{ICON[mode] ?? "◎"}</div>
         <div className="g-timer"><span>{timerLabel}</span><b>{timer}</b></div>
         {mode === "focus" && working?.title ? <WorkingOn working={working} picks={picks} />
-          : mode === "focus" && !working?.none ? <PickCard picks={picks} windowMin={left != null ? Math.max(1, Math.round(left / 60000)) : null} music={music ? <MusicLine mode={mode} now={music} toggle /> : null} />
+          : mode === "focus" && !working?.none ? <PickCard picks={picks} windowMin={left != null ? Math.max(1, Math.round(left / 60000)) : null} music={music ? <MusicLine mode={mode} now={music} /> : null} />
           : <h1>{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}{night ? "" : " Important but not urgent goes in your brief."}</p>
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}

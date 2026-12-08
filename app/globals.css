@@ -1568,17 +1568,16 @@ nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family
 .tr-panel .btn.tr-more{align-self:flex-start;margin-top:4px;padding:10px 18px;font-size:14px;text-decoration:none}
 
 /* ---------- Music in modes (Spotify, optional) ---------- */
-.guard .mu { position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 14px auto 0; font-size: 14px; line-height: 18px; color: rgb(255 255 255 / 56%); }
+.guard .mu { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; margin: 12px auto 0; font-size: 13px; line-height: 16px; color: rgb(255 255 255 / 56%); }
 .guard .mu .mu-ic { flex-shrink: 0; }
-.guard .mu .mu-f { display: inline; margin: 0; }
-.guard .mu .fp-link { font-size: 14px; }
-.guard .mu > span + .mu-f::before, .guard .mu > .mu-f + .fp-link::before { content: "·"; display: inline-block; margin-right: 8px; color: rgb(255 255 255 / 34%); text-decoration: none; }
-.guard .mu-tog { justify-content: flex-start; width: 100%; max-width: 420px; padding: 6px 4px 10px; margin: 8px auto 0; text-align: left; }
-.guard .mu-tog .mu-t { flex: 1; }
-.guard .mu-tog u { color: #fff; text-underline-offset: 2px; }
-.mu-sw { width: 36px; height: 22px; padding: 2px; border-radius: 999px; border: 0; background: rgb(255 255 255 / 18%); display: flex; align-items: center; justify-content: flex-start; cursor: pointer; flex-shrink: 0; }
-.mu-sw i { width: 18px; height: 18px; border-radius: 999px; background: #fff; display: block; }
-.mu-sw.on { background: #206C6B; justify-content: flex-end; }
+.guard .mu.on .mu-ic { color: #3FA89A; }
+.guard .mu .mu-f { display: inline-flex; margin: 0; }
+.guard .mu-name { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; color: rgb(255 255 255 / 82%); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.guard .mu-name:hover { color: #fff; }
+.guard .mu-name svg { opacity: .6; flex-shrink: 0; }
+.guard .mu-why { color: rgb(255 255 255 / 56%); }
+.guard .mu-pp { all: unset; cursor: pointer; width: 26px; height: 26px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; color: #fff; background: rgb(255 255 255 / 10%); border: 1px solid rgb(255 255 255 / 14%); }
+.guard .mu-pp:hover { background: rgb(255 255 255 / 18%); }
 .mu-pop { position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%); width: min(380px, 92vw); text-align: left; z-index: 5;
   background: #1C1E21; border: 1px solid rgb(255 255 255 / 12%); border-radius: 18px; padding: 8px; box-shadow: 0 12px 40px rgb(0 0 0 / 40%); }
 .guard .mu-pop { padding: 10px; }
@@ -1611,3 +1610,4 @@ nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family
 .ms-off { margin-top: 12px; font-size: 13px; color: var(--mute); }
 .mp-row.on { border: 0; box-shadow: none; background: var(--mint2); }
 .ms-off { align-self: flex-start; }
+.ms-auto { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--sub); padding-top: 12px; }

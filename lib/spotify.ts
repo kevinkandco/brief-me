@@ -23,6 +23,8 @@ export type MusicData = {
   problem?: "no_device" | "premium" | null;
   /** The user paused during this session: don't start it again until the next one. */
   paused?: boolean;
+  /** Start music by itself when a mode starts. Off by default: the mode screen offers it, one tap to play. */
+  auto?: boolean;
 };
 
 const SCOPES = "user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative";
@@ -114,6 +116,8 @@ export async function musicStart(mode: string) {
     const k = modeKey(mode);
     const c = k ? d[k] : null;
     if (!c) { await musicStop(); return; }
+    // Not automatic: stop anything we started for the last mode and wait for a tap.
+    if (!d.auto) { await musicStop(); await saveIntegration("spotify", { ours: false, paused: false, problem: null }); return; }
     const r = await play(d, c);
     const recent = bump(d.recent ?? [], c);
     await saveIntegration("spotify", { ours: r === "ok", problem: r === "ok" || r === "other" ? null : r, paused: false, recent });
@@ -146,6 +150,10 @@ export async function musicPlay(mode: string, pick?: Choice) {
   if (!c) return;
   const r = await play(d, c);
   await saveIntegration("spotify", { ...(pick ? { [k]: pick, recent: bump(d.recent ?? [], pick) } : {}), ours: r === "ok", paused: false, problem: r === "ok" || r === "other" ? null : r });
+}
+
+export async function setAuto(on: boolean) {
+  await saveIntegration("spotify", { auto: on });
 }
 
 export async function setDefault(which: "focus" | "away", c: Choice | null) {

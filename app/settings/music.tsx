@@ -1,12 +1,13 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { musicDisconnect, musicSet } from "../actions";
+import { musicAuto, musicDisconnect, musicSet } from "../actions";
 import { MusicPicker } from "../musicpick";
 import type { Choice } from "@/lib/spotify";
 
 /** Settings > Music in modes: one line per mode with the current pick; Change opens the picker in place. */
-export function MusicSettings({ focus, away, recent }: { focus: Choice | null; away: Choice | null; recent: Choice[] }) {
+export function MusicSettings({ focus, away, recent, auto }: { focus: Choice | null; away: Choice | null; recent: Choice[]; auto: boolean }) {
+  const [on, setOn] = useState(auto);
   const [cur, setCur] = useState({ focus, away });
   const [open, setOpen] = useState<"focus" | "away" | null>(null);
   const [, start] = useTransition();
@@ -17,7 +18,7 @@ export function MusicSettings({ focus, away, recent }: { focus: Choice | null; a
   };
   return (
     <div className="ms">
-      <p className="fine">Starts when the mode starts and pauses when it ends. Needs Spotify Premium, with Spotify open on one of your devices.</p>
+      <p className="fine">Shows on the mode screen, one tap to play. Pauses when the mode ends. Needs Spotify Premium, with Spotify open on one of your devices.</p>
       {(["focus", "away"] as const).map((k) => {
         const c = cur[k];
         return (
@@ -32,6 +33,7 @@ export function MusicSettings({ focus, away, recent }: { focus: Choice | null; a
           </div>
         );
       })}
+      <label className="ms-auto"><input type="checkbox" checked={on} onChange={(e) => { const v = e.target.checked; setOn(v); start(() => musicAuto(v)); }} /> Start playing by itself when the mode starts</label>
       <form action={musicDisconnect}><button type="submit" className="fp-link ms-off">Disconnect Spotify</button></form>
     </div>
   );

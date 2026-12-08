@@ -257,7 +257,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               {spotifyReady() ? (
                 <Row label="Music in modes" value={music ? (music.focus ? music.focus.name : "Off") : "Not connected"} id="music" open={!!sp.music}>
                   {music ? (
-                    <MusicSettings focus={music.focus ?? null} away={music.away ?? null} recent={music.recent ?? []} />
+                    <MusicSettings focus={music.focus ?? null} away={music.away ?? null} recent={music.recent ?? []} auto={!!music.auto} />
                   ) : (
                     <>
                       <p className="fine">Optional. Pick a playlist or album that starts when Focus starts and pauses when it ends. Needs Spotify Premium.</p>

@@ -595,6 +595,12 @@ export async function musicSet(which: string, choice: unknown) {
   revalidatePath("/settings");
 }
 
+export async function musicAuto(on: boolean) {
+  const { setAuto } = await import("@/lib/spotify");
+  await setAuto(!!on);
+  revalidatePath("/settings");
+}
+
 export async function musicSearch(q: string) {
   const { searchMusic } = await import("@/lib/spotify");
   return searchMusic(String(q).slice(0, 100)).catch(() => []);

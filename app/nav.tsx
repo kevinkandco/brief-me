@@ -18,7 +18,12 @@ export function Logo() {
   );
 }
 
-export async function Nav({ on, profile }: { on: Tab; profile: Profile }) {
+const Sliders = () => (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
+);
+
+/** `checks`: quick checks waiting. Shows as a small signal-bar cue only when there's one to answer. */
+export async function Nav({ on, profile, checks = 0 }: { on: Tab; profile: Profile; checks?: number }) {
   const theme = (await cookies()).get("bm_theme")?.value;
   // Cycle: system, then dark, then light, then back to system.
   const nextTheme = theme === "dark" ? "light" : theme === "light" ? "" : "dark";
@@ -42,8 +47,13 @@ export async function Nav({ on, profile }: { on: Tab; profile: Profile }) {
           {theme === "dark" ? "☾" : theme === "light" ? "☀" : "◐"}
         </button>
       </form>
-      <Link className={`tab ${on === "settings" ? "on" : ""}`} href="/settings">What I know</Link>
-      <Link className={`status ${mode ?? ""}`} href="/away"><i />{mode ? LABEL[mode] + until : profile.shadow_mode ? "Shadow mode" : "Watching"}</Link>
+      <Link className={`tab icon ${on === "settings" ? "on" : ""}`} href="/settings" title="What I know and settings" aria-label="What I know and settings"><Sliders /></Link>
+      <Link className={`status ${mode ?? "live"}`} href="/away" title={mode ? undefined : "You're live: Brief Me lets through what needs you now."}><i />{mode ? LABEL[mode] + until : profile.shadow_mode ? "Shadow mode" : "Live"}</Link>
+      {checks > 0 ? (
+        <Link className="qcue" href="/brief?checks#checks" title={`${checks} quick ${checks === 1 ? "check" : "checks"} would help me learn your timing`} aria-label={`${checks} quick checks`}>
+          <span className="bars" aria-hidden><i /><i /><i /></span>{checks}
+        </Link>
+      ) : null}
     </nav>
     {mode ? <ModeBar mode={mode} until={profile.mode_until ? new Date(profile.mode_until).toISOString() : null} untilLabel={untilLabel} nudge={on !== "away"} /> : null}
     </>

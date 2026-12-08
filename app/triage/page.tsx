@@ -7,13 +7,21 @@ import { InterruptCard, type InterruptEv } from "../interrupt";
 import { fmtTime } from "@/lib/away";
 import { sql, USER_ID } from "@/lib/db";
 import { ago, loadToday, plural } from "@/lib/today";
+import { focusRank } from "@/lib/focus";
 
 export const dynamic = "force-dynamic";
 
 /** Triage: decide each thing once, then What next leads into focus or away. */
-export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string }> }) {
-  const { item, one } = await searchParams;
-  const { profile, items, rowCalls, waitingRows, away } = await loadToday();
+export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string; only?: string }> }) {
+  const { item, one, only } = await searchParams;
+  const t = await loadToday();
+  const { profile, rowCalls, waitingRows, away } = t;
+  // Opened from a Slipping or Coming up row in the brief: that item leads, then the usual queue.
+  const extra = item ? [...t.slipping, ...t.ahead].filter((i) => i.id === item) : [];
+  const items = [...extra, ...t.items.filter((i) => !extra.some((x) => x.id === i.id))];
+  // "Just the urgent ones" from the brief's Triage choice.
+  const urgentOnly = only === "urgent";
+  const queue = urgentOnly ? items.filter((i) => i.urgency === "now" || focusRank(i.context) !== null) : items;
   // Landed from a phone alert: show why it broke through, and ask whether it was worth it.
   const [ev] = item ? await sql()<{ id: string; type: string; summary: string; reason: string | null; created_at: Date; grade: "right" | "wrong" | null }[]>`
     select id, type, summary, reason, created_at, grade from events
@@ -27,11 +35,11 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       <Nav on="today" profile={profile} />
       {intr ? <InterruptCard ev={intr} mode={live?.mode ?? null} untilLabel={live?.planned_until ? fmtTime(live.planned_until) : null} /> : null}
       <div className="b-eyebrow">Triage</div>
-      <h1 className="h-page">{items.length ? `${plural(items.length, "thing needs", "things need")} you` : "Nothing needs you"}</h1>
+      <h1 className="h-page">{queue.length ? `${plural(queue.length, urgentOnly ? "urgent thing" : "thing needs", urgentOnly ? "urgent things" : "things need")}${urgentOnly ? "" : " you"}` : "Nothing needs you"}</h1>
       <p className="sub">Reply, mark it done, push it to later, or dismiss it.</p>
 
       <div style={{ marginTop: 18 }}>
-        <Rows items={items} focus={item} triage={one !== undefined && items.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext />} />
+        <Rows items={queue} focus={item} triage={one !== undefined && queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />
         <Calls calls={rowCalls} />
       </div>
 
@@ -51,7 +59,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       ) : null}
 
       <footer className="b-end">
-        {live ? null : <WhatNext />}
+        {live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />}
       </footer>
     </main>
   );

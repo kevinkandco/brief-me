@@ -73,6 +73,18 @@ export async function loadToday() {
     age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
     context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
   }));
+  // A Claude ask about a pull request that has since merged or closed is done: drop it now and close the
+  // loop, instead of waiting for the next check-in to notice ("Say ship on PR 42" after PR 42 shipped).
+  const shipped = await mergedPulls(all);
+  if (shipped.size) {
+    for (let i = all.length - 1; i >= 0; i--) if (shipped.has(all[i].id)) all.splice(i, 1);
+    after(async () => {
+      for (const [id, why] of shipped) {
+        await db`update loops set status = 'closed', closed_at = now(), closed_reason = ${why}
+          where id = ${id} and user_id = ${USER_ID} and status in ('open','snoozed')`.catch(() => null);
+      }
+    });
+  }
   // What Kevin told Brief Me about the people behind these items.
   const { listKnowledge, matcher } = await import("./knowledge");
   const knownFor = matcher(await listKnowledge().catch(() => []));
@@ -142,4 +154,38 @@ export async function loadToday() {
     closedAuto: closed.filter((c) => !closedByKevin(c.closed_reason)),
     name: profile.display_name?.split(" ")[0] ?? "Kevin",
   };
+}
+
+// ---- Pull requests that already shipped ------------------------------------------------------------------
+
+const PULL = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
+const pullCache = new Map<string, { state: "merged" | "closed" | "open"; at: number }>();
+
+/** Items (Claude asks only) whose pull request has merged or closed, with the closing reason. */
+async function mergedPulls(items: RowItem[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const token = process.env.GITHUB_TOKEN;
+  if (!token) return out;
+  const asks = items.filter((i) => i.source === "claude" || i.source === "codex").map((i) => {
+    const c = i.context as unknown as { artifact?: { url?: string }; page_url?: string } | null;
+    const url = [c?.artifact?.url, c?.page_url, i.source_url].find((u) => u && PULL.test(u));
+    return url ? { id: i.id, m: url.match(PULL)! } : null;
+  }).filter(Boolean) as { id: string; m: RegExpMatchArray }[];
+  await Promise.all(asks.slice(0, 8).map(async ({ id, m }) => {
+    const key = `${m[1]}/${m[2]}#${m[3]}`;
+    let hit = pullCache.get(key);
+    if (!hit || Date.now() - hit.at > 5 * 60_000) {
+      try {
+        const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/pulls/${m[3]}`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "brief-me" }, signal: AbortSignal.timeout(3000),
+        });
+        if (!r.ok) return;
+        const j = (await r.json()) as { merged_at?: string | null; state?: string };
+        hit = { state: j.merged_at ? "merged" : j.state === "closed" ? "closed" : "open", at: Date.now() };
+        pullCache.set(key, hit);
+      } catch { return; }
+    }
+    if (hit.state !== "open") out.set(id, `PR ${m[3]} ${hit.state}`);
+  }));
+  return out;
 }

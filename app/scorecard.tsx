@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TrPanel } from "./trpanel";
 import { CHECK_MIN, PING_MIN, type Scorecard as Score } from "@/lib/firewall";
 
 const back = (min: number) => {
@@ -34,15 +35,14 @@ export function Scorecard({ s, quiet = false }: { s: Score | null; quiet?: boole
   const missDays = tb.by_day.filter((d) => d.miss).map((d) => DAY(d.day));
 
   return (
-    <details className={`score-line tr${quiet ? " quiet" : ""}`}>
-      <summary>
+    <TrPanel quiet={quiet} line={<>
         <span className="spark" aria-hidden>{tb.by_day.map((d) => <i key={d.day} style={{ height: `${Math.max(3, Math.round((d.minutes / max) * 26))}px` }} />)}</span>
         <span className="txt">
           <span className="big"><b>{back(tb.minutes)} back</b> this week</span>
           <span className="small">{sub}</span>
         </span>
         <span className="chev" aria-hidden>›</span>
-      </summary>
+      </>}>
 
       <div className="tr-open">
         <p className="tr-why">
@@ -70,21 +70,21 @@ export function Scorecard({ s, quiet = false }: { s: Score | null; quiet?: boole
         <div className="tr-know">
           <div className="h">How well I know you</div>
           <p className="hint">Each bar shows how sure I am in that area.</p>
-          <div className="row">
+          <div className="tr-row">
             <div className="top"><span>When something needs you</span><Meter score={k.needs.score} /></div>
             <p>{k.needs.total ? <>Caught {k.needs.caught} of {k.needs.total}.{s.misses ? ` Missed ${s.misses === 1 ? "one" : s.misses}${missDays.length ? ` (${missDays.join(", ")})` : ""}.` : " No misses this week."}</> : "Nothing has needed you yet this week."}</p>
           </div>
-          <div className="row">
+          <div className="tr-row">
             <div className="top"><span>The right moment</span><Meter score={k.timing.score} /></div>
             <p>{b.graded && b.briefme != null && b.baseline != null
               ? <>You agreed with my timing {b.briefme}% of the time. Plain Claude got {b.baseline}%. {learning ? `${b.graded} checks is too few to call. I'll know at about ${TRUST_AT}.` : `That's from ${b.graded} checks.`}</>
               : <>Check a few of my calls and this fills in.</>}</p>
           </div>
-          <div className="row">
+          <div className="tr-row">
             <div className="top"><span>What&apos;s connected</span><Meter score={k.connected.score} /></div>
             <p>{k.connected.tied ? <>Tied {k.connected.tied} of {k.connected.total} things to {k.connected.topics} {k.connected.topics === 1 ? "topic" : "topics"} you&apos;re working on.</> : "Nothing tied to your projects yet this week."}</p>
           </div>
-          <div className="row">
+          <div className="tr-row">
             <div className="top"><span>Who and what matters</span><Meter score={k.matters.score} /></div>
             <p>
               You&apos;ve confirmed {k.matters.people} {k.matters.people === 1 ? "person" : "people"} and {k.matters.projects} {k.matters.projects === 1 ? "project" : "projects"}.
@@ -94,6 +94,6 @@ export function Scorecard({ s, quiet = false }: { s: Score | null; quiet?: boole
         </div>
         {b.left ? <Link className="tr-more" href="/brief?checks=more#checks">Help me learn faster with {Math.min(3, b.left)} quick {Math.min(3, b.left) === 1 ? "check" : "checks"} →</Link> : null}
       </div>
-    </details>
+    </TrPanel>
   );
 }

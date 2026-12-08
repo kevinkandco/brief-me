@@ -503,7 +503,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Act on an item",
       description:
-        "Record the user's decision on one item. done: handled. approve_draft: the draft is right and they'll send it from Gmail (never send it yourself). snooze: bring it back later (tonight, tomorrow, next_week, or an ISO time). not_important: it shouldn't have surfaced; becomes a lesson (pass lesson to phrase the general rule, e.g. 'Redfin price alerts are noise'). should_interrupt: it deserved an interrupt. waiting: the user replied and the ball is in the other person's court (moves to waiting on others). reopen: undo. Every action trains Brief Me's judgment.",
+        "Record the user's decision on one item. done: handled. approve_draft: the draft is right and they'll send it from Gmail (never send it yourself). snooze: bring it back later (later_today, tonight, tomorrow, weekend, next_week, or an ISO time). dismiss: clear just this one, nothing learned. not_important: don't show things like this; clears it and becomes a lesson (pass lesson to phrase the general rule, e.g. 'Redfin price alerts are noise'). not_mine: someone else owns it; clears it and becomes a lesson. should_interrupt: it deserved an interrupt. waiting: the user replied and the ball is in the other person's court (moves to waiting on others). reopen: undo. Every action trains Brief Me's judgment.",
       inputSchema: {
         loop_id: z.string().uuid(),
         action: z.enum(ACTIONS),

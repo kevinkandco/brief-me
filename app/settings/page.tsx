@@ -2,7 +2,8 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
-import { editLesson, forget, saveCleanupMode, saveProfile, saveSchedule, teach, testAlert } from "../actions";
+import { editLesson, forget, saveCleanupMode, saveLater, saveProfile, saveSchedule, teach, testAlert } from "../actions";
+import { laterDefaults } from "@/lib/later";
 import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
 import { Alerts } from "../alerts";
@@ -83,6 +84,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const groups = GROUPS.map((g) => ({ ...g, items: lessons.filter((l) => groupOf(l.kind) === g) })).filter((g) => g.items.length);
 
   // Settings values, one short phrase each.
+  const later = laterDefaults(profile.later_defaults);
   const schedValue = `${sched.weekends ? "Every day" : "Weekdays"}, ${sched.mode === "calendar" ? "before meetings" : t12(sched.morning)}${sched.evening ? ` + ${t12(sched.evening)}` : ""}`;
   const cleanLabel = cleanMode === "off" ? "Off" : cleanMode === "suggest" ? "Only list" : "Clean up by type";
   const needsArchive = gmail ? gmail.accounts.filter((a) => !a.canArchive) : [];
@@ -232,6 +234,18 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   <div className="row"><label><input type="checkbox" name="evening_on" defaultChecked={!!sched.evening} /> Evening wrap-up at</label> <input type="time" name="evening" defaultValue={sched.evening ?? "17:30"} aria-label="Evening brief time" /></div>
                   <div className="row"><label><input type="checkbox" name="weekends" defaultChecked={sched.weekends} /> Weekends too</label></div>
                   <p className="fine">I check in hourly, so a brief lands up to an hour before the time you pick, never after. Coming back from Focus or Offline always gets you a welcome-back brief.</p>
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
+
+              <Row label="Later" value={`Tomorrow ${t12(later.morning)}`} id="later">
+                <form action={saveLater} className="sched">
+                  <p className="fine">What each Later choice means when you push something back in triage.</p>
+                  <div className="row"><label>Later today, in <input type="number" name="later_hours" defaultValue={later.later_hours} min={1} max={12} style={{ width: 64 }} /> hours</label></div>
+                  <div className="row"><label>This evening at <input type="time" name="evening" defaultValue={later.evening} /></label></div>
+                  <div className="row"><label>Tomorrow, and &ldquo;in N days&rdquo;, at <input type="time" name="morning" defaultValue={later.morning} /></label></div>
+                  <div className="row"><label>This weekend, Saturday at <input type="time" name="weekend" defaultValue={later.weekend} /></label></div>
+                  <div className="row"><label>Next week, Monday at <input type="time" name="next_week" defaultValue={later.next_week} /></label></div>
                   <button className="primary" type="submit">Save</button>
                 </form>
               </Row>

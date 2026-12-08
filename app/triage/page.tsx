@@ -28,10 +28,10 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       {intr ? <InterruptCard ev={intr} mode={live?.mode ?? null} untilLabel={live?.planned_until ? fmtTime(live.planned_until) : null} /> : null}
       <div className="b-eyebrow">Triage</div>
       <h1 className="h-page">{items.length ? `${plural(items.length, "thing needs", "things need")} you` : "Nothing needs you"}</h1>
-      <p className="sub">Reply, mark done, push to later, or tell me it wasn&apos;t for you. Every choice teaches me.</p>
+      <p className="sub">Reply, mark it done, push it to later, or dismiss it.</p>
 
       <div style={{ marginTop: 18 }}>
-        <Rows items={items} focus={item} triage={one !== undefined && items.length > 1} canWrite={canWriteNow()} canSend={canSend} end={live ? null : <WhatNext />} />
+        <Rows items={items} focus={item} triage={one !== undefined && items.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext />} />
         <Calls calls={rowCalls} />
       </div>
 

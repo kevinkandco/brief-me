@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { dispatchItem, draftReply, grade, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { answerClaudeCode, chooseCard, dispatchItem, draftReply, grade, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 
 export type RowItem = {
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
@@ -39,7 +39,11 @@ export type RowItem = {
     /** Linked task in Kevin's task tool (any connected task tool). */
     task?: { source?: string; id?: string; title?: string; url?: string; timebox?: { start?: string; end?: string } }; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean };
     /** Claude work: where it runs (a project thread, a cloud session, or Claude Code on the Mac). */
-    where?: "mac" | "project" | "cloud"; cwd?: string; project?: string;
+    where?: "mac" | "project" | "cloud"; cwd?: string; project?: string; thread_id?: string;
+    /** Claude Code on the Mac is holding for Kevin's answer from here until `until` (only while he's away). */
+    mac_ask?: { kind?: "permission" | "question"; at?: string; until?: string; what?: string } | null;
+    /** The decision card option Kevin picked in Brief Me, on its way to the thread. */
+    card_choice?: string; card_choice_q?: string;
     /** A decision card in a Claude project thread that is still waiting on Kevin. */
     card?: { question?: string; options?: { label?: string; consequence?: string }[]; recommended?: number; asked_at?: string } } | null;
   /** Work handed to an agent for this item, and where it stands. */
@@ -86,25 +90,97 @@ function Quote({ it }: { it: RowItem }) {
   );
 }
 
-/** A decision a Claude thread put to Kevin. He answers it in Claude: Brief Me can't tap the card for him. */
+/**
+ * A decision a Claude thread put to Kevin, with Claude's own options. For a thread in this project Kevin can
+ * pick one here: it goes to the thread, in his words, at the next check-in. Nothing is chosen for him.
+ */
 function Card({ it }: { it: RowItem }) {
   const c = it.context?.card;
+  const opts = (c?.options ?? []).filter((o) => o.label);
+  const canPick = it.context?.where === "project" && !!it.context?.thread_id && opts.length > 0;
+  const [pick, setPick] = useState<number>(typeof c?.recommended === "number" && c.recommended < opts.length ? c.recommended : 0);
+  const [sent, setSent] = useState<string | null>(it.context?.card_choice && it.context.card_choice_q === c?.question ? it.context.card_choice : null);
+  const pending = it.context?.session_reply === "pending";
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
   if (!c?.question) return null;
+  const choose = () => start(async () => {
+    setErr(null);
+    const r = await chooseCard(it.id, pick);
+    if (r.ok) setSent(("label" in r && r.label) || opts[pick]?.label || ""); else setErr(r.error ?? "Couldn't send that");
+  });
   return (
     <figure className="quote card-ask">
-      <figcaption>Claude asked you to decide{it.context?.project ? <> · <b>{it.context.project}</b></> : null}</figcaption>
+      <figcaption>{canPick ? "Claude's choices" : "Claude asked you to decide"}{it.context?.project ? <> · <b>{it.context.project}</b></> : null}</figcaption>
       <blockquote>{c.question}</blockquote>
-      {c.options?.length ? (
-        <ol className="opts">
-          {c.options.map((o, i) => <li key={i}><b>{o.label}</b>{i === c.recommended ? <em className="rec"> · recommended</em> : null}{o.consequence ? <span>{o.consequence}</span> : null}</li>)}
-        </ol>
+      {opts.length ? (
+        canPick && !sent ? (
+          <div className="opts pick" role="radiogroup" aria-label="Claude's choices">
+            {opts.map((o, i) => (
+              <button type="button" key={i} role="radio" aria-checked={pick === i} className={pick === i ? "on" : ""} onClick={() => setPick(i)}>
+                <b>{o.label}</b>{i === c.recommended ? <em className="rec-tag">Claude recommends</em> : null}{o.consequence ? <span>{o.consequence}</span> : null}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <ol className="opts">
+            {opts.map((o, i) => <li key={i} className={sent === o.label ? "chosen" : ""}><b>{o.label}</b>{sent === o.label ? <em className="rec-tag"> · you chose this</em> : i === c.recommended ? <em className="rec-tag"> · recommended</em> : null}{o.consequence ? <span>{o.consequence}</span> : null}</li>)}
+          </ol>
+        )
       ) : null}
-      {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">Choose in Claude ↗</a> : null}
+      {sent ? <p className="card-note">{pending || !it.context?.card_choice ? "You chose this in Brief Me. It goes to that Claude thread at the next check-in, within the hour." : "You chose this in Brief Me and it went to the thread. Claude may still ask you to confirm in Claude."}</p> : null}
+      {err ? <p className="card-note err">{err}</p> : null}
+      <div className="card-btns">
+        {canPick && !sent ? <button type="button" className="primary" onClick={choose} disabled={busy}>{busy ? "Sending…" : `Choose ${clipLabel(opts[pick]?.label ?? "")}`}</button> : null}
+        {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">{canPick ? "Open in Claude ↗" : "Choose in Claude ↗"}</a> : null}
+      </div>
     </figure>
+  );
+}
+const clipLabel = (s: string) => (s.length > 28 ? s.slice(0, 27).replace(/\s+\S*$/, "") + "…" : s);
+
+/** Claude Code on the Mac is holding for Kevin (he's away). Allow once / Deny / a short note, carried over in seconds. */
+function MacAsk({ it }: { it: RowItem }) {
+  const a = it.context?.mac_ask;
+  const [done, setDone] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const [, tick] = useState(0);
+  useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 15_000); return () => clearInterval(t); }, []);
+  if (!a || a.kind !== "permission") return null;
+  const left = a.until ? Math.max(0, Math.round((new Date(a.until).getTime() - Date.now()) / 60_000)) : 0;
+  const live = macLive(it);
+  const go = (kind: "allow" | "deny", text?: string) => start(async () => {
+    setErr(null);
+    const r = await answerClaudeCode(it.id, kind, text);
+    if (r.ok) setDone(kind === "allow" ? "Allowed. Claude Code has it now." : "Told Claude Code no. It has it now."); else setErr(r.error ?? "Didn't go through");
+  });
+  if (done) return <p className="mac-note">{done}</p>;
+  if (!live) return null;
+  return (
+    <div className="mac-ask">
+      <div className="mac-btns">
+        <button type="button" className="primary" disabled={busy} onClick={() => go("allow")}>Allow once</button>
+        <button type="button" disabled={busy} onClick={() => go("deny")}>Deny</button>
+        <button type="button" disabled={busy} onClick={() => setNote(note === null ? "" : null)}>Reply…</button>
+      </div>
+      {note !== null ? (
+        <div className="mac-reply">
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="Say no and tell Claude what to do instead" autoFocus />
+          <button type="button" disabled={busy || !note.trim()} onClick={() => go("deny", note)}>Send</button>
+        </div>
+      ) : null}
+      <p className="mac-note">{left <= 1 ? "Claude Code waits about a minute more, then asks on your Mac." : `Claude Code waits about ${left} more minutes, then asks on your Mac.`}{err ? <> {err}</> : null}</p>
+    </div>
   );
 }
 /** Claude Code on the Mac has no link and no way to receive a reply from here: answer it there. */
 const onMac = (it: RowItem) => (it.source === "claude" || it.source === "codex") && it.context?.where === "mac";
+/** Claude Code on the Mac is still holding for an answer from here. */
+const macLive = (it: RowItem) => onMac(it) && !!it.context?.mac_ask?.until && new Date(it.context.mac_ask.until).getTime() > Date.now();
+/** Can only be answered on the Mac (no hold, or the hold ran out). */
+const macOnly = (it: RowItem) => onMac(it) && !macLive(it);
 const openLabel = (it: RowItem) => (it.source === "claude" && it.context?.where === "project" ? "Open the thread in Claude" : `Open in ${SRC[it.source ?? ""] ?? "source"}`);
 
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
@@ -148,7 +224,7 @@ const chipFor = (it: RowItem) =>
  * Reply to anything, whether or not it was drafted. Save puts the text in Gmail drafts (now, when Gmail is
  * connected) or Slack drafts (next check-in). Email can also be sent, only after Kevin confirms the recipient.
  */
-const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || (it.source === "claude" && !onMac(it)) || it.source === "slack";
+const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || (it.source === "claude" && (!onMac(it) || (macLive(it) && it.context?.mac_ask?.kind === "question"))) || it.source === "slack";
 
 function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { it: RowItem; canWrite: boolean; canSend: boolean; autoAsk?: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
   const [text, setText] = useState(it.draft_text ?? "");
@@ -214,6 +290,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     : state === "saved" ? (where(it) ? `Saved. It'll be in your ${where(it)} drafts after the next check-in. Nothing gets sent.` : "Saved on this item.")
     : state === "copied" ? "Copied. Paste it in and send it yourself."
     : state === "sending" ? (verb === "Post" ? "Posting…" : "Sending…")
+    : state === "sent" && !later && it.source === "claude" ? "Sent. Claude Code on your Mac has it now."
     : state === "sent" && later && it.source === "claude" ? "Confirmed. It goes to that Claude session at the next check-in, within the hour."
     : state === "sent" && later ? "Confirmed. It posts as you at the next check-in, within the hour."
     : state === "sent" ? (verb === "Post" ? `Posted in ${where(it)}. Moved to waiting on them.` : `Sent to ${to}. Moved to waiting on them.`)
@@ -524,8 +601,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               </>
             )}
             <Card it={cur} />
+            <MacAsk it={cur} />
             <Linked it={cur} />
-            {onMac(cur) ? <p className="why">On your Mac{cur.context?.cwd ? ` · ${cur.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
+            {macOnly(cur) ? <p className="why">On your Mac{cur.context?.cwd ? ` · ${cur.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
             {replying === cur.id ? (
               <Reply it={cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
@@ -533,7 +611,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             ) : null}
             {cur.source_url ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">{openLabel(cur)} ↗</a> : null}
             <div className="tri-btns">
-              {onMac(cur) ? null : <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>}
+              {macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null : <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>}
               {cur.draft_text && canSendIt(cur, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
@@ -604,15 +682,16 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                     </>
                   )}
                   <Card it={it} />
+                  <MacAsk it={it} />
                   <Linked it={it} />
-                  {onMac(it) ? <p className="why">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
+                  {macOnly(it) ? <p className="why">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
                   {replying === it.id ? (
                     <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
                   ) : it.draft_text ? (
                     <button type="button" className="draft" onClick={() => setReplying(it.id)}><div className="h">Draft{where(it) ? ` · ${where(it)}` : ""} · tap to edit</div><pre>{it.draft_text}</pre></button>
                   ) : null}
                   <div className="btns">
-                    {replying === it.id || onMac(it) ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
+                    {replying === it.id || macOnly(it) || it.context?.mac_ask?.kind === "permission" ? null : <button onClick={() => setReplying(it.id)}>Reply</button>}
                     {it.draft_text && canSendIt(it, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(it.id); setReplying(it.id); }}>{isTool(it.source) || it.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}

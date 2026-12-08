@@ -1161,3 +1161,24 @@ html[data-theme=dark] .dock-bar{box-shadow:0 8px 28px -8px rgba(0,0,0,.5)}
 .b-time li .sw{width:8px;height:8px;border-radius:2px;flex:none}
 .b-time li .h{margin-left:auto;font:500 11px var(--mono);color:var(--mute)}
 .b-time .src{margin:8px 0 0;font-size:12px;color:var(--faint)}
+/* Answering Claude like email (Dec 8): Claude's own choices as buttons, Mac Allow once / Deny while away */
+.card-ask .rec-tag{font-style:normal;color:var(--green);font-size:12px}
+.card-ask .opts.pick{display:flex;flex-direction:column;gap:8px;margin:10px 0 12px;padding:0}
+.card-ask .opts.pick button{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;text-align:left;border-radius:12px;padding:11px 14px;color:var(--ink);font-weight:400}
+.card-ask .opts.pick button b{font-weight:500;font-size:14.5px}
+.card-ask .opts.pick button span{color:var(--mute);font-size:12.5px;line-height:1.4}
+.card-ask .opts.pick button .rec-tag{font-family:var(--font-mono,ui-monospace);font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.card-ask .opts.pick button.on{border:1.5px solid var(--green);background:var(--mint)}
+.card-ask .opts.pick button.on b{font-weight:600}
+.card-ask .opts li.chosen b{color:var(--green)}
+.card-ask .card-btns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.card-ask .card-btns button{padding:8px 14px;font-size:13.5px}
+.card-ask .card-note{margin:4px 0 10px;font-size:12.5px;color:var(--mute);line-height:1.45}
+.card-ask .card-note.err{color:var(--hi)}
+.mac-ask{display:flex;flex-direction:column;gap:8px;margin:6px 0 10px}
+.mac-btns{display:flex;gap:8px;flex-wrap:wrap}
+.mac-btns button{padding:8px 14px;font-size:13.5px}
+.mac-reply{display:flex;gap:8px;align-items:flex-end}
+.mac-reply textarea{flex:1;font:inherit;font-size:14px;padding:9px 12px;border:1px solid var(--line2);border-radius:12px;background:transparent;color:var(--ink);resize:vertical}
+.mac-reply button{padding:8px 14px;font-size:13.5px}
+.mac-note{margin:0;font-size:12.5px;color:var(--mute);line-height:1.45}

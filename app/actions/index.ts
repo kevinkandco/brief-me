@@ -568,11 +568,31 @@ export async function musicAction(formData: FormData) {
   const mode = String(formData.get("mode") ?? "focus");
   if (op === "pause") await m.musicPause();
   else if (op === "play") await m.musicPlay(mode);
-  else if (op === "pick") {
-    const uri = String(formData.get("uri") ?? "");
-    if (uri.startsWith("spotify:")) await m.musicPlay(mode, { uri, name: String(formData.get("name") ?? "").slice(0, 120), sub: String(formData.get("sub") ?? "").slice(0, 120) || null });
-  }
   revalidatePath("/");
+}
+
+const cleanChoice = (c: unknown) => {
+  const x = c as Record<string, unknown> | null;
+  if (!x || typeof x.uri !== "string" || !x.uri.startsWith("spotify:")) return null;
+  const img = typeof x.img === "string" && x.img.startsWith("https://") ? x.img : null;
+  return { uri: x.uri, name: String(x.name ?? "").slice(0, 120), sub: x.sub ? String(x.sub).slice(0, 120) : null, img, count: typeof x.count === "number" ? x.count : null };
+};
+
+/** Pick from the Focus screen: plays now and becomes this mode's default. */
+export async function musicPick(mode: string, choice: unknown) {
+  const c = cleanChoice(choice);
+  if (!c) return;
+  const { musicPlay } = await import("@/lib/spotify");
+  await musicPlay(String(mode), c);
+  revalidatePath("/");
+}
+
+/** Pick from Settings: just saves the default (null = no music). */
+export async function musicSet(which: string, choice: unknown) {
+  if (which !== "focus" && which !== "away") return;
+  const { setDefault } = await import("@/lib/spotify");
+  await setDefault(which, choice ? cleanChoice(choice) : null);
+  revalidatePath("/settings");
 }
 
 export async function musicSearch(q: string) {
@@ -580,15 +600,13 @@ export async function musicSearch(q: string) {
   return searchMusic(String(q).slice(0, 100)).catch(() => []);
 }
 
-export async function musicDefaults(formData: FormData) {
-  const m = await import("@/lib/spotify");
-  if (formData.get("op") === "disconnect") { await m.disconnectSpotify(); revalidatePath("/settings"); return; }
-  for (const which of ["focus", "away"] as const) {
-    if (!formData.has(which)) continue;
-    const v = String(formData.get(which) ?? "");
-    if (!v) { await m.setDefault(which, null); continue; }
-    const [uri, name, sub] = v.split("\u001f");
-    if (uri?.startsWith("spotify:")) await m.setDefault(which, { uri, name: name ?? "", sub: sub || null });
-  }
+export async function musicLists() {
+  const { myPlaylists } = await import("@/lib/spotify");
+  return myPlaylists().catch(() => []);
+}
+
+export async function musicDisconnect() {
+  const { disconnectSpotify } = await import("@/lib/spotify");
+  await disconnectSpotify();
   revalidatePath("/settings");
 }

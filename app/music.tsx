@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import { musicAction, musicSearch } from "./actions";
-import type { Choice, Now } from "@/lib/spotify";
+import { useState } from "react";
+import { musicAction, musicPick } from "./actions";
+import { MusicPicker } from "./musicpick";
+import type { Now } from "@/lib/spotify";
 
 const Note = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className="mu-ic">
@@ -12,45 +13,25 @@ const Note = () => (
   </svg>
 );
 
-function Op({ mode, op, label, extra }: { mode: string; op: string; label: string; extra?: Choice }) {
+function Op({ mode, op, label }: { mode: string; op: string; label: string }) {
   return (
     <form action={musicAction} className="mu-f">
       <input type="hidden" name="op" value={op} />
       <input type="hidden" name="mode" value={mode} />
-      {extra ? (<><input type="hidden" name="uri" value={extra.uri} /><input type="hidden" name="name" value={extra.name} /><input type="hidden" name="sub" value={extra.sub ?? ""} /></>) : null}
       <button type="submit" className="fp-link">{label}</button>
     </form>
   );
 }
 
-/** Pick other music: what you've played in this mode, a search, or nothing this time. */
+/** Pick other music in place: the same picker as Settings. A pick plays now and becomes this mode's default. */
 function Change({ mode, now, close }: { mode: string; now: Now; close: () => void }) {
-  const [q, setQ] = useState("");
-  const [found, setFound] = useState<Choice[] | null>(null);
-  const [busy, start] = useTransition();
-  const list = found ?? now.recent;
   return (
     <div className="mu-pop" role="dialog" aria-label="Change music">
-      <div className="mu-pop-h">{found ? "Results" : list.length ? "You've played these in this mode" : "Search Spotify"}</div>
-      {list.map((c) => (
-        <form action={async (f) => { await musicAction(f); close(); }} key={c.uri} className="mu-opt">
-          <input type="hidden" name="op" value="pick" /><input type="hidden" name="mode" value={mode} />
-          <input type="hidden" name="uri" value={c.uri} /><input type="hidden" name="name" value={c.name} /><input type="hidden" name="sub" value={c.sub ?? ""} />
-          <button type="submit">
-            <b>{c.name}</b>
-            <small>{[c.sub, "n" in c && (c as { n: number }).n > 1 ? `played ${(c as { n: number }).n} times` : null].filter(Boolean).join(" · ")}</small>
-            {c.uri === now.choice.uri ? <i aria-label="Current">✓</i> : null}
-          </button>
-        </form>
-      ))}
-      <form className="mu-search" onSubmit={(e) => { e.preventDefault(); start(async () => setFound(await musicSearch(q))); }}>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Spotify" aria-label="Search Spotify" />
-        {busy ? <span className="mu-busy">…</span> : null}
-      </form>
-      <div className="mu-pop-f">
-        <form action={async (f) => { await musicAction(f); close(); }}><input type="hidden" name="op" value="pause" /><input type="hidden" name="mode" value={mode} /><button type="submit" className="fp-link">No music this time</button></form>
-        <button type="button" className="fp-link" onClick={close}>Close</button>
-      </div>
+      <MusicPicker mode={mode} current={now.choice} recent={now.recent}
+        onPick={(c) => { close(); void musicPick(mode, c); }}
+        onNone={() => { close(); const f = new FormData(); f.set("op", "pause"); f.set("mode", mode); void musicAction(f); }}
+        noneLabel="No music this time" />
+      <button type="button" className="fp-link mu-close" onClick={close}>Close</button>
     </div>
   );
 }

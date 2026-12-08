@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
-import { editLesson, forget, musicDefaults, saveCleanupMode, saveLater, saveProfile, saveSchedule, teach, testAlert } from "../actions";
+import { editLesson, forget, saveCleanupMode, saveLater, saveProfile, saveSchedule, teach, testAlert } from "../actions";
 import { laterDefaults } from "@/lib/later";
 import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
@@ -13,7 +13,8 @@ import { gmailConnected } from "@/lib/gmail";
 import { toolStatus, TOOL_NAME } from "@/lib/comments";
 import { slackStatusCheck } from "@/lib/slackstatus";
 import { WhoMatters } from "./know";
-import { getMusic, myPlaylists, spotifyReady, type Choice } from "@/lib/spotify";
+import { getMusic, spotifyReady } from "@/lib/spotify";
+import { MusicSettings } from "./music";
 
 export const dynamic = "force-dynamic";
 
@@ -38,8 +39,6 @@ function splitRule(rule: string): [string, string] {
 }
 
 const PT = "America/Los_Angeles";
-/** One select value per choice: uri, name and subtitle joined by a unit separator. */
-const enc = (c: Choice) => [c.uri, c.name, c.sub ?? ""].join("\u001f");
 const day = (d: Date | string | number) => new Date(d).toLocaleDateString("en-US", { timeZone: PT, month: "short", day: "numeric" });
 const time = (d: Date | string | number) => new Date(d).toLocaleString("en-US", { timeZone: PT, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 
@@ -70,7 +69,6 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const { alert, live } = sp;
   const music = await getMusic().catch(() => null);
-  const lists = music ? await myPlaylists().catch(() => []) : [];
   const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => []), slackStatusCheck().catch(() => "no_token" as const)]);
   const profile = await getProfile();
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
@@ -259,24 +257,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               {spotifyReady() ? (
                 <Row label="Music in modes" value={music ? (music.focus ? music.focus.name : "Off") : "Not connected"} id="music" open={!!sp.music}>
                   {music ? (
-                    <form action={musicDefaults} className="sched">
-                      <p className="fine">Starts when the mode starts and pauses when it ends. Spotify only allows this on Premium, with Spotify open on one of your devices. You can also change it from the Focus screen.</p>
-                      {(["focus", "away"] as const).map((k) => {
-                        const cur = music[k];
-                        const opts: Choice[] = [...(cur ? [cur] : []), ...(music.recent ?? []), ...lists].filter((c, i, a) => a.findIndex((x) => x.uri === c.uri) === i);
-                        return (
-                          <div className="row" key={k}><label>{k === "focus" ? "Focus" : "Away"}{" "}
-                            <select name={k} defaultValue={cur ? enc(cur) : ""}>
-                              <option value="">No music</option>
-                              {opts.map((c) => <option key={c.uri} value={enc(c)}>{c.name}{c.sub && c.sub !== "Playlist" ? ` (${c.sub})` : ""}</option>)}
-                            </select></label></div>
-                        );
-                      })}
-                      <button className="primary" type="submit">Save</button>
-                    </form>
-                  ) : null}
-                  {music ? (
-                    <form action={musicDefaults}><input type="hidden" name="op" value="disconnect" /><button type="submit" className="ghost">Disconnect Spotify</button></form>
+                    <MusicSettings focus={music.focus ?? null} away={music.away ?? null} recent={music.recent ?? []} />
                   ) : (
                     <>
                       <p className="fine">Optional. Pick a playlist or album that starts when Focus starts and pauses when it ends. Needs Spotify Premium.</p>

@@ -9,7 +9,7 @@ import { sql, USER_ID } from "./db";
  * Since Feb 2026 a Development Mode app is limited to 5 users, so this is a personal / small beta feature.
  */
 
-export type Choice = { uri: string; name: string; sub: string | null };
+export type Choice = { uri: string; name: string; sub: string | null; img?: string | null; count?: number | null };
 export type MusicData = {
   refresh_token?: string;
   access_token?: string;
@@ -177,13 +177,28 @@ export async function musicNow(mode: string): Promise<Now | null> {
   } catch { return null; }
 }
 
-/** Your playlists, for Settings. */
+type Img = { url: string; width?: number | null }[] | null | undefined;
+/** The smallest cover that's still at least 64px, for a list row. */
+const art = (imgs: Img) => {
+  const list = (imgs ?? []).filter(Boolean);
+  if (!list.length) return null;
+  const ok = list.filter((i) => (i.width ?? 300) >= 64).sort((a, b) => (a.width ?? 300) - (b.width ?? 300));
+  return (ok[0] ?? list[0]).url;
+};
+
+/** All your playlists (up to 200), with cover and track count. */
 export async function myPlaylists(): Promise<Choice[]> {
   const d = await getMusic();
   if (!d) return [];
-  const r = await api(d, "/me/playlists?limit=50").catch(() => null);
-  const j = r?.ok ? await r.json().catch(() => null) : null;
-  return (j?.items ?? []).filter(Boolean).map((p: { uri: string; name: string; owner?: { display_name?: string } }) => ({ uri: p.uri, name: p.name, sub: "Playlist" }));
+  const out: Choice[] = [];
+  for (let offset = 0; offset < 200; offset += 50) {
+    const r = await api(d, `/me/playlists?limit=50&offset=${offset}`).catch(() => null);
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    const items = (j?.items ?? []).filter(Boolean) as { uri: string; name: string; images?: Img; items?: { total?: number }; tracks?: { total?: number }; owner?: { display_name?: string } }[];
+    for (const p of items) out.push({ uri: p.uri, name: p.name, sub: "Playlist", img: art(p.images), count: p.items?.total ?? p.tracks?.total ?? null });
+    if (!j?.next) break;
+  }
+  return out;
 }
 
 /** Search playlists and albums (Spotify caps a search at 10 per type). */
@@ -192,7 +207,10 @@ export async function searchMusic(q: string): Promise<Choice[]> {
   if (!d || !q.trim()) return [];
   const r = await api(d, `/search?type=playlist,album&limit=5&q=${encodeURIComponent(q.trim())}`).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
-  const albums = (j?.albums?.items ?? []).filter(Boolean).map((a: { uri: string; name: string; artists?: { name: string }[] }) => ({ uri: a.uri, name: a.name, sub: `Album · ${a.artists?.[0]?.name ?? ""}`.trim() }));
-  const lists = (j?.playlists?.items ?? []).filter(Boolean).map((p: { uri: string; name: string }) => ({ uri: p.uri, name: p.name, sub: "Playlist" }));
-  return [...lists, ...albums].slice(0, 8);
+  const albums = (j?.albums?.items ?? []).filter(Boolean).map((a: { uri: string; name: string; images?: Img; artists?: { name: string }[] }) => ({ uri: a.uri, name: a.name, sub: `Album · ${a.artists?.[0]?.name ?? ""}`.trim(), img: art(a.images) }));
+  const lists = (j?.playlists?.items ?? []).filter(Boolean).map((p: { uri: string; name: string; images?: Img; owner?: { display_name?: string } }) => ({ uri: p.uri, name: p.name, sub: `Playlist${p.owner?.display_name ? ` · ${p.owner.display_name}` : ""}`, img: art(p.images) }));
+  // Interleave so both kinds show near the top.
+  const mixed: Choice[] = [];
+  for (let i = 0; i < 5; i++) { if (lists[i]) mixed.push(lists[i]); if (albums[i]) mixed.push(albums[i]); }
+  return mixed;
 }

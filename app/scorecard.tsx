@@ -20,7 +20,7 @@ function Meter({ score }: { score: number | null }) {
  * given back and one line. Open: how that time adds up, the week, and how well Brief Me knows Kevin in
  * four areas. Quiet by design: never a card. Shows nothing until there is something real.
  */
-export function Scorecard({ s }: { s: Score | null }) {
+export function Scorecard({ s, quiet = false }: { s: Score | null; quiet?: boolean }) {
   if (!s) return null;
   const tb = s.time_back;
   const k = s.knowing;
@@ -34,7 +34,7 @@ export function Scorecard({ s }: { s: Score | null }) {
   const missDays = tb.by_day.filter((d) => d.miss).map((d) => DAY(d.day));
 
   return (
-    <details className="score-line tr">
+    <details className={`score-line tr${quiet ? " quiet" : ""}`}>
       <summary>
         <span className="spark" aria-hidden>{tb.by_day.map((d) => <i key={d.day} style={{ height: `${Math.max(3, Math.round((d.minutes / max) * 26))}px` }} />)}</span>
         <span className="txt">

@@ -390,7 +390,10 @@ export async function caughtUp(formData: FormData) {
 export async function markBriefSeen(id: string) {
   if (!/^[\w-]{1,64}$/.test(id)) return;
   const { cookies } = await import("next/headers");
-  (await cookies()).set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
+  const jar = await cookies();
+  jar.set("bm_seen", id, { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
+  // When Kevin last opened a brief: home drops the "While you were away" line once he's read it after coming back.
+  jar.set("bm_seen_at", String(Date.now()), { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
 }
 
 // ---------- inbox cleanup (archive + label only; every move can be undone) ----------

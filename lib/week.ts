@@ -74,13 +74,14 @@ export function momentNow(now = new Date()): Moment {
 export const waitsForMonday = (m: Moment) => m.key === "friday_wrap" || m.key === "weekend" || m.key === "sunday_evening";
 
 /** Chapter keys, shared by the spoken brief, the audio player and the brief page's sections. */
-export type ChapterKey = "changed" | "priorities" | "week" | "ahead" | "later" | "waiting" | "handled";
+export type ChapterKey = "changed" | "priorities" | "week" | "ahead" | "slipping" | "later" | "waiting" | "handled";
 export type Chapter = { key: ChapterKey | string; title: string; start: number; frac?: number; at?: number };
 
 const KEY_HINTS: [RegExp, ChapterKey][] = [
   [/wait till monday|can wait|also on/i, "later"],
   [/changed|away|over the weekend|since/i, "changed"],
-  [/priorit|before the weekend|can't wait|matters/i, "priorities"],
+  [/focus|priorit|before the weekend|can't wait|matters/i, "priorities"],
+  [/slipping|left behind|stale/i, "slipping"],
   [/week/i, "week"],
   [/coming up|this weekend|today|calendar/i, "ahead"],
   [/waiting/i, "waiting"],

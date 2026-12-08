@@ -1147,6 +1147,20 @@ html[data-theme=dark] .dock-bar{box-shadow:0 8px 28px -8px rgba(0,0,0,.5)}
 .ask-box .close{width:30px;height:30px;padding:0;border:0;border-radius:50%;background:var(--mint2);color:var(--mute);flex:none}
 .ask-box .close:hover{color:var(--ink);background:var(--mint2)}
 
+/* Brief that watches (Dec 8): the focus call under the greeting, where your time went, slipping. */
+.b-focus{margin:2px 0 4px;font-size:17px;line-height:24px;font-weight:600;color:var(--ink);letter-spacing:-.015em}
+.b-time .bar{display:flex;gap:2px;height:6px;margin:2px 0 8px}
+.b-time .bar i{display:block;border-radius:3px;min-width:4px}
+.b-time details summary{cursor:pointer;list-style:none;font-size:13.5px;line-height:19px;color:var(--sub)}
+.b-time details summary::-webkit-details-marker{display:none}
+.b-time details summary::after{content:" ›";color:var(--faint)}
+.b-time details[open] summary::after{content:""}
+.b-time ul{list-style:none;margin:10px 0 0;padding:0}
+.b-time li{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--sub);padding:5px 0;border-bottom:1px solid var(--line)}
+.b-time li:last-child{border-bottom:0}
+.b-time li .sw{width:8px;height:8px;border-radius:2px;flex:none}
+.b-time li .h{margin-left:auto;font:500 11px var(--mono);color:var(--mute)}
+.b-time .src{margin:8px 0 0;font-size:12px;color:var(--faint)}
 /* Answering Claude like email (Dec 8): Claude's own choices as buttons, Mac Allow once / Deny while away */
 .card-ask .rec-tag{font-style:normal;color:var(--green);font-size:12px}
 .card-ask .opts.pick{display:flex;flex-direction:column;gap:8px;margin:10px 0 12px;padding:0}

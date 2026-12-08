@@ -1,4 +1,5 @@
 import { sql, USER_ID } from "@/lib/db";
+import { readable } from "@/lib/readable";
 
 /**
  * Live feed from Claude Code (and Codex, ?agent=codex) on Kevin's Mac. A global HTTP hook in ~/.claude/settings.json posts
@@ -93,8 +94,12 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
   };
 
   if (ev === "UserPromptSubmit") {
-    const p = clip(e.prompt ?? "", 400);
-    if (!p || p.startsWith("/")) return { ok: true, did: "skipped command" };
+    // Relayed or system-written prompts arrive as markup; keep only the words a person would read.
+    const raw = (e.prompt ?? "").trim();
+    if (!raw || raw.startsWith("/")) return { ok: true, did: "skipped command" };
+    const r = readable(raw);
+    const p = clip(r.text ? (r.relayed ? `From another session: ${r.text}` : r.text) : "", 400);
+    if (!p) return { ok: true, did: "skipped markup-only prompt" };
     // Kevin just answered or asked: Claude owes him now. Clear any open question.
     await upsert("they_owe", "waiting", clip(p, 90), { asked: p, needs: "", next: `${AG} is working on it`, mac_ask: null, ...(cur ? { change: `You asked: ${clip(p, 120)}`, change_at: now } : {}) }, null);
     return { ok: true, did: "working" };

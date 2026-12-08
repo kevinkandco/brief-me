@@ -7,7 +7,7 @@ import { autoRefresh, extendMode, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 import { useNow } from "./live";
 import { PickCard, SmallThing, WorkingOn, type PickT, type WorkingT } from "./focuspick";
-import { Scene, sceneFor } from "./scene";
+import { Scene } from "./scene";
 import { MusicLine } from "./music";
 import type { Now } from "@/lib/spotify";
 
@@ -50,7 +50,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
   const waitFor = mode === "focus" ? (until ? untilLabel! : "focus ends") : (mode === "offline" || mode === "away") && untilLabel ? untilLabel : "you're back";
   return (
     <div className={`guard m-${mode}${stage !== "idle" ? " peeking" : ""}`}>
-      <Scene id={sceneFor(mode, new Date(now).getHours())} />
+      <Scene mode={mode} />
       <div className="g-veil" />
       <div className="g-in">
         <div className="g-ic" aria-hidden>{ICON[mode] ?? "◎"}</div>

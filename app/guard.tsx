@@ -11,8 +11,7 @@ import { Scene } from "./scene";
 import { MusicLine } from "./music";
 import type { Now } from "@/lib/spotify";
 
-const TITLE: Record<string, string> = { focus: "You're in Focus", away: "You're Away", offline: "You're Away", vacation: "You're on Vacation" };
-const ICON: Record<string, string> = { focus: "◎", away: "☾", offline: "◌", vacation: "✈" };
+const TITLE: Record<string, string> = { focus: "You're in focus", away: "You're away", offline: "You're away", vacation: "Enjoy the time off" };
 const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online now", vacation: "End vacation now" };
 
 const fmt = (ms: number) => {
@@ -25,7 +24,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [] }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT; owns?: string[] }) {
+export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [] }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT; owns?: string[] }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -40,12 +39,10 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
     void autoRefresh("expired").catch(() => null).then((r) => router.push(r?.state === "composed" ? "/brief?back" : "/?back"));
   }, [left, router]);
   const timed = (mode === "offline" || mode === "away") && !!untilLabel;
-  const timerLabel = focus ? `Focus${until && untilLabel ? ` · until ${untilLabel}` : ""}${prep != null && untilLabel ? ` · then ${prep} min before your call` : ""}` : timed ? "Back" : "Time away";
-  const timer = focus && left != null ? fmt(left) : focus ? span(now - new Date(startedAt).getTime()) : timed ? `Until ${untilLabel}` : span(now - new Date(startedAt).getTime());
-  const next = mode === "focus" ? `When ${until ? "your focus ends" : "you end focus"}, your brief will be ready with everything that happened.`
-    : mode === "away" ? "When you're back, I'll have a catch-up brief ready."
-    : mode === "vacation" ? `Enjoy the time off${untilLabel ? ` until ${untilLabel}` : ""}. I'll keep things from slipping.`
-    : `You'll come back online ${untilLabel ? `at ${untilLabel}` : "when you say so"}.`;
+  const MODE = ({ focus: "Focus", away: "Away", offline: "Away", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away";
+  const since = new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+  const timerLabel = !focus ? `${MODE} · ${untilLabel ? `until ${untilLabel}` : `since ${since}`}` : focus ? `Focus${until && untilLabel ? ` · until ${untilLabel}` : ""}${prep != null && untilLabel ? ` · then ${prep} min before your call` : ""}` : timed ? "Back" : "Time away";
+  const timer = !focus ? (left != null && left < 24 * 3600e3 ? fmt(left) : span(left != null ? left : now - new Date(startedAt).getTime())) : focus && left != null ? fmt(left) : focus ? span(now - new Date(startedAt).getTime()) : timed ? `Until ${untilLabel}` : span(now - new Date(startedAt).getTime());
   const label = mode === "focus" && left != null ? `Focus · ${fmt(left)} left` : timed ? `Away · back at ${untilLabel}` : mode === "vacation" && untilLabel ? `Vacation · until ${untilLabel}` : `${({ focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away"} · ${span(now - new Date(startedAt).getTime())}`;
   const night = (mode === "away" || mode === "offline") && evening;
   const waitFor = mode === "focus" ? (until ? untilLabel! : "focus ends") : (mode === "offline" || mode === "away") && untilLabel ? untilLabel : "you're back";
@@ -54,15 +51,13 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
       <Scene mode={mode} />
       <div className="g-veil" />
       <div className="g-in">
-        {focus ? null : <div className="g-ic" aria-hidden>{ICON[mode] ?? "◎"}</div>}
-        <div className={`g-timer${focus ? " g-tf" : ""}`}><span>{timerLabel}</span><b>{timer}</b></div>
+        <div className={`g-timer g-tf t-${mode}`}><span>{timerLabel}</span><b>{timer}</b></div>
         {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} />
-          : <h1>{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
-        {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}{night ? "" : " Important but not urgent goes in your brief."}</p>}
+          : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
+        {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}
         {claudeOn > 0 ? <p className="g-claude"><span aria-hidden>✦</span> Claude is on {claudeOn === 1 ? "1 thing" : `${claudeOn} things`} you handed off. Results wait until {focus ? "focus ends" : "you're back"}.</p> : null}
         {music ? <MusicLine mode={mode} now={music} /> : null}
-        {focus ? null : <p className="g-next">{night ? `Only something that can't wait${untilLabel ? ` until ${untilLabel}` : ""} reaches you. Important but not urgent goes in your morning brief.` : next}</p>}
         <div className="g-acts">
           <div className="g-pair">
             <HoldButton mode={mode} start={start} stop={stop} />
@@ -89,7 +84,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
         </div>
         {focus
           ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
-          : <p className="g-stats">Since this started: {watched} watched · {interrupts} urgent · {held} held for you</p>}
+          : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
       </div>
       <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} small={(mode === "away" || mode === "offline") && small.length ? small[0].title : null} />
     </div>

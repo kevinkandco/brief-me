@@ -1526,3 +1526,9 @@ html[data-theme=dark] .tr-scrim{background:rgba(0,0,0,.55)}
   .brief-page .lb.fold.mob-only+.lb.fold.mob-only{border-top:1px solid var(--line)}
   .brief-page .lb.fold.mob-only[open]>summary .m{font-size:0}
 }
+
+/* ---- Track record chip in the header opens the panel on every page (Dec 8) ---------------------------- */
+.score-line.tr-chipwrap{display:contents}
+nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family:inherit;cursor:pointer;box-shadow:none}
+.score-line .tr-panel a.btn.primary.tr-more{color:#fff}
+.tr-panel .btn.tr-more{align-self:flex-start;margin-top:4px;padding:10px 18px;font-size:14px;text-decoration:none}

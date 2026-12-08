@@ -7,7 +7,6 @@ import { Alerts } from "./alerts";
 import { Ask } from "./ask";
 import { Guard } from "./guard";
 import { AwayLine, receiptLead } from "./receipt";
-import { Scorecard } from "./scorecard";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
 import { focusPicks, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
@@ -86,7 +85,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
 
   return (
     <main className="shell">
-      <Nav on="today" profile={profile} />
+      <Nav on="today" profile={profile} score={score} />
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
@@ -128,8 +127,6 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           <span>Watching your email live · Full sweep at {fmtTime(beat.next)}</span>
         </div>
       </div>
-      {/* Track record: nice to see, but it sits at the bottom, away from the main content. */}
-      <div className="calmrecord"><Scorecard s={score} quiet /></div>
       {vapidKey ? <div style={{ marginTop: 16 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
     </main>
   );

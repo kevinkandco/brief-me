@@ -1741,3 +1741,11 @@ button.cl-row{width:100%;margin:0;border:0;border-radius:0;background:none;box-s
 .cl li.open>.cl-row .t{color:var(--green)}
 .cl-open{margin:2px 0 10px}
 button.cl-row:hover .t{color:var(--green)}
+
+/* Away + Vacation in the Focus style (Dec 8): mono eyebrow, colored mono timer, big title, one quiet line, same footer */
+.guard .g-tf.t-away b,.guard .g-tf.t-offline b,html[data-theme=dark] .guard .g-tf.t-away b{color:#F3CF7A}
+.guard .g-tf.t-vacation b,html[data-theme=dark] .guard .g-tf.t-vacation b{color:#9CC8F0}
+.guard h1.g-ttl{font-size:40px;line-height:46px;font-weight:800;letter-spacing:-.03em;margin:0 0 10px}
+.guard:not(.m-focus) .g-sub{font-size:15px;line-height:22px;color:rgba(255,255,255,.62);margin:0 0 30px;max-width:460px}
+.guard:not(.m-focus) .g-acts{margin-top:4px}
+@media (max-width:640px){.guard h1.g-ttl{font-size:30px;line-height:35px}}

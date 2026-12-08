@@ -5,7 +5,7 @@ import { useEffect, useRef } from "react";
 /** The photo behind each mode (the originals Kevin liked), plus the tint of the mist that drifts over it. */
 export const SCENE: Record<string, { photo: string; mist: string; strength: number }> = {
   focus: { photo: "https://images.unsplash.com/photo-1448375240586-882707db888b?w=1920&q=80", mist: "214,224,220", strength: 1 },
-  away: { photo: "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1920&q=80", mist: "170,185,210", strength: 0.7 },
+  away: { photo: "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1920&q=80", mist: "190,200,220", strength: 0.7 },
   offline: { photo: "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=1920&q=80", mist: "190,200,220", strength: 0.7 },
   vacation: { photo: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=1920&q=80", mist: "255,236,215", strength: 0.55 },
 };

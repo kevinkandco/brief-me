@@ -7,6 +7,8 @@ import { focusPicks, smartDefault } from "@/lib/modes";
  * suggestion (usually focus on the top pick until your next call), with stepping away and the brief as the
  * alternatives. Nothing here starts new work for an agent.
  */
+const lc = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
 export async function WhatNext({ rest = 0, prep = null }: { rest?: number; prep?: { id: string; title: string } | null } = {}) {
   const d = await smartDefault();
   const minutes = Math.round((d.focus.until.getTime() - Date.now()) / 60000);
@@ -25,34 +27,34 @@ export async function WhatNext({ rest = 0, prep = null }: { rest?: number; prep?
             <input type="hidden" name="work_source" value={pick.source ?? ""} />
             <input type="hidden" name="work_url" value={pick.url ?? ""} />
           </> : null}
-          <div className="wn-when">Focus {d.focus.label.toLowerCase()}</div>
+          <div className="wn-when">Focus · {lc(d.focus.label)}</div>
           <div className="wn-title">{pick ? pick.title : "Pick one thing and go"}</div>
-          <p className="wn-why">{[pick?.rank ? `#${pick.rank} in Where to focus.` : null, `${minutes} quiet minutes${d.focus.reason.startsWith("A solid") ? "" : `, then ${d.focus.reason}`}.`].filter(Boolean).join(" ")}</p>
-          <button type="submit" className="primary">Start focus</button>
+          <p className="wn-why">{[pick?.rank ? `#${pick.rank} in Where to focus` : null, `${minutes} quiet minutes${d.focus.reason.startsWith("A solid") ? "" : `, then ${d.focus.reason}`}`].filter(Boolean).join(" · ")}</p>
+          <button type="submit" className="wn-go">Start focus</button>
         </form>
       ) : (
         <form action={setMode} className="wn-card">
           <input type="hidden" name="mode" value="away" />
           {d.away.until ? <input type="hidden" name="until_iso" value={d.away.until.toISOString()} /> : null}
-          <div className="wn-when">Away {d.away.label.toLowerCase()}</div>
+          <div className="wn-when">Away · {lc(d.away.label)}</div>
           <div className="wn-title">Step away</div>
           <p className="wn-why">{d.away.reason}</p>
-          <button type="submit" className="primary">Step away</button>
+          <button type="submit" className="wn-go">Step away</button>
         </form>
       )}
       <div className="wn-alts">
-        {prep ? <Link href={`/triage?item=${prep.id}`} className="wn-alt"><span aria-hidden>◷</span>Get ready: {prep.title.replace(/^(prep|prepare)( for)?:?\s*/i, "")}<small>next meeting</small></Link> : null}
-        {rest > 0 ? <Link href="/triage?one" className="wn-alt"><span aria-hidden>›</span>Keep going with the other {rest}<small>triage</small></Link> : null}
+        {prep ? <Link href={`/triage?item=${prep.id}`} className="wn-alt">Get ready: {prep.title.replace(/^(prep|prepare)( for)?:?\s*/i, "")}</Link> : null}
+        {rest > 0 ? <Link href="/triage?one" className="wn-alt">Keep going with the other {rest}</Link> : null}
         {focusLead ? (
           <form action={setMode}>
             <input type="hidden" name="mode" value="away" />
             {d.away.until ? <input type="hidden" name="until_iso" value={d.away.until.toISOString()} /> : null}
-            <button type="submit" className="wn-alt"><span aria-hidden>☾</span>Step away<small>{d.away.label.toLowerCase()}</small></button>
+            <button type="submit" className="wn-alt">Step away {lc(d.away.label)}</button>
           </form>
         ) : (
-          <Link href="/away" className="wn-alt"><span aria-hidden>◉</span>Focus instead<small>choose</small></Link>
+          <Link href="/away" className="wn-alt">Focus instead</Link>
         )}
-        <Link href="/brief" className="wn-alt"><span aria-hidden>‹</span>Back to the brief</Link>
+        <Link href="/brief" className="wn-alt">Back to the brief</Link>
       </div>
     </div>
   );

@@ -159,7 +159,25 @@ export async function applyAction(
   };
   await db`insert into actions (user_id, loop_id, action, via, note, snooze_until, snapshot)
            values (${USER_ID}, ${loopId}, ${action}, ${via}, ${note}, ${until}, ${db.json(snapshot)})`;
+  if (action === "snooze" && item.counterparty && !lessonId) {
+    lessonId = (await laterPattern(item.counterparty).catch((e) => { console.error("laterPattern", e); return null; })) ?? undefined;
+  }
   return { ok: true, loop_id: loopId, action, title: item.title, snoozed_until: until?.toISOString(), lesson_id: lessonId };
+}
+
+/**
+ * Later teaches once it repeats: the third time in two weeks Kevin pushes something from the same sender
+ * to later, that becomes a rule (things from them can wait for a brief). One rule per sender.
+ */
+async function laterPattern(who: string): Promise<string | null> {
+  const db = sql();
+  const [c] = await db<{ n: number }[]>`
+    select count(*)::int as n from actions
+    where user_id = ${USER_ID} and action = 'snooze' and snapshot->>'counterparty' = ${who} and created_at > now() - interval '14 days'`;
+  if ((c?.n ?? 0) < 3) return null;
+  const [seen] = await db`select 1 from lessons where user_id = ${USER_ID} and source = 'pattern' and active and rule ilike ${"%" + who + "%"} limit 1`;
+  if (seen) return null;
+  return addLesson(`Things from ${who} can usually wait for my next brief (you pushed ${c.n} to later in two weeks)`, "dont_interrupt", "pattern");
 }
 
 export async function gradeCall(eventId: string, grade: "right" | "wrong", note?: string | null, via: Via = "app") {

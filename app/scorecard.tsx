@@ -92,7 +92,7 @@ export function Scorecard({ s, quiet = false }: { s: Score | null; quiet?: boole
             </p>
           </div>
         </div>
-        {b.left ? <Link className="tr-more" href="/brief?checks=more#checks">Help me learn faster with {Math.min(3, b.left)} quick {Math.min(3, b.left) === 1 ? "check" : "checks"} →</Link> : null}
+        <Link className="tr-more" href="/learn">{b.left || k.matters.waiting ? `Help me learn faster: ${b.left + k.matters.waiting} quick ${b.left + k.matters.waiting === 1 ? "question" : "questions"}` : "See what I've learned"} →</Link>
       </div>
     </TrPanel>
   );

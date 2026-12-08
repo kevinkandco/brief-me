@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Nav } from "../nav";
 import { Rows, Calls } from "../rows";
 import { WhatNext } from "../whatnext";
@@ -36,7 +37,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       {intr ? <InterruptCard ev={intr} mode={live?.mode ?? null} untilLabel={live?.planned_until ? fmtTime(live.planned_until) : null} /> : null}
       <div className="b-eyebrow">Triage</div>
       <h1 className="h-page">{queue.length ? `${plural(queue.length, urgentOnly ? "urgent thing" : "thing needs", urgentOnly ? "urgent things" : "things need")}${urgentOnly ? "" : " you"}` : "Nothing needs you"}</h1>
-      <p className="sub">Reply, mark it done, push it to later, or dismiss it.</p>
+      <p className="sub">Reply, mark it done, push it to later, or dismiss it. <Link className="teach" href="/learn#how">Each choice teaches me ›</Link></p>
 
       <div style={{ marginTop: 18 }}>
         <Rows items={queue} focus={item} triage={one !== undefined && queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />

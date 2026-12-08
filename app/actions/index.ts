@@ -545,3 +545,18 @@ export async function toggleSuggestSmall(formData: FormData) {
   await setSuggestSmall(formData.get("on") === "1");
   revalidatePath("/");
 }
+
+/** /learn: answer a who-matters guess in one tap. A note, when given, says who they are. */
+export async function answerGuess(id: string, priority: "always" | "normal" | "keep_out" | "dismiss", note?: string | null) {
+  const { decide } = await import("@/lib/knowledge");
+  const r = priority === "dismiss" ? await decide(id, "dismiss") : await decide(id, "confirm", { priority, ...(note?.trim() ? { note } : {}) });
+  revalidatePath("/learn");
+  return r;
+}
+
+/** /learn: Undo on a rule Brief Me learned. It stops being followed from the next run. */
+export async function undoLesson(id: string) {
+  await forgetLesson(id);
+  revalidatePath("/learn");
+  return { ok: true };
+}

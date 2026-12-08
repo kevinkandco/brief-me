@@ -13,6 +13,7 @@ import { focusRank } from "@/lib/focus";
 import { AwayBlock } from "../receipt";
 import { BriefStatus } from "../status";
 import { Scorecard } from "../scorecard";
+import { QuickChecks } from "../quickcheck";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
@@ -42,8 +43,8 @@ const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried:
  * One living brief. "Now" is always built from the current items, with each item marked new, updated or
  * carried over since the last saved version. Saved versions sit in tabs, read-only.
  */
-export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string }> }) {
-  const { v, back, log } = await searchParams;
+export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string; checks?: string }> }) {
+  const { v, back, log, checks } = await searchParams;
   const t = await loadToday();
   const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, ahead, slipping, focus, time, name, away } = t;
   const onLog = log !== undefined || !!v;
@@ -322,6 +323,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       <footer className="b-end">
         <p className="b-meta">That&apos;s everything · next check {fmtTime(beat.next)}</p>
+        <QuickChecks first={t.blind} max={checks === "more" ? 10 : 3} />
         <Scorecard s={t.score} />
         {items.length ? <div className="nextsteps"><Link className="btn primary" href="/triage?one">Triage {plural(items.length, "thing")} →</Link></div> : null}
       </footer>

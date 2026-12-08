@@ -647,7 +647,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Record timing calls (shadow test)",
       description:
-        "Every check-in: for each NEW item you judged, record your timing call so the user can grade it blind against plain Claude. call: interrupt (snack now), dispatch (an agent does it, user reviews at the next brief), next_meal (wait for the next brief), right_moment (hold for a specific better time; give surface_at), kept_out (noise, left out but findable). reason: one plain sentence the user will read. The server then asks plain Claude, with a fair generic prompt and none of the user's lessons, for its call on the same items. Nothing is sent to anyone.",
+        "Every check-in: for each NEW item you judged, record your timing call so the user can grade it blind against plain Claude. call: interrupt (snack now), dispatch (an agent does it, user reviews at the next brief), next_meal (wait for the next brief), right_moment (hold for a specific better time; give surface_at), kept_out (noise, left out but findable). reason: one plain sentence the user will read. confidence: how sure you are, 0 to 1; the user sees it after they check the call. The server then asks plain Claude, with a fair generic prompt and none of the user's lessons, for its call on the same items. Nothing is sent to anyone.",
       inputSchema: {
         context_note: z.string().optional().describe("What plain Claude may also know: local time, the user's mode, current timebox. No lessons or grades."),
         model: z.string().optional(),
@@ -662,6 +662,7 @@ export function registerTools(server: McpServer) {
           call: z.enum(CALLS),
           reason: z.string(),
           surface_at: z.string().optional(),
+          confidence: z.number().min(0).max(1).optional().describe("How sure you are of this call, 0 to 1. Be honest: low when the item is ambiguous or you lack context."),
         })).min(1).max(60),
       },
     },

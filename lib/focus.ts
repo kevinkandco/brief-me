@@ -13,7 +13,7 @@ export type FocusMark = { rank?: number; why?: string; at?: string };
 export type TimeBucket = { label: string; hours: number; always?: boolean };
 export type TimeSpent = { summary: string; since: string | null; buckets: TimeBucket[]; at: string };
 
-const FRESH_FOCUS_H = 24;
+const FRESH_FOCUS_H = 26;
 
 /** A focus mark counts for a day after the check-in set it. */
 export function focusRank(c: { focus?: FocusMark } | null | undefined): number | null {
@@ -37,11 +37,11 @@ export function pickFocus<T extends { context?: unknown }>(list: T[]): T[] {
     .map((x) => x.it);
 }
 
-/** The latest focus call, if the check-in made one in the last 18 hours. */
+/** The latest focus call, if the check-in made one in the last 26 hours (the first run of each day recomputes it). */
 export async function latestFocus(): Promise<{ line: string; spoken: string | null; at: string } | null> {
   const [r] = await sql()<{ summary: string; reason: string | null; created_at: Date }[]>`
     select summary, reason, created_at from events where user_id = ${USER_ID} and type = 'focus'
-    and created_at > now() - interval '18 hours' order by created_at desc limit 1`.catch(() => []);
+    and created_at > now() - interval '26 hours' order by created_at desc limit 1`.catch(() => []);
   return r?.summary ? { line: r.summary, spoken: r.reason, at: new Date(r.created_at).toISOString() } : null;
 }
 

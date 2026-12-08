@@ -530,7 +530,7 @@ function AgentWork({ it, onDone }: { it: RowItem; onDone: (msg: string) => void 
   return null;
 }
 
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
@@ -631,9 +631,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
           </div>
         ) : (
           <div className="tri-card tri-end">
-            <h2>All clear.</h2>
+            <h2>That&apos;s everything.</h2>
             <p>You went through {doneN}. Every call taught me something.</p>
-            <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>
+            {end ?? <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>}
+            {end ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
           </div>
         )}
         {toast ? <div className="toast" role="status">{toast}</div> : null}

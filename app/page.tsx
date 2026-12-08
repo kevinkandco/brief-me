@@ -10,6 +10,8 @@ import { AwayReceipt, receiptLead } from "./receipt";
 import { Scorecard } from "./scorecard";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
+import { focusPicks, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
+import { runningDispatches } from "@/lib/firewall";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
 
 export const dynamic = "force-dynamic";
@@ -37,10 +39,23 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const until = away.session.planned_until;
     const untilLabel = until ? (away.session.mode === "vacation"
       ? new Date(until).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Los_Angeles" })
-      : fmtTime(until)) : null;
+      : new Date(until).getTime() - Date.now() > 20 * 3600_000
+        ? `${new Date(until).toLocaleDateString("en-US", { weekday: "long", timeZone: "America/Los_Angeles" })} ${fmtTime(until)}`
+        : fmtTime(until)) : null;
+    const m = away.session.mode;
+    const left = until ? Math.round((new Date(until).getTime() - Date.now()) / 60000) : null;
+    const [working, picksAll, small, smallOn, running] = await Promise.all([
+      getWorking(), m === "focus" ? focusPicks(left) : Promise.resolve([]),
+      m === "away" || m === "offline" ? smallThings() : Promise.resolve([]), suggestSmallOn(), runningDispatches(),
+    ]);
+    const done = new Set(working?.done ?? []);
+    const picks = picksAll.filter((p) => !done.has(p.key) && !done.has(p.title));
+    const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
     return (
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
+        picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
+        claudeOn={running.length}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),

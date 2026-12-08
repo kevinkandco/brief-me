@@ -1,0 +1,148 @@
+import { sql, USER_ID } from "./db";
+import { calendarWhileAway, type Away as CalEvent } from "./calendar";
+import { todaysPlans } from "./firewall";
+
+/**
+ * Tasks in modes. Three modes: Focus, Away (off the desk or offline, same thing) and Vacation.
+ * The picker opens on the likely one, read from the clock and the calendar. Focus suggests one task
+ * at a time from Where to focus; Away can suggest one small thing. Tasks stay in the user's own tool:
+ * Brief Me only reads them and remembers which one you said you're on.
+ */
+
+const TZ = "America/Los_Angeles";
+export const BUFFER_MIN = 10; // focus ends this long before a call, to get ready
+
+const pt = (d: Date) => {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: TZ, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { dow: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday), h: +p.hour, m: +p.minute };
+};
+export const clock = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(":00", "");
+const ptDate = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: TZ });
+/** 8 AM Pacific, `days` days after today. */
+const eightAm = (days: number) => new Date(`${ptDate(new Date(Date.now() + days * 86_400_000))}T08:00:00-08:00`);
+
+export type ModeDefault = {
+  mode: "focus" | "away";
+  focus: { until: Date; label: string; reason: string };
+  away: { until: Date | null; label: string; reason: string };
+};
+
+/** The likely mode right now, with a sensible end for each, from the clock and the next thing on the calendar. */
+export async function smartDefault(now = new Date()): Promise<ModeDefault> {
+  const { dow, h } = pt(now);
+  const evening = h >= 18 || h < 6;
+  const weekend = dow === 0 || dow === 6 || (dow === 5 && h >= 15);
+  let next: CalEvent | null = null;
+  try {
+    const { events } = await calendarWhileAway(now, new Date(now.getTime() + 14 * 3600_000));
+    next = events.find((e) => !e.allDay && (e.kind === "meeting" || e.kind === "event") && e.start.getTime() > now.getTime() + 5 * 60_000) ?? null;
+  } catch { /* no calendar: fall back to the clock */ }
+
+  // Focus: until 10 minutes before the next call, at most 90 minutes, at least 15.
+  const cap = now.getTime() + 90 * 60_000;
+  const beforeCall = next ? next.start.getTime() - BUFFER_MIN * 60_000 : Infinity;
+  const fEnd = new Date(Math.max(now.getTime() + 15 * 60_000, Math.min(cap, beforeCall)));
+  const focus = {
+    until: fEnd,
+    label: `Until ${clock(fEnd)}`,
+    reason: next && beforeCall <= cap
+      ? next.kind === "meeting" ? `${BUFFER_MIN} min to get ready for your ${clock(next.start)} call` : `${BUFFER_MIN} min before ${next.title} at ${clock(next.start)}`
+      : "A solid 90 minutes",
+  };
+
+  // Away: evenings run to 8 AM, Friday afternoon and weekends to Monday 8 AM, otherwise until you're back
+  // (or until the next meeting, so you're back in time for it).
+  let away: ModeDefault["away"];
+  if (weekend) {
+    const days = dow === 5 ? 3 : dow === 6 ? 2 : 1;
+    const u = eightAm(days);
+    away = { until: u, label: "Until Monday 8 AM", reason: "Work waits for your Monday brief." };
+  } else if (evening) {
+    const u = h < 6 ? eightAm(0) : eightAm(1);
+    const tomorrow = next && next.start.getTime() > u.getTime() ? ` Nothing until ${clock(next.start)} tomorrow.` : "";
+    away = { until: u, label: "Until 8 AM", reason: `Work waits for your 8 AM brief.${tomorrow}`.trim() };
+  } else if (next) {
+    away = { until: new Date(next.start.getTime() - BUFFER_MIN * 60_000), label: `Until ${clock(new Date(next.start.getTime() - BUFFER_MIN * 60_000))}`, reason: `Back ${BUFFER_MIN} min before ${next.kind === "meeting" ? `your ${clock(next.start)} call` : next.title}.` };
+  } else {
+    away = { until: null, label: "Until I'm back", reason: "Off the desk or offline. Same thing to me." };
+  }
+  return { mode: evening || weekend ? "away" : "focus", focus, away };
+}
+
+// ---- What you're working on -------------------------------------------------------------------------
+
+export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null };
+export type Working = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; at: string; done?: string[] };
+
+const SOURCE: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", sunsama: "Sunsama", calendar: "Calendar", claude: "Claude", capture: "You said" };
+const srcName = (s: string | null) => (s ? SOURCE[s.toLowerCase()] ?? s[0].toUpperCase() + s.slice(1) : null);
+
+/** Up to three picks for a focus session: the brief's Where to focus first, then today's plan in the user's task tool. */
+export async function focusPicks(minutes: number | null): Promise<Pick[]> {
+  const rows = await sql()<{ id: string; title: string; source: string | null; source_url: string | null; why: string | null; rank: number }[]>`
+    select id, title, source, source_url, context->'focus'->>'why' as why, (context->'focus'->>'rank')::int as rank
+    from loops where user_id = ${USER_ID} and status = 'open' and context ? 'focus'
+      and (context->'focus'->>'at')::timestamptz > now() - interval '26 hours'
+    order by (context->'focus'->>'rank')::int limit 3`.catch(() => []);
+  const picks: Pick[] = rows.map((r) => ({ key: `loop:${r.id}`, loop_id: r.id, title: r.title, why: r.why, source: srcName(r.source), url: r.source_url, rank: r.rank }));
+  if (picks.length < 3) {
+    const seen = new Set(picks.map((p) => p.title.toLowerCase()));
+    for (const plan of await todaysPlans().catch(() => [])) {
+      const tasks = (plan.plan.tasks ?? []).filter((t) => !t.done && t.title && !seen.has(t.title.toLowerCase()));
+      // Prefer what fits the window and has been put off longest.
+      tasks.sort((a, b) => fits(b, minutes) - fits(a, minutes) || (b.rolled_over_days ?? 0) - (a.rolled_over_days ?? 0));
+      for (const t of tasks) {
+        if (picks.length >= 3) break;
+        seen.add(t.title.toLowerCase());
+        const why = [t.minutes_planned && minutes && t.minutes_planned <= minutes ? `Fits in the ${minutes} minutes you have.` : null,
+          (t.rolled_over_days ?? 0) >= 3 ? `Rolled over ${t.rolled_over_days} days.` : null, t.objective ? `Part of ${t.objective}.` : null].filter(Boolean).join(" ") || null;
+        picks.push({ key: `task:${t.id ?? t.title}`, title: t.title, why, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null });
+      }
+    }
+  }
+  return picks;
+}
+const fits = (t: { minutes_planned?: number | null }, minutes: number | null) => (minutes && t.minutes_planned && t.minutes_planned <= minutes ? 1 : 0);
+
+/** Small things that fit an evening or a break, from today's plan: 30 minutes or less, not done. Personal or work. */
+export async function smallThings(): Promise<Pick[]> {
+  const out: Pick[] = [];
+  for (const plan of await todaysPlans().catch(() => [])) {
+    for (const t of plan.plan.tasks ?? []) {
+      if (t.done || !t.title || !t.minutes_planned || t.minutes_planned > 30) continue;
+      out.push({ key: `task:${t.id ?? t.title}`, title: t.title, why: null, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned });
+    }
+  }
+  return out.sort((a, b) => (a.minutes ?? 99) - (b.minutes ?? 99)).slice(0, 6);
+}
+
+export async function suggestSmallOn(): Promise<boolean> {
+  const [r] = await sql()<{ suggest_small: boolean }[]>`select suggest_small from profiles where user_id = ${USER_ID}`.catch(() => []);
+  return r?.suggest_small ?? true;
+}
+export async function setSuggestSmall(on: boolean) {
+  await sql()`update profiles set suggest_small = ${on} where user_id = ${USER_ID}`.catch(() => null);
+}
+
+/** What the current session says you're working on (or skipped). */
+export async function getWorking(): Promise<Working | null> {
+  const [r] = await sql()<{ working: Working | null }[]>`
+    select working from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
+  return r?.working ?? null;
+}
+export async function setWorking(w: Omit<Working, "at"> | null) {
+  const db = sql();
+  const prev = await getWorking();
+  const value = w ? { ...w, at: new Date().toISOString(), done: prev?.done ?? [] } : null;
+  await db`update away_sessions set working = ${value ? db.json(value as never) : null}
+           where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
+}
+/** Done with the current task in this session: remember it so the picks move on. Nothing is written to the task tool. */
+export async function workingDone() {
+  const db = sql();
+  const prev = await getWorking();
+  if (!prev) return;
+  const value = { title: "", none: false, at: new Date().toISOString(), done: [...(prev.done ?? []), prev.key ?? prev.title] };
+  await db`update away_sessions set working = ${db.json({ ...value, cleared: true } as never)}
+           where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
+}

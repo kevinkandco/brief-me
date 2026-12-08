@@ -214,9 +214,22 @@ export async function setMode(formData: FormData) {
   const minutes = ["focus", "away"].includes(mode) ? Number(minutesRaw ?? 0) : 0;
   if (["focus", "away", "offline", "vacation"].includes(mode)) {
     const untilRaw = String(formData.get(mode === "vacation" ? "until_date" : mode === "offline" ? "until_time" : "until") ?? "");
-    const until = untilFrom(untilRaw) ?? (minutes > 0 ? new Date(Date.now() + minutes * 60_000) : null);
+    // The picker sends the smart default as an exact time (until_iso); an empty value means "until I'm back".
+    const iso = String(formData.get("until_iso") ?? "");
+    const isoDate = iso ? new Date(iso) : null;
+    const until = untilFrom(untilRaw) ?? (minutes > 0 ? new Date(Date.now() + minutes * 60_000) : isoDate && isoDate.getTime() > Date.now() ? isoDate : null);
     await sql()`update profiles set mode = ${mode}, mode_until = ${until} where user_id = ${USER_ID}`;
     await startAway(mode, until);
+    if (formData.has("suggest_small")) {
+      const { setSuggestSmall } = await import("@/lib/modes");
+      await setSuggestSmall(formData.get("suggest_small") === "on");
+    }
+    // Started from "What next" with a task already chosen.
+    const workTitle = String(formData.get("work_title") ?? "").trim();
+    if (mode === "focus" && workTitle) {
+      const { setWorking } = await import("@/lib/modes");
+      await setWorking({ title: workTitle.slice(0, 200), key: String(formData.get("work_key") ?? "") || null, source: String(formData.get("work_source") ?? "") || null, url: String(formData.get("work_url") ?? "") || null });
+    }
     const { slackGoQuiet } = await import("@/lib/slackstatus");
     await slackGoQuiet(mode, until).catch(() => null);
   } else {
@@ -481,4 +494,24 @@ export async function rememberWho(name: string, email: string | null, note: stri
   revalidatePath("/triage");
   revalidatePath("/settings");
   return { ok: true };
+}
+
+/** Focus: say what you're working on (a pick, your own words, or no task at all). Read only: nothing is written to the task tool. */
+export async function chooseWork(formData: FormData) {
+  const { setWorking, workingDone } = await import("@/lib/modes");
+  const op = String(formData.get("op") ?? "pick");
+  if (op === "done") await workingDone();
+  else if (op === "none") await setWorking({ title: "", none: true });
+  else {
+    const title = String(formData.get("title") ?? "").trim().slice(0, 200);
+    if (title) await setWorking({ title, own: op === "own", key: String(formData.get("key") ?? "") || null, source: String(formData.get("source") ?? "") || null, url: String(formData.get("url") ?? "") || null });
+  }
+  revalidatePath("/");
+}
+
+/** Away: turn "Suggest something small" on or off. Remembered for next time. */
+export async function toggleSuggestSmall(formData: FormData) {
+  const { setSuggestSmall } = await import("@/lib/modes");
+  await setSuggestSmall(formData.get("on") === "1");
+  revalidatePath("/");
 }

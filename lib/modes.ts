@@ -80,7 +80,7 @@ export async function callAfter(until: Date): Promise<CalEvent | null> {
 // ---- What you're working on -------------------------------------------------------------------------
 
 export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null };
-export type Working = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; at: string; done?: string[] };
+export type Working = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; at: string; done?: string[]; owns?: string[] };
 
 const SOURCE: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", sunsama: "Sunsama", calendar: "Calendar", claude: "Claude", capture: "You said" };
 const srcName = (s: string | null) => (s ? SOURCE[s.toLowerCase()] ?? s[0].toUpperCase() + s.slice(1) : null);
@@ -156,7 +156,10 @@ export async function getWorking(): Promise<Working | null> {
 export async function setWorking(w: Omit<Working, "at"> | null) {
   const db = sql();
   const prev = await getWorking();
-  const value = w ? { ...w, at: new Date().toISOString(), done: prev?.done ?? [] } : null;
+  // Tasks you typed stay in this session's list until you mark them done, even when you switch away.
+  const owns = [...(prev?.owns ?? [])];
+  if (w?.own && w.title && !owns.includes(w.title)) owns.push(w.title);
+  const value = w ? { ...w, at: new Date().toISOString(), done: prev?.done ?? [], owns } : null;
   await db`update away_sessions set working = ${value ? db.json(value as never) : null}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }
@@ -165,7 +168,9 @@ export async function workingDone(key?: string | null) {
   const db = sql();
   const prev = await getWorking();
   if (!prev && !key) return;
-  const value = { title: "", none: false, at: new Date().toISOString(), done: [...(prev?.done ?? []), key || prev?.key || prev?.title].filter(Boolean) };
+  const gone = key?.startsWith("own:") ? key.slice(4) : !key && prev?.own ? prev.title : null;
+  const owns = (prev?.owns ?? []).filter((t) => t !== gone);
+  const value = { title: "", none: false, at: new Date().toISOString(), owns, done: gone ? prev?.done ?? [] : [...(prev?.done ?? []), key || prev?.key || prev?.title].filter(Boolean) };
   await db`update away_sessions set working = ${db.json({ ...value, cleared: true } as never)}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }

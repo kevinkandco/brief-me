@@ -25,7 +25,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null } }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT }) {
+export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [] }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT; owns?: string[] }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -56,7 +56,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
       <div className="g-in">
         {focus ? null : <div className="g-ic" aria-hidden>{ICON[mode] ?? "◎"}</div>}
         <div className={`g-timer${focus ? " g-tf" : ""}`}><span>{timerLabel}</span><b>{timer}</b></div>
-        {focus ? <FocusTask picks={picks} rest={rest} working={working} />
+        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} />
           : <h1>{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}{night ? "" : " Important but not urgent goes in your brief."}</p>}
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}
@@ -65,8 +65,8 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, interrupts,
         {focus ? null : <p className="g-next">{night ? `Only something that can't wait${untilLabel ? ` until ${untilLabel}` : ""} reaches you. Important but not urgent goes in your morning brief.` : next}</p>}
         <div className="g-acts">
           <div className="g-pair">
-            <form action={setMode}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>
             <HoldButton mode={mode} start={start} stop={stop} />
+            <form action={setMode}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>
           </div>
           {/* Extend only makes sense for a timed mode; "until I return" has no end time to push. */}
           {focus && until ? (

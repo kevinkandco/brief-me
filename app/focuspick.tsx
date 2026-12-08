@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { chooseWork } from "./actions";
 
-export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null };
+export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean };
 export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string } | null;
 
 const Hidden = ({ p }: { p: PickT }) => (
@@ -12,6 +12,7 @@ const Hidden = ({ p }: { p: PickT }) => (
     <input type="hidden" name="key" value={p.key} />
     <input type="hidden" name="source" value={p.source ?? ""} />
     <input type="hidden" name="url" value={p.url ?? ""} />
+    {p.own ? <input type="hidden" name="own" value="1" /> : null}
   </>
 );
 
@@ -21,28 +22,34 @@ const Arrow = ({ dir }: { dir: "l" | "r" }) => (
 
 export type RestT = { rest: PickT[]; more: number; source: string | null };
 
-const clockOf = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(" AM", "").replace(" PM", "") : null);
+const Check = () => (
+  <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><path d="M5 12.5l4.5 4.5L19 7.5" stroke="currentColor" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
+);
 
 /**
  * Focus: one task at a time, big, with quiet arrows outside it to flip through your picks and the rest of
  * today's list. No start button: whatever is showing is what you're on. "Something else" opens the whole
  * list (picks first), plus "Write my own" and "No task, just focus".
  */
-export function FocusTask({ picks, rest, working }: { picks: PickT[]; rest: RestT; working: WorkingT }) {
-  const list: (PickT & { pick?: boolean })[] = [...picks.map((p) => ({ ...p, pick: true })), ...rest.rest];
-  const kept = working?.title && !working.own ? list.findIndex((p) => p.key === working.key || p.title === working.title) : -1;
+export function FocusTask({ picks, rest, working, owns = [] }: { picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[] }) {
+  // Tasks you typed come first and stay until you mark them done.
+  const mine: PickT[] = owns.map((t) => ({ key: `own:${t}`, title: t, why: null, source: null, url: null, own: true }));
+  const list: (PickT & { pick?: boolean })[] = [...mine, ...picks.map((p) => ({ ...p, pick: true })), ...rest.rest];
+  const kept = working?.title ? list.findIndex((p) => (working.key && p.key === working.key) || p.title === working.title) : -1;
   const [local, setLocal] = useState(0);
   const [open, setOpen] = useState(false);
   const [own, setOwn] = useState(false);
   const saved = !!working?.title; // you chose it (from the list, an arrow or your own words)
   const i = saved ? kept : local;
-  const cur = working?.own ? null : saved ? (kept >= 0 ? list[kept] : null) : list[local] ?? null;
-  const title = working?.own || (saved && kept < 0) ? working!.title : cur?.title ?? null;
+  const cur = saved ? (kept >= 0 ? list[kept] : null) : list[local] ?? null;
+  const title = saved && kept < 0 ? working!.title : cur?.title ?? null;
   const total = list.length;
 
   // Arrows: before you've chosen, flip in place; once you're on something, an arrow switches what you're on.
   const flip = (dir: "l" | "r") => {
-    const to = dir === "l" ? (i <= 0 ? null : i - 1) : i < 0 ? 0 : i >= total - 1 ? null : i + 1;
+    // Wraps around, so both arrows show whenever there's anything else to go to (your own task included).
+    const others = total - (i >= 0 ? 1 : 0);
+    const to = others < 1 ? null : i < 0 ? (dir === "l" ? total - 1 : 0) : (i + (dir === "l" ? -1 : 1) + total) % total;
     const p = to == null ? null : list[to];
     if (!p) return <span className="ft-arrow off" aria-hidden />;
     return saved ? (
@@ -52,8 +59,7 @@ export function FocusTask({ picks, rest, working }: { picks: PickT[]; rest: Rest
 
   const label = working?.none ? "No task, just focus" : saved ? "You're working on" : total ? `What's first?${total > 1 ? ` · ${i + 1} of ${total}` : ""}` : "What are you working on?";
   const why = !saved && cur?.why ? cur.why.split(/(?<=[.!?])\s+/)[0]?.replace(/[.!?]$/, "") : null;
-  const meta = working?.own ? ["Your words", working.at ? `started ${clockOf(working.at)}` : null]
-    : saved ? [cur?.source ? `From ${cur.source}` : null, working?.at ? `started ${clockOf(working.at)}` : null]
+  const meta = saved ? [cur?.source ? `From ${cur.source}` : null]
     : [cur?.source ? `From ${cur.source}` : null, why ? why.charAt(0).toLowerCase() + why.slice(1) : cur?.minutes ? `${cur.minutes} min` : null];
 
   return (
@@ -68,10 +74,10 @@ export function FocusTask({ picks, rest, working }: { picks: PickT[]; rest: Rest
       ) : null}
       {(title || working?.none) && !own ? (
         <div className="ft-meta">
-          {meta.filter(Boolean).map((m, k) => <span key={k}>{m}</span>)}
-          {title ? (
-            <form action={chooseWork}><input type="hidden" name="op" value="done" />{cur ? <input type="hidden" name="key" value={cur.key} /> : null}<button type="submit" className="fp-link">Done</button></form>
+          {title && saved ? (
+            <form action={chooseWork} className="ft-done"><input type="hidden" name="op" value="done" />{cur ? <input type="hidden" name="key" value={cur.key} /> : null}<button type="submit" aria-label="Mark done" title="Mark done"><Check /></button></form>
           ) : null}
+          {meta.filter(Boolean).map((m, k) => <span key={k}>{m}</span>)}
           <button type="button" className="fp-link" aria-expanded={open} onClick={() => setOpen(!open)}>{working?.none ? "Pick something" : "Something else"}</button>
         </div>
       ) : null}

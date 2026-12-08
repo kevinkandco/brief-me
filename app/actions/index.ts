@@ -534,7 +534,7 @@ export async function chooseWork(formData: FormData) {
   else if (op === "none") await setWorking({ title: "", none: true });
   else {
     const title = String(formData.get("title") ?? "").trim().slice(0, 200);
-    if (title) await setWorking({ title, own: op === "own", key: String(formData.get("key") ?? "") || null, source: String(formData.get("source") ?? "") || null, url: String(formData.get("url") ?? "") || null });
+    if (title) await setWorking({ title, own: op === "own" || formData.get("own") === "1", key: String(formData.get("key") ?? "") || null, source: String(formData.get("source") ?? "") || null, url: String(formData.get("url") ?? "") || null });
   }
   revalidatePath("/");
 }

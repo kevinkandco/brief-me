@@ -1712,3 +1712,17 @@ html:not([data-theme=light]) .ss-chips button.on,html:not([data-theme=light]) .s
   .ss-tile small{flex-basis:100%;padding-left:26px}
 }
 @media (prefers-reduced-motion:reduce){.ss-scrim{animation:none}}
+
+/* Focus follow-up (Dec 8): wider task title, round check to mark done, Hold + End the same size */
+.guard.m-focus .g-in{max-width:min(820px,100%)}
+.guard.m-focus .ft-row{width:min(780px,100%)}
+.ft-meta .ft-done{margin-right:12px}
+.ft-meta .ft-done+*::before{display:none}
+.ft-done button{width:26px;height:26px;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:13px;border:1.5px solid rgba(255,255,255,.45);background:transparent;color:transparent;cursor:pointer;box-shadow:none;transition:color .15s,border-color .15s,background .15s}
+.ft-done button:hover,.ft-done button:focus-visible{color:#7FD6AD;border-color:#7FD6AD;background:rgba(127,214,173,.10)}
+.guard .g-pair .g-hold,.guard .g-pair form button{height:46px;min-width:170px;padding:0 24px;justify-content:center;font-size:16px;font-weight:500;border-width:1.5px;margin-top:0}
+.guard .g-pair .g-hold{background:transparent;border:1.5px solid rgba(255,255,255,.55);color:#fff}
+.guard .g-pair .g-hold:hover{background:rgba(255,255,255,.08)}
+.guard .g-pair form,.guard .ft-meta form{margin:0}
+.ft-meta .ft-done{margin-right:12px}
+.guard .ft-meta .ft-done{margin-right:14px}

@@ -1,0 +1,35 @@
+import { busyRun, dur, hm, hmFull, type DayShape } from "@/lib/day";
+
+/**
+ * Your day (Paper: "Brief, tightened (Dec 8)", E): one thin strip of meetings vs open windows, so the
+ * groups under Needs you ("Before 11", "In your 3:00 window") read against it. Never a calendar.
+ */
+export function DayStrip({ d }: { d: DayShape }) {
+  const span = d.to - d.from;
+  const pct = (ms: number) => `${Math.max(0, Math.min(100, (ms / span) * 100))}%`;
+  const run = busyRun(d);
+  const travel = d.blocks.find((b) => b.kind === "travel" && b.end > d.now);
+  const labels: { at: number; text: string }[] = [];
+  if (d.current) labels.push({ at: d.current.start, text: `Now · open till ${hm(d.current.end)}` });
+  if (run) labels.push({ at: run.start, text: run.n > 1 ? `${hm(run.start)} to ${hm(run.end)} · ${run.n} meetings` : `${hmFull(run.start)}` });
+  const later = d.windows.find((w) => w !== d.current && run && w.start >= run.end);
+  if (later) labels.push({ at: later.start, text: `${hm(later.start)} · open` });
+  if (travel) labels.push({ at: travel.start, text: `${hm(travel.start)} travel` });
+  // Keep labels from running into each other on a narrow screen.
+  const shown = labels.sort((a, b) => a.at - b.at).filter((l, i, all) => i === 0 || (l.at - all[i - 1].at) / span > 0.22);
+  const windows = d.windows.length;
+  return (
+    <section className="lb dayx" id="ch-day">
+      <div className="b-label">Your day <span className="n">{windows ? `${windows} open ${windows === 1 ? "window" : "windows"} · ${dur(d.freeMin)} free` : "no open time left"}</span></div>
+      <div className="dayx-strip" aria-hidden>
+        <i className="past" style={{ left: 0, width: pct(d.now - d.from) }} />
+        {d.windows.map((w, i) => <i key={`w${i}`} className={`open${w === d.current ? " now" : ""}`} style={{ left: pct(w.start - d.from), width: pct(w.end - w.start) }} />)}
+        {d.blocks.map((b, i) => <i key={`b${i}`} className={b.kind} title={`${hmFull(b.start)} ${b.title}`} style={{ left: pct(b.start - d.from), width: `calc(${pct(b.end - b.start)} - 2px)` }} />)}
+        <b className="nowline" style={{ left: pct(d.now - d.from) }} />
+      </div>
+      <div className="dayx-labels">
+        {shown.map((l, i) => <span key={i} style={{ left: pct(l.at - d.from) }}>{l.text}</span>)}
+      </div>
+    </section>
+  );
+}

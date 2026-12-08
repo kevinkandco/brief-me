@@ -76,6 +76,32 @@ export async function queueReply(loopId: string) {
   return { ok: true };
 }
 
+/** A short follow-up for something Kevin is waiting on. Drafted only; he saves or copies it himself. */
+export async function writeNudge(loopId: string): Promise<{ ok: boolean; text?: string; error?: string }> {
+  if (!canWriteNow()) return { ok: false, error: "no key" };
+  const item = await getItem(loopId);
+  if (!item) return { ok: false, error: "No such item" };
+  const voice = await sql()<{ rule: string }[]>`
+    select rule from lessons where user_id = ${USER_ID} and active and kind in ('voice','other') order by created_at desc limit 12`;
+  const days = Math.max(1, Math.round((Date.now() - new Date(item.first_seen_at).getTime()) / 86_400_000));
+  const facts = [
+    `Waiting on: ${item.title}`,
+    item.counterparty ? `From: ${item.counterparty}` : "",
+    item.source ? `Channel: ${item.source === "slack" ? "Slack thread" : item.source === "gmail" ? "Email" : item.source}` : "",
+    item.summary ? `Context: ${item.summary}` : "",
+    `Waiting for about ${days} ${days === 1 ? "day" : "days"}.`,
+  ].filter(Boolean).join("\n");
+  const { msg } = await ask({
+    max_tokens: 400,
+    system: "You draft a short, friendly follow-up for Kevin, a founder, to someone he's waiting on. One or two sentences, warm and direct, no guilt, " +
+      "no greeting line for Slack. Write only the body. If a fact is missing, leave a [bracketed blank]." +
+      (voice.length ? `\n\nHow Kevin likes to sound:\n- ${voice.map((v) => v.rule).join("\n- ")}` : ""),
+    messages: [{ role: "user", content: `Draft the nudge.\n\n${facts}` }],
+  });
+  const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
+  return text ? { ok: true, text } : { ok: false, error: "Empty draft" };
+}
+
 /** Write a reply now with Claude, from what Brief Me knows about the item and Kevin's voice lessons. */
 export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: string; error?: string }> {
   if (!canWriteNow()) return { ok: false, error: "no key" };

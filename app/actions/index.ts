@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
 import { checkOnOpen, lastRun } from "@/lib/opencheck";
 import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
-import { queueReply, saveReply, sendReply, sendTarget, writeReply } from "@/lib/reply";
+import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } from "@/lib/reply";
 import { loadOriginal } from "@/lib/original";
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
@@ -57,6 +57,11 @@ export async function saveDraft(loopId: string, text: string) {
   const r = await saveReply(loopId, text);
   revalidatePath("/");
   return r;
+}
+
+/** Draft a follow-up for something Kevin is waiting on. Nothing is sent. */
+export async function draftNudge(loopId: string) {
+  try { return await writeNudge(loopId); } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 160) }; }
 }
 
 /** Draft a reply now when an API key is set; otherwise ask the next check-in to write one. */

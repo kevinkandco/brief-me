@@ -9,12 +9,15 @@ const Bubble = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
 );
 
+export type TriageOffer = { total: number; urgent: number; urgentLabel: string };
+
 /**
  * Pinned to the bottom of the brief: one way into a mode (Step away opens the focus / away / offline /
- * vacation picker) and a chat button. Tapping chat swaps the dock for the ask box; × or Escape brings the modes back.
+ * vacation picker), a chat button, and Triage on the right, which asks how much (just the urgent ones or all). Tapping chat swaps the dock for the ask box; × or Escape brings the modes back.
  */
-export function ModeDock({ briefId, suggestions, placeholder = "Ask about this brief…" }: { briefId?: string; suggestions: string[]; placeholder?: string }) {
+export function ModeDock({ briefId, suggestions, placeholder = "Ask about this brief…", triage }: { briefId?: string; suggestions: string[]; placeholder?: string; triage?: TriageOffer | null }) {
   const [asking, setAsking] = useState(false);
+  const [choosing, setChoosing] = useState(false);
   useEffect(() => { if (briefId) markBriefSeen(briefId).catch(() => null); }, [briefId]);
 
   if (asking) {
@@ -27,7 +30,19 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
         <Link className="btn" href="/away">Step away</Link>
         <span className="dock-sep" aria-hidden />
         <button type="button" className="dock-chat" aria-label="Ask about this brief" onClick={() => setAsking(true)}><Bubble /></button>
+        {triage && triage.total ? (
+          triage.urgent > 0 && triage.urgent < triage.total
+            ? <button type="button" className="btn primary dock-triage" aria-expanded={choosing} onClick={() => setChoosing((c) => !c)}>Triage {triage.total}</button>
+            : <Link className="btn primary dock-triage" href="/triage?one">Triage {triage.total}</Link>
+        ) : null}
       </div>
+      {choosing && triage ? (
+        <div className="dock-choose" role="menu">
+          <div className="h">How much right now?</div>
+          <Link role="menuitem" href="/triage?one&only=urgent" className="rec"><b>{triage.urgentLabel}</b><small>Suggested. About {Math.max(5, triage.urgent * 4)} minutes.</small></Link>
+          <Link role="menuitem" href="/triage?one"><b>All {triage.total}</b><small>About {Math.max(5, triage.total * 4)} minutes, in the brief&apos;s order.</small></Link>
+        </div>
+      ) : null}
     </div>
   );
 }

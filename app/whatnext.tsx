@@ -7,7 +7,7 @@ import { focusPicks, smartDefault } from "@/lib/modes";
  * suggestion (usually focus on the top pick until your next call), with stepping away and the brief as the
  * alternatives. Nothing here starts new work for an agent.
  */
-export async function WhatNext() {
+export async function WhatNext({ rest = 0, prep = null }: { rest?: number; prep?: { id: string; title: string } | null } = {}) {
   const d = await smartDefault();
   const minutes = Math.round((d.focus.until.getTime() - Date.now()) / 60000);
   const [pick] = d.mode === "focus" ? await focusPicks(minutes) : [];
@@ -41,6 +41,8 @@ export async function WhatNext() {
         </form>
       )}
       <div className="wn-alts">
+        {prep ? <Link href={`/triage?item=${prep.id}`} className="wn-alt"><span aria-hidden>◷</span>Get ready: {prep.title.replace(/^(prep|prepare)( for)?:?\s*/i, "")}<small>next meeting</small></Link> : null}
+        {rest > 0 ? <Link href="/triage?one" className="wn-alt"><span aria-hidden>›</span>Keep going with the other {rest}<small>triage</small></Link> : null}
         {focusLead ? (
           <form action={setMode}>
             <input type="hidden" name="mode" value="away" />

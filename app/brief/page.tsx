@@ -9,8 +9,11 @@ import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { ModeDock } from "../dock";
 import { TimeLine } from "./time";
+import { DayStrip } from "./day";
+import { WaitingList, SlipList, type WaitRow, type SlipRow } from "./lists";
+import { busyRun, dayShape, hmFull } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
-import { AwayBlock } from "../receipt";
+import { AwayBlock, awayBits } from "../receipt";
 import { BriefStatus } from "../status";
 import { Scorecard } from "../scorecard";
 import { QuickChecks } from "../quickcheck";
@@ -26,8 +29,8 @@ export const dynamic = "force-dynamic";
 
 const KIND: Record<string, string> = { morning: "Morning brief", evening: "Evening brief", back_from_away: "Welcome-back brief", adhoc: "Catch-up brief" };
 const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", calendar: "Calendar", claude: "Claude", github: "GitHub", linear: "Linear", asana: "Asana" };
-const day = (d: Date | string) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ });
-const isToday = (d: Date | string) => day(d) === day(new Date());
+const day_ = (d: Date | string) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ });
+const isToday = (d: Date | string) => day_(d) === day_(new Date());
 const tabLabel = (d: Date | string) => isToday(d) ? clock(d) : `${new Date(d).toLocaleDateString("en-US", { weekday: "short", timeZone: TZ })} ${clock(d)}`;
 
 type Change = "new" | "updated" | "carried";
@@ -37,7 +40,6 @@ const changeOf = (first: string | undefined, last: string | undefined, since: Da
   if (last && new Date(last).getTime() - since.getTime() > 60_000) return "updated";
   return "carried";
 };
-const BADGE: Record<Change, string> = { new: "New", updated: "Updated", carried: "" };
 
 /**
  * One living brief. "Now" is always built from the current items, with each item marked new, updated or
@@ -93,7 +95,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         {tabs}
         {old ? (
           <>
-            <p className="b-meta" style={{ marginTop: 4 }}><Link href="/brief?log">← Briefing log</Link> · {KIND[old.kind] ?? "Brief"} · {day(old.created_at)} {clock(old.created_at)} · <Link href="/brief">See it now →</Link></p>
+            <p className="b-meta" style={{ marginTop: 4 }}><Link href="/brief?log">← Briefing log</Link> · {KIND[old.kind] ?? "Brief"} · {day_(old.created_at)} {clock(old.created_at)} · <Link href="/brief">See it now →</Link></p>
             <article className="brief-body archived" dangerouslySetInnerHTML={{ __html: renderMarkdown(old.body_md) }} />
           </>
         ) : <p className="sub">That version is gone.</p>}
@@ -112,7 +114,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     const newLinked = since ? (it.linked ?? []).filter((l) => l.first && new Date(l.first) > since).length : 0;
     const badge = ch === "new" ? "new" as const : ch === "updated" ? "updated" as const : since && days >= 1 && it.first && new Date(it.first) < since ? "rolled" as const : undefined;
     return { ...it, ch, badge, days, change, newLinked,
-      note: ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day(it.first)}` : it.age };
+      note: ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day_(it.first)}` : it.age };
   });
   // Who's who: everything open with each person, for the person chips' hover cards.
   const key = (c: string | null) => (c ?? "").replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim().toLowerCase();
@@ -159,9 +161,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const canWait = light ? marked.filter((i) => !urgentNow(i)) : [];
   const firstLabel = moment.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can\u2019t wait" : "Where to focus";
   // Where to focus: the check-in's picks (each with its reason), else the top three. The rest follows.
-  const picked = firstUp.filter((i) => focusRank(i.context) !== null).slice(0, 3);
-  const focusRows = (picked.length ? picked : firstUp.slice(0, 3)).map((i) => i.context?.focus?.why ? { ...i, summary: i.context.focus.why } : i);
-  const alsoRows = firstUp.filter((i) => !focusRows.some((f) => f.id === i.id));
+  // A focus pick carries the check-in's reason for it in place of the item summary.
+  const withWhy = <T extends (typeof marked)[number]>(i: T): T => (i.context?.focus?.why ? { ...i, summary: i.context.focus.why } : i);
   const aheadLabel = moment.key === "monday_morning" || moment.key === "sunday_evening" ? "Your week ahead" : moment.key === "friday_wrap" ? "Coming up, incl. the weekend" : "Coming up";
   const KEV = "^(Done |Draft approved |Not important \\(you said)";
   const [week] = moment.key === "friday_wrap" && moment.recapFrom ? await sql()<{ mine: number; auto: number; quiet: number }[]>`
@@ -173,54 +174,117 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const calLine = cal?.events.length ? `On your calendar while you were out: ${cal.events.slice(0, 4).map((e) => phrase(e)).join("; ")}${cal.events.length > 4 ? `, and ${cal.events.length - 4} more` : ""}.` : "";
   const chapters = ((brief?.stats as unknown as { chapters?: Mark[] } | undefined)?.chapters ?? []).filter((c) => c && c.key);
 
+  // ---- Needs you, grouped by when you can get to it (Paper: "Brief, tightened (Dec 8)", E) ----------------
+  const day = await dayShape().catch(() => null);
+  const run = day ? busyRun(day) : null;
+  const leadsNow = (i: (typeof marked)[number]) => focusRank(i.context) !== null || i.urgency === "now";
+  const nowRows = (light ? firstUp : firstUp.filter(leadsNow)).map(withWhy);
+  const restRows = light ? [] : firstUp.filter((i) => !leadsNow(i));
+  const endOfDay = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: TZ })}T23:59:00-08:00`).getTime();
+  const decoratedAhead = withPeople(decorate(ahead));
+  const meetingAt = (i: (typeof decoratedAhead)[number]) => (i.context?.ahead === "meeting" && i.context.meeting?.start ? new Date(i.context.meeting.start).getTime() : null);
+  const prepRows = decoratedAhead.filter((i) => { const m = meetingAt(i); return m !== null && m > Date.now() && m < endOfDay; });
+  const aheadRows = decoratedAhead.filter((i) => !prepRows.includes(i));
+  const todayRows = restRows.filter((i) => i.urgency === "today" || (i.due && i.due === day_(new Date())));
+  const laterRows = restRows.filter((i) => !todayRows.includes(i));
+  const laterWindow = day && run ? day.windows.find((w) => w.start >= run.end) : null;
+  const nowLabel = light ? firstLabel
+    : day?.nextBusy ? `Before ${hmFull(day.nextBusy.start)}${day.current ? " · your open window now" : ""}` : "Now";
+  const todayLabel = laterWindow ? `In your ${hmFull(laterWindow.start)} window` : "Later today";
+  const needsN = nowRows.length + prepRows.length + todayRows.length + laterRows.length;
+  const rowsProps = { brief: true, triageable: false, canWrite: canWriteNow(), canSend, later: profile.later_defaults } as const;
+  const [lead, ...nowRest] = nowRows;
+
+  // Triage from the dock: just the ones that can't wait, or everything.
+  const urgentN = nowRows.length;
+  const triageOffer = items.length ? { total: items.length, urgent: light ? 0 : urgentN, urgentLabel: day?.nextBusy ? `The ${urgentN} before ${hmFull(day.nextBusy.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null;
+
+  // Waiting on others and Slipping, compact.
+  const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : 0);
+  const waitRows: WaitRow[] = [
+    ...agents.map((a) => ({ id: a.id, who: (a.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "Claude · "), what: a.title, age: a.age, url: a.source_url, days: daysSince(a.first), badge: a.ch === "new" ? "New" : undefined, person: false })),
+    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent") })),
+  ];
+  const slipRows: SlipRow[] = slipping.map((i) => {
+    const sl = typeof i.context?.slipping === "object" ? i.context.slipping as { why?: string; rolled_days?: number } : null;
+    const days = sl?.rolled_days ?? i.context?.inferred?.rolled_days ?? (i.first ? daysSince(i.first) || null : null);
+    return { id: i.id, title: i.title, why: sl?.why ?? i.context?.inferred?.evidence ?? null, days, tool: i.source };
+  });
+
+  // Handled quietly: everything Brief Me did or kept out, one faint line that opens to review or undo.
+  const cleared = inbox?.archived.length ?? 0;
+  const quietBits = [filtered.length && `${filtered.length} kept out`, cleared && `${cleared} cleared from your inbox`, sent.length && `${plural(sent.length, "reply", "replies")} you sent`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
+  const showInbox = !!(inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length));
+  const checksLeft = t.blind ? Math.max(1, t.blind.left) : 0;
+
   return (
     <main className="shell brief-page">
-      <Nav on="today" profile={profile} />
+      <Nav on="today" profile={profile} checks={checksLeft} />
       {tabs}
       <header className="b-hero">
-        {/* The brief's time lives up here, so the status line under the greeting stays one line. */}
         <div className="b-eyebrow">{[
           back !== undefined || (away && !away.live) ? "Welcome back" : brief && !isToday(brief.created_at) ? null : new Date().toLocaleDateString("en-US", { weekday: "long", timeZone: TZ }),
           brief ? `${isToday(brief.created_at) ? made : tabLabel(brief.created_at)} brief` : null,
-        ].filter(Boolean).join(" · ")} <span className="live sm" /></div>
+        ].filter(Boolean).join(" · ")}</div>
         <h1>Good {partOfDay()}, {name}</h1>
         {focus ? <p className="b-focus">{focus.line}</p> : <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>}
-        <BriefStatus madeAt={made || null} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
-          voicing={!!brief && !brief.has_audio && !!brief.spoken_text && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
-        {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
-          <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} chapters={chapters} />
-        ) : brief?.spoken_text ? (
-          <div style={{ marginTop: 12 }}><Listen text={brief.spoken_text} label="Listen to your brief" /></div>
+        <div className="b-listen">
+          {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
+            <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} chapters={chapters} />
+          ) : brief?.spoken_text ? <Listen text={brief.spoken_text} label="Listen" /> : null}
+          <BriefStatus madeAt={made || null} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
+            voicing={!!brief && !brief.has_audio && !!brief.spoken_text && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
+        </div>
+        {away && !away.live ? (
+          <details className="awayline b-awayline">
+            <summary>While you were away: {awayBits(away).join(", ")}<span className="more"> · Details</span></summary>
+            <AwayBlock r={away} agentDone={t.agentDone} extra={[calLine, since ? movedLine : ""].filter(Boolean)} />
+          </details>
+        ) : (summary && since) || calLine ? (
+          <details className="awayline b-awayline">
+            <summary>{calLine ? "While you were away" : `Since your ${made} brief`}: {changes.length ? changes.join(", ") : "your calendar"}<span className="more"> · Details</span></summary>
+            <section className="b-changed">
+              {calLine ? <p>{calLine}</p> : null}
+              {summary && since ? <p>{summary}</p> : null}
+            </section>
+          </details>
         ) : null}
       </header>
 
-      {away && !away.live ? (
-        <AwayBlock r={away} agentDone={t.agentDone} extra={[calLine, since ? movedLine : ""].filter(Boolean)} />
-      ) : (summary && since) || calLine ? (
-        <section className="b-changed" id="ch-changed">
-          <div className="h">{calLine ? "While you were away" : <>What&apos;s changed since your last brief · {made}</>}</div>
-          {calLine ? <p>{calLine}</p> : null}
-          {summary && since ? <p>{summary}</p> : null}
-        </section>
-      ) : null}
+      {checks !== undefined && t.blind ? <QuickChecks first={t.blind} max={checks === "more" ? 10 : 3} /> : null}
 
-      <section className="lb" id="ch-needs">
-        <div className="b-label">{firstLabel} <span className="n">{focusRows.length}</span></div>
-        {(() => {
-          const bits = [peopleWaiting.length + agents.length && `${peopleWaiting.length + agents.length} waiting on others`, resolved.length && `${resolved.length} resolved`, since && changes.length && [nNew && `${nNew} new`, nUpd && `${nUpd} updated`].filter(Boolean).join(", ")].filter(Boolean);
-          return bits.length ? <p className="b-digest">{bits.join(" · ")}</p> : null;
-        })()}
-        {focusRows.length ? (
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={focusRows} />
-        ) : <p className="hint">{light && canWait.length ? "Nothing that can\u2019t wait. The rest is below, for Monday." : "You\u2019re clear."}</p>}
+      {day ? <DayStrip d={day} /> : null}
+
+      <section className="lb needs" id="ch-needs">
+        <div className="b-label">Needs you <span className="n">{needsN}</span>{needsN > 3 && !light ? <span className="hint-r">sorted by when you can get to it</span> : null}</div>
+        {needsN === 0 ? <p className="hint">{light && canWait.length ? "Nothing that can’t wait. The rest is below, for Monday." : "You’re clear."}</p> : null}
+        {nowRows.length ? (
+          <div className="grp">
+            <div className="grp-h now">{nowLabel}</div>
+            <div className="lead"><Rows {...rowsProps} items={[lead]} /></div>
+            {nowRest.length ? <Rows {...rowsProps} items={nowRest} /> : null}
+          </div>
+        ) : null}
+        {prepRows.length ? (
+          <div className="grp">
+            <div className="grp-h">Before your meetings · {prepRows.length}</div>
+            <Rows {...rowsProps} items={prepRows} />
+          </div>
+        ) : null}
+        {todayRows.length ? (
+          <div className="grp">
+            <div className="grp-h">{todayLabel} · {todayRows.length}</div>
+            <Rows {...rowsProps} items={todayRows} />
+          </div>
+        ) : null}
+        {laterRows.length ? (
+          <details className="grp fold">
+            <summary><span>Can wait till tomorrow · {laterRows.length}</span><span className="m">Show ›</span></summary>
+            <Rows {...rowsProps} items={laterRows} />
+          </details>
+        ) : null}
+        {time ? <TimeLine t={time} /> : null}
       </section>
-      {time ? <TimeLine t={time} /> : null}
-      {alsoRows.length ? (
-        <section className="lb" id="ch-also">
-          <div className="b-label">Also needs you <span className="n">{alsoRows.length}</span></div>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={alsoRows} />
-        </section>
-      ) : null}
 
       {week ? (
         <section className="lb" id="ch-week">
@@ -233,102 +297,72 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         </section>
       ) : null}
 
-      {ahead.length ? (
+      {aheadRows.length ? (
         <section className="lb" id="ch-ahead">
-          <div className="b-label">{aheadLabel} <span className="n">{ahead.length}</span></div>
-          <p className="b-digest">Meetings to prep, clashes, and things you said you&apos;d do.</p>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={withPeople(decorate(ahead))} />
+          <div className="b-label">{aheadLabel} <span className="n">{aheadRows.length}</span></div>
+          <Rows {...rowsProps} items={aheadRows} />
         </section>
       ) : null}
 
-      {slipping.length ? (
-        <section className="lb" id="ch-slipping">
-          <div className="b-label">Slipping <span className="n">{slipping.length}</span></div>
-          <p className="b-digest">Going stale. Open one to make it smaller, hand it off, move it or drop it.</p>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={withPeople(decorate(slipping)).map((i) => {
-            const sl = typeof i.context?.slipping === "object" ? i.context.slipping : null;
-            const why = sl?.why ?? i.context?.inferred?.evidence;
-            return why ? { ...i, summary: why } : i;
-          })} />
-        </section>
-      ) : null}
       {canWait.length ? (
-        <section className="lb" id="ch-later">
-          <div className="b-label">Can wait till Monday <span className="n">{canWait.length}</span></div>
-          <p className="b-digest">Nothing here needs you before then. It&apos;ll be at the top of Monday&apos;s brief.</p>
-          <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={canWait} />
-        </section>
+        <details className="lb grp fold" id="ch-later">
+          <summary><span>Can wait till Monday · {canWait.length}</span><span className="m">Show ›</span></summary>
+          <Rows {...rowsProps} items={canWait} />
+        </details>
       ) : null}
 
-      {peopleWaiting.length || agents.length ? (
+      {waitRows.length ? (
         <section className="lb" id="ch-waiting">
-          <div className="b-label">Waiting on others <span className="n">{peopleWaiting.length + agents.length}</span></div>
-          {agents.length ? <Rows brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} items={agents} /> : null}
-          <ul className="lb-list">
-            {peopleWaiting.map((w) => {
-              const ch = changeOf(w.first, w.last, since);
-              return (
-                <li key={w.id} className={ch}>
-                  <a href={w.url ?? "#"} target="_blank" rel="noreferrer">
-                    <span className="t">{BADGE[ch] ? <em className={`badge ${ch}`}>{BADGE[ch]}</em> : null}{w.what}</span>
-                    <span className="m">{w.who} · waiting {w.age.replace(" ago", "")}</span>
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
+          <div className="b-label">Waiting on others <span className="n">{waitRows.length}</span><span className="hint-r">I&apos;ll tell you when they reply</span></div>
+          <WaitingList rows={waitRows} />
         </section>
       ) : null}
 
-      {resolved.length ? (
-        <section className="lb" id="ch-resolved">
-          <div className="b-label">Resolved since {made} <span className="n">{resolved.length}</span></div>
-          <ul className="lb-list done">
-            {resolved.map((c) => (
-              <li key={c.id}>
-                <a href={c.source_url ?? "#"} target="_blank" rel="noreferrer">
-                  <span className="t"><s>{c.title}</s></span>
-                  <span className="m">{closedByKevin(c.closed_reason) ? `You closed it · ${c.closed_reason}` : (c.source === "claude" || c.source === "codex") && c.did ? `${c.source === "codex" ? "Codex" : "Claude"} finished: ${c.did}` : `Wrapped up without you · ${c.closed_reason ?? ""}`}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
+      {slipRows.length ? (
+        <section className="lb" id="ch-slipping">
+          <div className="b-label">Slipping <span className="n">{slipRows.length}</span><span className="hint-r">rolling over with no time spent</span></div>
+          <SlipList rows={slipRows} />
         </section>
       ) : null}
 
-      {inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length) ? (
-        <>
-          <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
-            reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />
-        </>
-      ) : null}
-
-      {sent.length || filtered.length ? (
-        <section className="b-sec">
-          {sent.length ? (
-            <details>
-              <summary><span>You sent from Brief Me</span><span className="n">{sent.length}</span></summary>
-              <ul>{sent.map((s, i) => <li key={i}>{s.summary.replace(/^Sent your reply to /, "Reply to ").replace(/^Posted your /, "").replace(/\s*<[^>]+>/, "")}<small>{clock(s.created_at)}</small></li>)}</ul>
-            </details>
-          ) : null}
-          {filtered.length ? (
-            <details>
-              <summary><span>Kept out of your brief</span><span className="n">{filtered.length}</span></summary>
-              <p className="hint">Low-signal mail I didn&apos;t bring to you. I didn&apos;t move these: they&apos;re still in your inbox. Anything I archived is listed under Inbox above.</p>
-              <ul>{filtered.map((h, i) => <li key={i}>{h.summary.replace(/\.$/, "")}<small>{clock(h.created_at)}</small></li>)}</ul>
-            </details>
-          ) : null}
-        </section>
-      ) : null}
-
-      <footer className="b-end">
-        <p className="b-meta">That&apos;s everything · next check {fmtTime(beat.next)}</p>
-        <QuickChecks first={t.blind} max={checks === "more" ? 10 : 3} />
-        <Scorecard s={t.score} />
-        {items.length ? <div className="nextsteps"><Link className="btn primary" href="/triage?one">Triage {plural(items.length, "thing")} →</Link></div> : null}
+      <footer className="b-end quietfoot">
+        {quietBits.length || showInbox ? (
+          <details className="handled">
+            <summary>Handled quietly{quietBits.length ? `: ${quietBits.join(", ")}` : ""}. Review or undo any of it ›</summary>
+            {showInbox && inbox ? (
+              <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
+                reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />
+            ) : null}
+            <section className="b-sec">
+              {resolved.length ? (
+                <details>
+                  <summary><span>Resolved since {made}</span><span className="n">{resolved.length}</span></summary>
+                  <ul>{resolved.map((c) => (
+                    <li key={c.id}><a href={c.source_url ?? "#"} target="_blank" rel="noreferrer">{c.title}</a>
+                      <small>{closedByKevin(c.closed_reason) ? `You closed it · ${c.closed_reason}` : (c.source === "claude" || c.source === "codex") && c.did ? `${c.source === "codex" ? "Codex" : "Claude"} finished: ${c.did}` : `Wrapped up without you · ${c.closed_reason ?? ""}`}</small></li>
+                  ))}</ul>
+                </details>
+              ) : null}
+              {sent.length ? (
+                <details>
+                  <summary><span>You sent from Brief Me</span><span className="n">{sent.length}</span></summary>
+                  <ul>{sent.map((s, i) => <li key={i}>{s.summary.replace(/^Sent your reply to /, "Reply to ").replace(/^Posted your /, "").replace(/\s*<[^>]+>/, "")}<small>{clock(s.created_at)}</small></li>)}</ul>
+                </details>
+              ) : null}
+              {filtered.length ? (
+                <details>
+                  <summary><span>Kept out of your brief</span><span className="n">{filtered.length}</span></summary>
+                  <p className="hint">Low-signal mail I didn&apos;t bring to you. I didn&apos;t move these: they&apos;re still in your inbox. Anything I archived is listed under Inbox above.</p>
+                  <ul>{filtered.map((h, i) => <li key={i}>{h.summary.replace(/\.$/, "")}<small>{clock(h.created_at)}</small></li>)}</ul>
+                </details>
+              ) : null}
+            </section>
+          </details>
+        ) : null}
+        <div className="calmrecord"><Scorecard s={t.score} quiet /></div>
       </footer>
 
-      <ModeDock briefId={brief?.id} suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]
+      <ModeDock briefId={brief?.id} triage={triageOffer} suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]
           : moment.key === "monday_morning" ? ["What happened over the weekend?", "What should I focus on this week?", "Which meetings need prep?"]
           : light ? ["Does anything really need me this weekend?", "What's first on Monday?"]
           : ["What changed since this morning?", "What needs me most right now?", "What can wait until tomorrow?"]} />

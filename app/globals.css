@@ -1403,3 +1403,91 @@ html[data-theme=light] .calmhome .rec.primary,html:not([data-theme]) .calmhome .
 .calmrecord .score-line.quiet[open]{text-align:left}
 .calmrecord .score-line.quiet:hover .big,.calmrecord .score-line.quiet:hover .small{color:var(--mute)}
 .awayline .receipt li,.awayline .receipt .bline{font-size:13px;line-height:19px;color:var(--mute)}
+
+/* ---- Brief, tightened (Paper: "Brief, tightened (Dec 8)", E/F/G) ------------------------------------- */
+nav a.tab.icon{display:inline-flex;align-items:center;padding:6px 8px;color:var(--mute)}
+.status.live{color:var(--green)}
+.status.live i{background:var(--live);box-shadow:0 0 0 0 color-mix(in srgb,var(--live) 60%,transparent);animation:livepulse 2.4s ease-out infinite}
+@keyframes livepulse{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--live) 55%,transparent)}70%{box-shadow:0 0 0 6px transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.status.live i{animation:none}}
+.qcue{display:inline-flex;align-items:center;gap:5px;margin-left:6px;padding:4px 9px;border-radius:999px;background:var(--mint);color:var(--green);font-size:12px;font-weight:600;line-height:1;text-decoration:none}
+.qcue .bars{display:inline-flex;align-items:flex-end;gap:2px;height:11px}
+.qcue .bars i{display:block;width:3px;background:var(--green);border-radius:1px}
+.qcue .bars i:nth-child(1){height:5px}.qcue .bars i:nth-child(2){height:8px}.qcue .bars i:nth-child(3){height:11px;opacity:.35}
+.qcue:hover{box-shadow:0 0 0 3px var(--ring)}
+
+.brief-page .b-focus{font-size:17px;line-height:25px;font-weight:400;color:var(--sub);letter-spacing:0}
+.b-listen{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px 14px;margin-top:12px}
+.b-listen .player{margin-top:0;flex:0 1 auto;min-width:0}
+.b-listen .player:has(.strip.on){flex:1 1 100%}
+.b-listen .b-status{margin:0;align-self:center;text-transform:none;letter-spacing:0;font-family:inherit;font-weight:400;font-size:12.5px;line-height:18px;color:var(--faint)}
+.b-listen .chapterbar{margin-top:2px}
+.b-awayline{text-align:left;margin-top:12px}
+.b-awayline .b-changed{margin:10px 0 4px}
+
+.dayx{padding-bottom:6px}
+.dayx .b-label .n{margin-left:auto;font-family:inherit;text-transform:none;letter-spacing:0;font-weight:400;font-size:12px}
+.dayx-strip{position:relative;height:18px;margin:4px 0 6px}
+.dayx-strip i{position:absolute;top:0;bottom:0;border-radius:3px}
+.dayx-strip i.past{background:var(--mint2)}
+.dayx-strip i.open{background:color-mix(in srgb,var(--green) 8%,transparent)}
+.dayx-strip i.open.now{background:color-mix(in srgb,var(--green) 18%,transparent)}
+.dayx-strip i.busy{background:var(--line2)}
+.dayx-strip i.travel{background:color-mix(in srgb,var(--away) 22%,transparent)}
+.dayx-strip .nowline{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--green);border-radius:1px}
+.dayx-labels{position:relative;height:16px;font-size:11px;line-height:16px;color:var(--faint)}
+.dayx-labels span{position:absolute;white-space:nowrap}
+.dayx-labels span:last-child:not(:first-child){transform:translateX(-60%)}
+
+.needs .b-label,.lb .b-label{align-items:baseline}
+.b-label .hint-r{margin-left:auto;font-family:inherit;text-transform:none;letter-spacing:0;font-weight:400;font-size:12px;color:var(--faint)}
+.grp{margin:0 0 14px}
+.grp-h{font-size:12px;font-weight:600;color:var(--mute);margin:16px 0 2px}
+.grp-h.now{color:var(--green);margin-top:4px}
+.grp .lead{border-left:2px solid var(--green);padding-left:12px;margin:6px 0 2px}
+.grp.fold>summary,.lb.fold>summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;padding:12px 0;font-size:13px;color:var(--mute)}
+.grp.fold>summary::-webkit-details-marker,.lb.fold>summary::-webkit-details-marker{display:none}
+.grp.fold>summary .m,.lb.fold>summary .m{color:var(--faint)}
+.grp.fold[open]>summary .m{font-size:0}
+.lb.fold{padding:0}
+
+.b-time.quiet{margin:6px 0 4px}
+.b-time.quiet details>summary{display:flex;align-items:center;gap:10px;font-size:12.5px;line-height:18px;color:var(--faint)}
+.b-time.quiet .bar{display:inline-flex;flex:none;width:72px;height:4px;margin:0;gap:2px}
+.b-time.quiet .bar i{min-width:3px;border-radius:2px;opacity:.8}
+.b-time.quiet .txt{flex:1;min-width:0}
+
+.cl{list-style:none;margin:0 0 12px;padding:0}
+.cl li{border-bottom:1px solid var(--line)}
+.cl li:last-child{border-bottom:0}
+.cl-row{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:10px 0;text-decoration:none;color:inherit}
+.cl .t{font-size:14px;line-height:20px;color:var(--sub);text-decoration:none;min-width:0}
+a.cl-row:hover .t,.cl a.t:hover{color:var(--green)}
+.cl .m{flex:none;font-size:12px;color:var(--faint);white-space:nowrap}
+.cl .m.warn{color:var(--away)}
+.cl li.more button{all:unset;cursor:pointer;display:flex;justify-content:space-between;width:100%;padding:10px 0;font-size:13px;color:var(--mute)}
+.cl .badge{margin-right:6px}
+.nudge-btn{all:unset;cursor:pointer;color:var(--green);font-weight:600}
+.nudge-btn:disabled{color:var(--faint)}
+.nudge-box{display:flex;flex-direction:column;gap:6px;padding:0 0 12px;white-space:normal}
+.nudge-box textarea{width:100%;font:inherit;font-size:13.5px;line-height:20px;padding:10px 12px;border:1px solid var(--line2);background:var(--mint2);color:var(--ink);border-radius:0;resize:vertical}
+.nudge-acts{display:flex;gap:16px;font-size:13px}
+.nudge-acts .link{all:unset;cursor:pointer;color:var(--green);font-weight:600}
+.nudge-acts .link.quiet{color:var(--mute);font-weight:400}
+.cl li:has(.nudge-box) .cl-row{flex-wrap:wrap}
+.cl li:has(.nudge-box) .m{flex:1 1 100%;white-space:normal}
+
+.quietfoot{display:flex;flex-direction:column;gap:6px;padding-bottom:110px}
+.quietfoot .handled>summary{list-style:none;cursor:pointer;font-size:12.5px;line-height:18px;color:var(--faint);padding:4px 0}
+.quietfoot .handled>summary::-webkit-details-marker{display:none}
+.quietfoot .handled>summary:hover{color:var(--mute)}
+.quietfoot .handled[open]>summary{color:var(--mute)}
+.quietfoot .calmrecord .score-line.quiet>summary{justify-content:flex-start}
+
+.dock-bar .dock-triage{color:#fff;font-weight:600}
+.dock-choose{pointer-events:auto;position:absolute;bottom:calc(76px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(360px,calc(100vw - 32px));display:flex;flex-direction:column;padding:14px 16px 6px;border:1px solid var(--line2);background:var(--card);box-shadow:0 12px 32px -10px rgba(0,0,0,.25)}
+.dock-choose .h{font-size:14px;font-weight:700;color:var(--ink);margin-bottom:4px}
+.dock-choose a{display:flex;flex-direction:column;gap:2px;padding:11px 0;border-top:1px solid var(--line);text-decoration:none;color:var(--ink)}
+.dock-choose a b{font-size:14px;font-weight:500}
+.dock-choose a.rec b{color:var(--green);font-weight:600}
+.dock-choose a small{font-size:12px;color:var(--mute)}

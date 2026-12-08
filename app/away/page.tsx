@@ -3,8 +3,7 @@ import { Nav } from "../nav";
 import { reportMissed, setMode } from "../actions";
 import { activeMode, getProfile } from "@/lib/db";
 import { learningStats } from "@/lib/triage";
-import { slackStatusReady } from "@/lib/slackstatus";
-import { smallThings, smartDefault, suggestSmallOn } from "@/lib/modes";
+import { stepAwaySheet } from "../actions";
 import { ModePicker } from "./picker";
 
 export const dynamic = "force-dynamic";
@@ -14,15 +13,8 @@ const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 100)}%`
 export default async function Away() {
   const profile = await getProfile();
   const mode = activeMode(profile);
-  const slackReady = slackStatusReady();
   const s = await learningStats();
-  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
-  const tomorrow = day(1);
-  const dow = new Date(new Date().toLocaleString("en-US", { timeZone: "America/Los_Angeles" })).getDay();
-  const nextMonday = day(((8 - dow) % 7) || 7);
-  const [d, small, things] = mode ? [null, true, []] : await Promise.all([smartDefault(), suggestSmallOn(), smallThings()]);
-  const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
-  const stamp = new Date().toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+  const sheet = mode ? null : await stepAwaySheet();
 
   return (
     <main className="shell">
@@ -35,14 +27,7 @@ export default async function Away() {
           <form action={setMode} className="modes"><input type="hidden" name="mode" value="" /><BackButton /></form>
         </>
       ) : (
-        <ModePicker
-          stamp={stamp}
-          initial={d!.mode}
-          focus={{ until: d!.focus.until.toISOString(), label: d!.focus.label, reason: d!.focus.reason }}
-          away={{ until: d!.away.until ? d!.away.until.toISOString() : "", label: d!.away.label, reason: d!.away.reason }}
-          tomorrow={tomorrow} nextMonday={nextMonday} suggestSmall={small} slackReady={slackReady}
-          evening={hour >= 17 || hour < 6} smallN={things.length} smallEx={things[0]?.title ?? null}
-        />
+        <ModePicker {...sheet!} />
       )}
 
       <div className="label">How well I know you</div>

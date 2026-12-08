@@ -110,6 +110,21 @@ export async function focusPicks(minutes: number | null): Promise<Pick[]> {
   }
   return picks;
 }
+/** The rest of today's plan after the picks, so you can reach anything else on your list from focus. */
+export async function todayRest(picks: Pick[], limit = 20): Promise<{ rest: Pick[]; more: number; source: string | null }> {
+  const seen = new Set(picks.map((p) => p.title.toLowerCase()));
+  const all: Pick[] = [];
+  let source: string | null = null;
+  for (const plan of await todaysPlans().catch(() => [])) {
+    for (const t of plan.plan.tasks ?? []) {
+      if (t.done || !t.title || seen.has(t.title.toLowerCase())) continue;
+      seen.add(t.title.toLowerCase());
+      source ??= srcName(plan.source);
+      all.push({ key: `task:${t.id ?? t.title}`, title: t.title, why: null, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null });
+    }
+  }
+  return { rest: all.slice(0, limit), more: Math.max(0, all.length - limit), source };
+}
 const fits = (t: { minutes_planned?: number | null }, minutes: number | null) => (minutes && t.minutes_planned && t.minutes_planned <= minutes ? 1 : 0);
 
 /** Small things that fit an evening or a break, from today's plan: 30 minutes or less, not done. Personal or work. */
@@ -146,11 +161,11 @@ export async function setWorking(w: Omit<Working, "at"> | null) {
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }
 /** Done with the current task in this session: remember it so the picks move on. Nothing is written to the task tool. */
-export async function workingDone() {
+export async function workingDone(key?: string | null) {
   const db = sql();
   const prev = await getWorking();
-  if (!prev) return;
-  const value = { title: "", none: false, at: new Date().toISOString(), done: [...(prev.done ?? []), prev.key ?? prev.title] };
+  if (!prev && !key) return;
+  const value = { title: "", none: false, at: new Date().toISOString(), done: [...(prev?.done ?? []), key || prev?.key || prev?.title].filter(Boolean) };
   await db`update away_sessions set working = ${db.json({ ...value, cleared: true } as never)}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }

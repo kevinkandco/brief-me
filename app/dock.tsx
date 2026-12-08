@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { markBriefSeen } from "./actions";
+import { markBriefSeen, stepAwaySheet } from "./actions";
+import { ModePicker, type PickerProps } from "./away/picker";
 import { Ask } from "./ask";
 
 const Bubble = () => (
@@ -18,6 +19,15 @@ export type TriageOffer = { total: number; urgent: number; urgentLabel: string }
 export function ModeDock({ briefId, suggestions, placeholder = "Ask about this brief…", triage }: { briefId?: string; suggestions: string[]; placeholder?: string; triage?: TriageOffer | null }) {
   const [asking, setAsking] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [sheet, setSheet] = useState<PickerProps | null>(null);
+  const [loading, setLoading] = useState(false);
+  const openSheet = () => { setLoading(true); stepAwaySheet().then(setSheet).catch(() => { window.location.href = "/away"; }).finally(() => setLoading(false)); };
+  useEffect(() => {
+    if (!sheet) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSheet(null); };
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [sheet]);
   useEffect(() => { if (briefId) markBriefSeen(briefId).catch(() => null); }, [briefId]);
 
   if (asking) {
@@ -27,7 +37,7 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
   return (
     <div className="dock" role="toolbar" aria-label="Modes">
       <div className="dock-bar">
-        <Link className="btn" href="/away">Step away</Link>
+        <button type="button" className="btn" onClick={openSheet} disabled={loading} aria-haspopup="dialog">{loading ? "Step away…" : "Step away"}</button>
         <span className="dock-sep" aria-hidden />
         <button type="button" className="dock-chat" aria-label="Ask about this brief" onClick={() => setAsking(true)}><Bubble /></button>
         {triage && triage.total ? (
@@ -36,6 +46,11 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
             : <Link className="btn primary dock-triage" href="/triage?one">Triage {triage.total}</Link>
         ) : null}
       </div>
+      {sheet ? (
+        <div className="ss-scrim" role="dialog" aria-modal="true" aria-label="Step away" onClick={(e) => { if (e.target === e.currentTarget) setSheet(null); }}>
+          <ModePicker {...sheet} onClose={() => setSheet(null)} />
+        </div>
+      ) : null}
       {choosing && triage ? (
         <div className="dock-choose" role="menu">
           <div className="h">How much right now?</div>

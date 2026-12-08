@@ -11,7 +11,7 @@ import { ModeDock } from "../dock";
 import { TimeLine } from "./time";
 import { DayStrip } from "./day";
 import { WaitingList, SlipList, type WaitRow, type SlipRow } from "./lists";
-import { busyRun, dayShape, hmFull } from "@/lib/day";
+import { busyRun, dayShape, hmFull, tomorrowShape } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayBlock, awayBits } from "../receipt";
 import { BriefStatus } from "../status";
@@ -176,6 +176,11 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
   // ---- Needs you, grouped by when you can get to it (Paper: "Brief, tightened (Dec 8)", E) ----------------
   const day = await dayShape().catch(() => null);
+  // Evenings (Paper: "On the go", G): tomorrow's strip, and Needs you reads Tonight / Before tomorrow's first meeting / Later this week.
+  const hourPT = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
+  const evening = !day && hourPT >= 17;
+  const tmr = evening ? await tomorrowShape().catch(() => null) : null;
+  const tmrFirst = tmr?.blocks.find((b) => b.kind === "busy") ?? null;
   const run = day ? busyRun(day) : null;
   const leadsNow = (i: (typeof marked)[number]) => focusRank(i.context) !== null || i.urgency === "now";
   const nowRows = (light ? firstUp : firstUp.filter(leadsNow)).map(withWhy);
@@ -189,8 +194,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const laterRows = restRows.filter((i) => !todayRows.includes(i));
   const laterWindow = day && run ? day.windows.find((w) => w.start >= run.end) : null;
   const nowLabel = light ? firstLabel
+    : evening ? "Tonight"
     : day?.nextBusy ? `Before ${hmFull(day.nextBusy.start)}${day.current ? " · your open window now" : ""}` : "Now";
-  const todayLabel = laterWindow ? `In your ${hmFull(laterWindow.start)} window` : "Later today";
+  const todayLabel = evening ? (tmrFirst ? `Before ${hmFull(tmrFirst.start)} tomorrow` : "Tomorrow") : laterWindow ? `In your ${hmFull(laterWindow.start)} window` : "Later today";
+  const laterLabel = evening ? "Later this week" : "Can wait till tomorrow";
   const needsN = nowRows.length + prepRows.length + todayRows.length + laterRows.length;
   const rowsProps = { brief: true, triageable: false, canWrite: canWriteNow(), canSend, later: profile.later_defaults } as const;
   const [lead, ...nowRest] = nowRows;
@@ -205,6 +212,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     ...agents.map((a) => ({ id: a.id, who: (a.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "Claude · "), what: a.title, age: a.age, url: a.source_url, days: daysSince(a.first), badge: a.ch === "new" ? "New" : undefined, person: false })),
     ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent") })),
   ];
+  const staleN = waitRows.filter((w) => w.person && w.days >= 3).length;
   const slipRows: SlipRow[] = slipping.map((i) => {
     const sl = typeof i.context?.slipping === "object" ? i.context.slipping as { why?: string; rolled_days?: number } : null;
     const days = sl?.rolled_days ?? i.context?.inferred?.rolled_days ?? (i.first ? daysSince(i.first) || null : null);
@@ -214,6 +222,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   // Handled quietly: everything Brief Me did or kept out, one faint line that opens to review or undo.
   const cleared = inbox?.archived.length ?? 0;
   const quietBits = [filtered.length && `${filtered.length} kept out`, cleared && `${cleared} cleared from your inbox`, sent.length && `${plural(sent.length, "reply", "replies")} you sent`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
+  const shortBits = [filtered.length && `${filtered.length} kept out`, cleared && `${cleared} cleared`].filter(Boolean) as string[];
   const showInbox = !!(inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length));
   const checksLeft = t.blind ? Math.max(1, t.blind.left) : 0;
 
@@ -253,7 +262,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {checks !== undefined && t.blind ? <QuickChecks first={t.blind} max={checks === "more" ? 10 : 3} /> : null}
 
-      {day ? <DayStrip d={day} /> : null}
+      {day ? <DayStrip d={day} /> : tmr ? <DayStrip d={tmr} tomorrow /> : null}
 
       <section className="lb needs" id="ch-needs">
         <div className="b-label">Needs you <span className="n">{needsN}</span>{needsN > 3 && !light ? <span className="hint-r">sorted by when you can get to it</span> : null}</div>
@@ -279,7 +288,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         ) : null}
         {laterRows.length ? (
           <details className="grp fold">
-            <summary><span>Can wait till tomorrow · {laterRows.length}</span><span className="m">Show ›</span></summary>
+            <summary><span>{laterLabel} · {laterRows.length}</span><span className="m">Show ›</span></summary>
             <Rows {...rowsProps} items={laterRows} />
           </details>
         ) : null}
@@ -312,14 +321,27 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       ) : null}
 
       {waitRows.length ? (
-        <section className="lb" id="ch-waiting">
+        <details className="lb grp fold mob-only">
+          <summary><span>Waiting on others · {waitRows.length}{staleN ? ` · ${staleN} quiet 3+ days` : ""}</span><span className="m">Show ›</span></summary>
+          <WaitingList rows={waitRows} show={waitRows.length} />
+        </details>
+      ) : null}
+      {slipRows.length ? (
+        <details className="lb grp fold mob-only">
+          <summary><span>From your list · {slipRows.length} {slipRows.length === 1 ? "keeps" : "keep"} rolling over</span><span className="m">Show ›</span></summary>
+          <SlipList rows={slipRows} />
+        </details>
+      ) : null}
+
+      {waitRows.length ? (
+        <section className="lb dsk-only" id="ch-waiting">
           <div className="b-label">Waiting on others <span className="n">{waitRows.length}</span><span className="hint-r">I&apos;ll tell you when they reply</span></div>
           <WaitingList rows={waitRows} />
         </section>
       ) : null}
 
       {slipRows.length ? (
-        <section className="lb" id="ch-slipping">
+        <section className="lb dsk-only" id="ch-slipping">
           <div className="b-label">Slipping <span className="n">{slipRows.length}</span><span className="hint-r">rolling over with no time spent</span></div>
           <SlipList rows={slipRows} />
         </section>
@@ -328,7 +350,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       <footer className="b-end quietfoot">
         {quietBits.length || showInbox ? (
           <details className="handled">
-            <summary>Handled quietly{quietBits.length ? `: ${quietBits.join(", ")}` : ""}. Review or undo any of it ›</summary>
+            <summary>
+              <span className="dsk-only">Handled quietly{quietBits.length ? `: ${quietBits.join(", ")}` : ""}. Review or undo any of it ›</span>
+              <span className="mob-only">Handled quietly{shortBits.length ? `: ${shortBits.join(", ")}` : ""} · review ›</span>
+            </summary>
             {showInbox && inbox ? (
               <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
                 reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />

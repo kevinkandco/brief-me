@@ -9,7 +9,7 @@ import { Guard } from "./guard";
 import { AwayLine, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
-import { callAfter, focusPicks, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
+import { callAfter, focusPicks, todayRest, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
 import { sql, USER_ID } from "@/lib/db";
@@ -55,12 +55,14 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     ]);
     const done = new Set(working?.done ?? []);
     const picks = picksAll.filter((p) => !done.has(p.key) && !done.has(p.title));
+    const restAll = m === "focus" ? await todayRest(picksAll) : { rest: [], more: 0, source: null };
+    const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title)) };
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
     return (
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} music={music} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} music={music} rest={rest} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),

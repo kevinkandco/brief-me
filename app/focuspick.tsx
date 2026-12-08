@@ -1,10 +1,10 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { chooseWork } from "./actions";
 
 export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null };
-export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[] } | null;
+export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string } | null;
 
 const Hidden = ({ p }: { p: PickT }) => (
   <>
@@ -19,73 +19,89 @@ const Arrow = ({ dir }: { dir: "l" | "r" }) => (
   <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden><path d={dir === "l" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"} stroke="currentColor" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>
 );
 
-/** "What's first?": one pick at a time with why, flip with arrows, write your own, or no task at all. */
-export function PickCard({ picks, windowMin, music }: { picks: PickT[]; windowMin: number | null; music?: ReactNode }) {
-  const [i, setI] = useState(0);
-  const [own, setOwn] = useState(picks.length === 0);
-  const p = picks[i];
-  const why = p?.why ? p.why.split(/(?<=[.!?])\s+/).filter(Boolean).slice(0, 3) : [];
-  return (
-    <div className="fp">
-      <h1>What&apos;s first?</h1>
-      <p className="g-sub">{picks.length ? `One thing at a time. Here's my pick${windowMin ? ` for the next ${windowMin} minutes` : ""}.` : "Tell me what you're working on, or just focus."}</p>
-      {own ? (<>
-        {music}
-        <form action={chooseWork} className="fp-own">
-          <input type="hidden" name="op" value="own" />
-          <input name="title" placeholder="What are you working on?" autoFocus aria-label="What you're working on" maxLength={200} />
-          <button type="submit" className="primary">Work on this</button>
-          {picks.length ? <button type="button" className="fp-link" onClick={() => setOwn(false)}>Back to my picks</button> : null}
-        </form>
-      </>) : p ? (
-        <>
-          <div className="fp-card">
-            <div className="fp-eyebrow">{p.rank ? `Where to focus #${p.rank}` : "From your plan today"}</div>
-            <div className="fp-title">{p.url ? <a href={p.url} target="_blank" rel="noreferrer">{p.title}</a> : p.title}</div>
-            <div className="fp-meta">{[p.source, p.minutes ? `${p.minutes} min` : null].filter(Boolean).join(" · ")}</div>
-            {why.length ? <ul className="fp-why">{why.map((w, k) => <li key={k}>{w}</li>)}</ul> : null}
-            {picks.length > 1 ? (
-              <div className="fp-flip">
-                <button type="button" aria-label="Previous pick" disabled={i === 0} onClick={() => setI(i - 1)}><Arrow dir="l" /></button>
-                <span>{i + 1} / {picks.length}</span>
-                <button type="button" aria-label="Next pick" disabled={i === picks.length - 1} onClick={() => setI(i + 1)}><Arrow dir="r" /></button>
-              </div>
-            ) : null}
-          </div>
-          {music}
-          <form action={chooseWork} className="fp-go"><input type="hidden" name="op" value="pick" /><Hidden p={p} /><button type="submit" className="primary">Work on this</button></form>
-        </>
-      ) : null}
-      <div className="fp-links">
-        {!own ? <button type="button" className="fp-link" onClick={() => setOwn(true)}>Write my own</button> : null}
-        <form action={chooseWork}><input type="hidden" name="op" value="none" /><button type="submit" className="fp-link">No task, just focus</button></form>
-      </div>
-    </div>
-  );
-}
+export type RestT = { rest: PickT[]; more: number; source: string | null };
 
-/** In focus: the task you're on, with quiet arrows to switch to another pick and a way to say it's done. */
-export function WorkingOn({ working, picks }: { working: NonNullable<WorkingT>; picks: PickT[] }) {
-  const at = picks.findIndex((p) => p.key === working.key);
-  const others = picks.filter((p) => p.key !== working.key);
-  const prev = at > 0 ? picks[at - 1] : at === -1 ? others[others.length - 1] : null;
-  const next = at >= 0 && at < picks.length - 1 ? picks[at + 1] : at === -1 ? others[0] : null;
-  const flip = (p: PickT | null | undefined, dir: "l" | "r") => p ? (
-    <form action={chooseWork}><input type="hidden" name="op" value="pick" /><Hidden p={p} /><button type="submit" className="wo-arrow" aria-label={`Switch to ${p.title}`} title={p.title}><Arrow dir={dir} /></button></form>
-  ) : <span className="wo-arrow off" aria-hidden />;
+const clockOf = (iso?: string | null) => (iso ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(" AM", "").replace(" PM", "") : null);
+
+/**
+ * Focus: one task at a time, big, with quiet arrows outside it to flip through your picks and the rest of
+ * today's list. No start button: whatever is showing is what you're on. "Something else" opens the whole
+ * list (picks first), plus "Write my own" and "No task, just focus".
+ */
+export function FocusTask({ picks, rest, working }: { picks: PickT[]; rest: RestT; working: WorkingT }) {
+  const list: (PickT & { pick?: boolean })[] = [...picks.map((p) => ({ ...p, pick: true })), ...rest.rest];
+  const kept = working?.title && !working.own ? list.findIndex((p) => p.key === working.key || p.title === working.title) : -1;
+  const [local, setLocal] = useState(0);
+  const [open, setOpen] = useState(false);
+  const [own, setOwn] = useState(false);
+  const saved = !!working?.title; // you chose it (from the list, an arrow or your own words)
+  const i = saved ? kept : local;
+  const cur = working?.own ? null : saved ? (kept >= 0 ? list[kept] : null) : list[local] ?? null;
+  const title = working?.own || (saved && kept < 0) ? working!.title : cur?.title ?? null;
+  const total = list.length;
+
+  // Arrows: before you've chosen, flip in place; once you're on something, an arrow switches what you're on.
+  const flip = (dir: "l" | "r") => {
+    const to = dir === "l" ? (i <= 0 ? null : i - 1) : i < 0 ? 0 : i >= total - 1 ? null : i + 1;
+    const p = to == null ? null : list[to];
+    if (!p) return <span className="ft-arrow off" aria-hidden />;
+    return saved ? (
+      <form action={chooseWork}><input type="hidden" name="op" value="pick" /><Hidden p={p} /><button type="submit" className="ft-arrow" aria-label={`Switch to ${p.title}`} title={p.title}><Arrow dir={dir} /></button></form>
+    ) : <button type="button" className="ft-arrow" aria-label={dir === "l" ? "Previous" : "Next"} title={p.title} onClick={() => setLocal(to!)}><Arrow dir={dir} /></button>;
+  };
+
+  const label = working?.none ? "No task, just focus" : saved ? "You're working on" : total ? `What's first?${total > 1 ? ` · ${i + 1} of ${total}` : ""}` : "What are you working on?";
+  const why = !saved && cur?.why ? cur.why.split(/(?<=[.!?])\s+/)[0]?.replace(/[.!?]$/, "") : null;
+  const meta = working?.own ? ["Your words", working.at ? `started ${clockOf(working.at)}` : null]
+    : saved ? [cur?.source ? `From ${cur.source}` : null, working?.at ? `started ${clockOf(working.at)}` : null]
+    : [cur?.source ? `From ${cur.source}` : null, why ? why.charAt(0).toLowerCase() + why.slice(1) : cur?.minutes ? `${cur.minutes} min` : null];
+
   return (
-    <div className="wo">
-      <div className="wo-label">You&apos;re working on</div>
-      <div className="wo-row">
-        {flip(prev, "l")}
-        <h1>{working.url ? <a href={working.url} target="_blank" rel="noreferrer">{working.title}</a> : working.title}</h1>
-        {flip(next, "r")}
-      </div>
-      <form action={chooseWork} className="wo-meta">
-        <input type="hidden" name="op" value="done" />
-        <span>{working.own ? "Your words" : working.source ? `From ${working.source}` : "From your picks"} · </span>
-        <button type="submit" className="fp-link">Done</button>
-      </form>
+    <div className="ft">
+      <div className="ft-label">{label}</div>
+      {title && !working?.none ? (
+        <div className="ft-row">
+          {flip("l")}
+          <h1>{(cur?.url ?? working?.url) ? <a href={(cur?.url ?? working?.url)!} target="_blank" rel="noreferrer">{title}</a> : title}</h1>
+          {flip("r")}
+        </div>
+      ) : null}
+      {(title || working?.none) && !own ? (
+        <div className="ft-meta">
+          {meta.filter(Boolean).map((m, k) => <span key={k}>{m}</span>)}
+          {title ? (
+            <form action={chooseWork}><input type="hidden" name="op" value="done" />{cur ? <input type="hidden" name="key" value={cur.key} /> : null}<button type="submit" className="fp-link">Done</button></form>
+          ) : null}
+          <button type="button" className="fp-link" aria-expanded={open} onClick={() => setOpen(!open)}>{working?.none ? "Pick something" : "Something else"}</button>
+        </div>
+      ) : null}
+      {own || (!title && !working?.none) ? (
+        <div className="ft-ownwrap">
+          <form action={chooseWork} className="ft-own">
+            <input type="hidden" name="op" value="own" />
+            <input name="title" placeholder="What are you working on?" autoFocus aria-label="What you're working on" maxLength={200} />
+            <button type="submit" className="ft-go">Set</button>
+          </form>
+          {title ? <button type="button" className="fp-link" onClick={() => setOwn(false)}>Cancel</button> : <form action={chooseWork}><input type="hidden" name="op" value="none" /><button type="submit" className="fp-link">No task, just focus</button></form>}
+        </div>
+      ) : null}
+      {open && !own ? (
+        <div className="ft-list" role="menu">
+          {list.map((p, k) => (
+            <form action={chooseWork} key={p.key} onSubmit={() => setOpen(false)}>
+              <input type="hidden" name="op" value="pick" /><Hidden p={p} />
+              <button type="submit" role="menuitem" className={k === i ? "on" : ""}>
+                <span>{p.title}</span>{p.pick ? <em>Pick</em> : p.minutes ? <small>{p.minutes}m</small> : null}
+              </button>
+            </form>
+          ))}
+          {rest.more ? <div className="ft-more">{rest.more} more from today{rest.source ? ` in ${rest.source}` : ""}</div> : null}
+          <div className="ft-alt">
+            <button type="button" className="fp-link" onClick={() => { setOwn(true); setOpen(false); }}>Write my own</button>
+            <form action={chooseWork}><input type="hidden" name="op" value="none" /><button type="submit" className="fp-link">No task, just focus</button></form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

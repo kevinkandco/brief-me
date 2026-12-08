@@ -530,7 +530,7 @@ export async function rememberWho(name: string, email: string | null, note: stri
 export async function chooseWork(formData: FormData) {
   const { setWorking, workingDone } = await import("@/lib/modes");
   const op = String(formData.get("op") ?? "pick");
-  if (op === "done") await workingDone();
+  if (op === "done") await workingDone(String(formData.get("key") ?? "") || null);
   else if (op === "none") await setWorking({ title: "", none: true });
   else {
     const title = String(formData.get("title") ?? "").trim().slice(0, 200);
@@ -615,4 +615,23 @@ export async function musicDisconnect() {
   const { disconnectSpotify } = await import("@/lib/spotify");
   await disconnectSpotify();
   revalidatePath("/settings");
+}
+
+/** Everything the Step away sheet needs: the likely mode and smart ends, from the clock and calendar. */
+export async function stepAwaySheet(): Promise<import("../away/picker").PickerProps> {
+  const { smallThings, smartDefault, suggestSmallOn } = await import("@/lib/modes");
+  const { slackStatusReady } = await import("@/lib/slackstatus");
+  const tz = "America/Los_Angeles";
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: tz });
+  const dow = new Date(new Date().toLocaleString("en-US", { timeZone: tz })).getDay();
+  const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: tz }));
+  const [d, small, things] = await Promise.all([smartDefault(), suggestSmallOn(), smallThings()]);
+  return {
+    stamp: new Date().toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: tz }),
+    initial: d.mode,
+    focus: { until: d.focus.until.toISOString(), label: d.focus.label, reason: d.focus.reason },
+    away: { until: d.away.until ? d.away.until.toISOString() : "", label: d.away.label, reason: d.away.reason },
+    tomorrow: day(1), nextMonday: day(((8 - dow) % 7) || 7), suggestSmall: small, slackReady: slackStatusReady(),
+    evening: hour >= 17 || hour < 6, smallN: things.length, smallEx: things[0]?.title ?? null,
+  };
 }

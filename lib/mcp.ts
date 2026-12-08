@@ -151,8 +151,10 @@ export function registerTools(server: McpServer) {
             due_at = excluded.due_at, last_seen_at = now(),
             summary = coalesce(excluded.summary, loops.summary), draft_text = coalesce(excluded.draft_text, loops.draft_text),
             draft_url = coalesce(excluded.draft_url, loops.draft_url), category = coalesce(excluded.category, loops.category),
-            -- Respect what the user decided: a dropped, closed or still-snoozed loop stays that way unless it has new activity.
+            -- Respect what the user decided: a dropped, closed or still-snoozed loop stays that way unless it has new activity or turns urgent.
             status = case when loops.status in ('dropped') then loops.status
+                          -- Pushed to later, but it got urgent: bring it back now instead of waiting for the snooze.
+                          when loops.status = 'snoozed' and loops.snooze_until > now() and excluded.urgency = 'now' and loops.urgency <> 'now' then 'open'
                           when loops.status = 'snoozed' and loops.snooze_until > now() then loops.status
                           else excluded.status end,
             closed_at = case when loops.status = 'dropped' then loops.closed_at else null end,

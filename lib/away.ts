@@ -44,12 +44,15 @@ export async function startAway(mode: string, until: Date | null) {
     await db`update away_sessions set ended_at = now() where user_id = ${USER_ID} and ended_at is null`;
     await db`insert into away_sessions (user_id, mode, planned_until) values (${USER_ID}, ${mode}, ${until})`;
   } catch { /* migration not applied yet */ }
+  // Optional music for the mode (only if Spotify is connected and a default is set).
+  await import("./spotify").then((m) => m.musicStart(mode)).catch(() => null);
 }
 
 export async function endAway() {
   try {
     await sql()`update away_sessions set ended_at = least(now(), coalesce(planned_until, now())) where user_id = ${USER_ID} and ended_at is null`;
   } catch { /* migration not applied yet */ }
+  await import("./spotify").then((m) => m.musicStop()).catch(() => null);
 }
 
 async function windowCounts(from: Date, to: Date) {

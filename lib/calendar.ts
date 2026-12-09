@@ -7,12 +7,27 @@ import { accessToken, gmailAccounts } from "./gmail";
  * for each connected Google account that granted calendar access (read only). Without that, it falls
  * back to the meetings the check-in already knows about (prep items with a start time).
  */
-export type Away = { title: string; start: Date; end: Date | null; location: string | null; allDay: boolean; kind: "meeting" | "event" | "ooo" | "place" };
+export type Away = {
+  title: string; start: Date; end: Date | null; location: string | null; allDay: boolean; kind: "meeting" | "event" | "ooo" | "place";
+  /** First names of the other people on it ("Steve"), when the calendar lists them. */
+  people?: string[];
+};
+
+type Attendee = { self?: boolean; resource?: boolean; responseStatus?: string; email?: string; displayName?: string };
+const ROLE = /^(info|hello|hi|team|support|admin|noreply|no-reply|calendar|events|office|sales|contact|help|bookings?)$/i;
+/** A first name for someone on an invite: their display name, else the front of their email ("steve@…" → Steve). */
+export function firstName(a: Attendee): string | null {
+  const d = a.displayName?.trim();
+  if (d && !d.includes("@")) return d.split(/\s+/)[0];
+  const local = (a.email ?? "").split("@")[0].split(/[._+-]/)[0];
+  if (!/^[a-z]{2,14}$/i.test(local) || ROLE.test(local)) return null;
+  return local[0].toUpperCase() + local.slice(1).toLowerCase();
+}
 
 type GEvent = {
   status?: string; summary?: string; location?: string; eventType?: string;
   start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string };
-  attendees?: { self?: boolean; responseStatus?: string }[];
+  attendees?: Attendee[];
   workingLocationProperties?: { type?: string; homeOffice?: unknown; officeLocation?: { label?: string }; customLocation?: { label?: string } };
 };
 
@@ -44,7 +59,8 @@ export async function calendarWhileAway(from: Date, to: Date): Promise<{ events:
           const title = (e.summary ?? "").trim();
           if (!title) continue;
           const meeting = (e.attendees?.length ?? 0) > 1;
-          all.push({ title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event" });
+          const people = [...new Set((e.attendees ?? []).filter((x) => !x.self && !x.resource && x.responseStatus !== "declined").map(firstName).filter((x): x is string => !!x))];
+          all.push({ title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event", people });
         }
       } catch {}
     }
@@ -79,7 +95,7 @@ const t = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: 
 export function phrase(e: Away, withTime = true) {
   if (e.kind === "place") return `working from ${e.title}`;
   if (e.kind === "ooo") return `out of office${e.title && !/out of office|ooo/i.test(e.title) ? ` (${e.title})` : ""}`;
-  const where = e.location && !/^https?:|zoom|meet\.google|teams/i.test(e.location) && !e.title.toLowerCase().includes(e.location.split(",")[0].toLowerCase()) ? ` at ${e.location.split(",")[0].trim()}` : "";
+  const where = e.location && !/^https?:|zoom|meet\.google|teams|^\d/i.test(e.location) && !e.title.toLowerCase().includes(e.location.split(",")[0].toLowerCase()) ? ` at ${e.location.split(",")[0].trim()}` : "";
   return `${e.title}${where}${withTime && !e.allDay ? ` (${t(e.start)})` : ""}`;
 }
 

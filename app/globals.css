@@ -1749,3 +1749,27 @@ button.cl-row:hover .t{color:var(--green)}
 .guard:not(.m-focus) .g-sub{font-size:15px;line-height:22px;color:rgba(255,255,255,.62);margin:0 0 30px;max-width:460px}
 .guard:not(.m-focus) .g-acts{margin-top:4px}
 @media (max-width:640px){.guard h1.g-ttl{font-size:30px;line-height:35px}}
+
+/* Brief, calmer (Dec 8 PM): time line under the focus line opens a side panel; one main action per row. */
+.b-hero .b-time{margin:2px 0 10px}
+.b-time .tr-line{all:unset;box-sizing:border-box;display:flex;flex-direction:column;gap:6px;width:100%;max-width:520px;cursor:pointer;padding:4px 0;-webkit-tap-highlight-color:transparent}
+.b-time .tr-line .bar{margin:0;height:5px;width:100%}
+.b-time .tr-line .txt{font-size:13.5px;line-height:19px;color:var(--sub)}
+.b-time .tr-line .txt::after{content:" ›";color:var(--faint)}
+.b-time .tr-line:hover .txt{color:var(--ink)}
+.b-time .tr-line:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:6px}
+.b-time .tp-body .bar.big{height:10px;margin:4px 0 12px}
+.b-time .tp-body .tp-sum{margin:0 0 6px;font-size:15px;line-height:22px;color:var(--ink)}
+.btns.acts1{gap:6px;margin-top:10px}
+.btns.acts1 button.ghost{border-color:transparent;background:none;color:var(--mute);box-shadow:none}
+.btns.acts1 button.ghost:hover,.btns.acts1 button.ghost.on{color:var(--ink);background:var(--mint2)}
+.btns.acts1 .more-btn{letter-spacing:.08em;padding:7px 10px}
+.more-pop{margin-top:6px;max-width:260px}
+.more-pop .pop-a{display:flex;align-items:center;padding:8px 10px;border-radius:8px;font-size:13.5px;color:var(--green);text-decoration:none}
+.more-pop .pop-a:hover{background:var(--mint2)}
+p.pend{margin:8px 0 0;font-size:13px;color:var(--sub)}
+p.pend button.link{all:unset;cursor:pointer;color:var(--green);font-weight:600}
+.calmhome .home-needs{width:100%;max-width:640px;text-align:left;margin:14px 0 6px}
+.calmhome .home-needs .b-label{display:flex;align-items:baseline;gap:6px}
+.calmhome .home-needs .hint-r{margin-left:auto;color:var(--green);text-decoration:none;font-weight:500}
+@media (max-width:640px){.btns.acts1{flex-wrap:nowrap;gap:4px}.btns.acts1 button{padding:7px 10px;white-space:nowrap}.btns.acts1 .more-btn{padding:7px 6px;margin-left:auto}}

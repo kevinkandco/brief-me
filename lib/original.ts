@@ -44,7 +44,9 @@ function tidy(text: string) {
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 6000);
 }
 
-const ACTION_WORDS = /\b(pay|payment|invoice|bill|sign|signature|docusign|review|approve|confirm|rsvp|accept|verify|complete|schedule|book|reschedule|download|view (your )?(statement|invoice|bill|document|order|receipt)|track|join|register|respond|reply now|submit|renew|activate)\b/i;
+// Only real actions become buttons (Kevin, Dec 8): pay, sign, RSVP, approve, review a doc. The label itself
+// has to say it; a URL that merely contains "review" or a "View in browser" link stays in the text.
+const ACTION_WORDS = /\b(pay( now| your| this| bill| invoice)?|sign(?! ?(in|up|out|on)\b)( now| here| the| document)?|(view|see) (your )?(bill|invoice)|review (and sign|document|the doc|contract|agreement)|docusign|approve|rsvp|accept (the )?invit|confirm (your )?(attendance|booking|appointment|order)|verify (your )?(email|account)|complete (your )?(signing|payment|form)|renew)\b/i;
 const SKIP_LINK = /(unsubscribe|optout|opt-out|preferences|privacy|terms|manage.*(email|subscription)|view.*(in|this).*browser|facebook\.com|twitter\.com|x\.com\/|linkedin\.com|instagram\.com|youtube\.com|mailto:|tel:|list-manage|email-settings)/i;
 const GENERIC = /^(click here|here|link|this link|learn more|view|open|go|button)$/i;
 
@@ -61,13 +63,12 @@ export function actionLinks(html: string, plain: string): ActionLink[] {
     const host = hostOf(url);
     if (!host || found.some((f) => f.url === url)) return;
     const clean = label.replace(/\s+/g, " ").trim().slice(0, 48);
-    if (!ACTION_WORDS.test(clean) && !ACTION_WORDS.test(url)) return;
-    found.push({ url, host, label: !clean || GENERIC.test(clean) || clean.startsWith("http") ? `Open ${host}` : clean });
+    if (!clean || GENERIC.test(clean) || clean.startsWith("http") || !ACTION_WORDS.test(clean)) return;
+    found.push({ url, host, label: clean });
   };
   for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) add(m[1], decode(m[2].replace(/<[^>]+>/g, " ")));
   if (!html) for (const m of plain.matchAll(/([^\n]{0,60}?)\s*<?(https?:\/\/[^\s>]+)>?/g)) add(m[2], m[1].replace(/[:\-–(\[]+$/, ""));
-  // Labels that name the action beat ones that only name a host.
-  return found.sort((a, b) => Number(ACTION_WORDS.test(b.label)) - Number(ACTION_WORDS.test(a.label))).slice(0, 2);
+  return found.slice(0, 2);
 }
 
 export async function loadOriginal(loopId: string): Promise<Original | null> {

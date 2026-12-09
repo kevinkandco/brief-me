@@ -6,6 +6,10 @@ import { setMode } from "./actions";
 import { Alerts } from "./alerts";
 import { Ask } from "./ask";
 import { Guard } from "./guard";
+import { Rows } from "./rows";
+import { canWriteNow } from "@/lib/reply";
+import { gmailConnected } from "@/lib/gmail";
+import { focusRank } from "@/lib/focus";
 import { AwayLine, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
@@ -85,8 +89,13 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const rec = fresh && (!back || newer.length > 0)
     ? { href: "/brief", icon: "▶", label: `Listen to your ${briefName.toLowerCase()}`, detail: `${clock(brief!.created_at)} · ${n ? plural(n, "thing needs", "things need") + " you" : "nothing urgent"}` }
     : n
-      ? { href: "/triage", icon: "☰", label: `Go through ${plural(n, "thing that needs", "things that need")} you`, detail: back && !newNeeds ? `All from before you left · about ${Math.max(2, Math.round(n * 0.7))} min` : `About ${Math.max(2, Math.round(n * 0.7))} min · one at a time or as a list` }
+      ? { href: "/triage?one", icon: "☰", label: n === 1 ? "Take care of it" : `Go through all ${n}, one by one`, detail: back && !newNeeds ? `All from before you left · about ${Math.max(2, Math.round(n * 0.7))} min` : `About ${Math.max(2, Math.round(n * 0.7))} min` }
       : null;
+
+  // What needs you, right here: the most pressing few, handled in place. No separate list page.
+  const rank = (i: (typeof items)[number]) => (focusRank(i.context) ?? 9) * 10 + (i.urgency === "now" ? 0 : i.urgency === "today" ? 1 : 2);
+  const needs = [...items].sort((a, b) => rank(a) - rank(b)).slice(0, 5);
+  const canSend = n ? !!(await gmailConnected().catch(() => null)) : false;
 
   return (
     <main className="shell">
@@ -116,6 +125,13 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
             </button>
           </form>
         )}
+
+        {needs.length ? (
+          <section className="home-needs" aria-label="Needs you">
+            <div className="b-label">Needs you <span className="n">{n}</span>{n > needs.length ? <Link className="hint-r" href="/brief#ch-needs">All {n} in your brief ›</Link> : null}</div>
+            <Rows items={needs} brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} />
+          </section>
+        ) : null}
 
         <Ask placeholder="Ask, or tell me something to remember…" suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]} />
 

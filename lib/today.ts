@@ -99,17 +99,33 @@ export async function loadToday() {
     const d = disp.get(it.id);
     if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by };
   }
-  // One row per topic: the most urgent item leads, the rest ride along as connected sources.
-  const byTopic = new Map<string, RowItem>();
+  // One row per topic: the most urgent item leads, the rest ride along as connected sources. Only when
+  // sure: a shared topic label alone isn't enough (Kevin, Dec 8: "mostly not related"). It also needs the
+  // same thread, the same person, or a clearly shared subject. Claude threads only join on the same PR/doc.
+  const byTopic = new Map<string, RowItem[]>();
   const grouped: RowItem[] = [];
+  const who = (c: string | null) => (c ?? "").replace(/\s*<[^>]+>/, "").replace(/"/g, "").replace(/^(Claude|Codex): .*/, "").trim().toLowerCase();
+  const STOP = new Set(["with", "from", "about", "your", "this", "that", "re:", "fwd:", "need", "needs", "reply", "review", "update", "check", "follow"]);
+  const words = (t: string) => new Set(t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w)));
+  const thread = (i: RowItem) => { const c = (i.context ?? {}) as Record<string, unknown>; return (typeof c.email_thread === "string" ? c.email_thread : typeof c.thread_ts === "string" ? c.thread_ts : null); };
+  const artifact = (i: RowItem) => (typeof i.context?.artifact === "string" ? i.context.artifact : (i.context?.artifact as { url?: string } | undefined)?.url) ?? null;
+  const sure = (a: RowItem, b: RowItem) => {
+    const ag = (i: RowItem) => i.source === "claude" || i.source === "codex";
+    if (ag(a) || ag(b)) return !!artifact(a) && artifact(a) === artifact(b);
+    if (thread(a) && thread(a) === thread(b)) return true;
+    if (who(a.counterparty) && who(a.counterparty) === who(b.counterparty)) return true;
+    const wa = words(a.title); let shared = 0;
+    for (const w of words(b.title)) if (wa.has(w)) shared++;
+    return shared >= 2;
+  };
   for (const it of all) {
     const t = it.context?.topic?.trim().toLowerCase();
-    const lead = t ? byTopic.get(t) : undefined;
+    const lead = t ? byTopic.get(t)?.find((l) => sure(l, it)) : undefined;
     if (lead) {
       (lead.linked ??= []).push({ id: it.id, title: it.title, source: it.source, source_url: it.source_url, counterparty: it.counterparty, first: it.first });
       continue;
     }
-    if (t) byTopic.set(t, it);
+    if (t) byTopic.set(t, [...(byTopic.get(t) ?? []), it]);
     grouped.push(it);
   }
   const isAgent = (i: { source: string | null }) => i.source === "claude" || i.source === "codex";

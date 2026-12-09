@@ -55,9 +55,30 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
   useEffect(() => {
     const el = a.current;
     if (!el) return;
-    const on = () => { setPlaying(true); setEnded(false); }, off = () => setPlaying(false), end = () => { setPlaying(false); setEnded(true); };
-    const tu = () => setT(el.currentTime), md = () => setD(el.duration);
-    const ev: [string, () => void][] = [["play", on], ["pause", off], ["ended", end], ["timeupdate", tu], ["loadedmetadata", md], ["durationchange", md]];
+    // If the connection drops mid-play, the browser either errors or quietly "ends" early. Pick up where it
+    // stopped instead of leaving the brief cut off (a few tries, so a truly broken file doesn't loop).
+    let tries = 0;
+    let resumeAt: number | null = null;
+    const recover = () => {
+      if (tries >= 3 || resumeAt !== null) return false;
+      tries++;
+      resumeAt = el.currentTime;
+      el.load();
+      return true;
+    };
+    const on = () => { setPlaying(true); setEnded(false); }, off = () => setPlaying(false);
+    const end = () => {
+      const full = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : NaN;
+      if (Number.isFinite(full) && el.currentTime < full - 1.5 && recover()) return;
+      setPlaying(false); setEnded(true);
+    };
+    const err = () => { if (el.currentTime > 0 && recover()) return; setPlaying(false); };
+    const tu = () => { if (resumeAt === null) setT(el.currentTime); };
+    const md = () => {
+      setD(el.duration);
+      if (resumeAt !== null) { const at = resumeAt; resumeAt = null; el.currentTime = at; void el.play().catch(() => setPlaying(false)); }
+    };
+    const ev: [string, () => void][] = [["play", on], ["pause", off], ["ended", end], ["error", err], ["timeupdate", tu], ["loadedmetadata", md], ["durationchange", () => setD(el.duration)]];
     ev.forEach(([k, f]) => el.addEventListener(k, f));
     return () => ev.forEach(([k, f]) => el.removeEventListener(k, f));
   }, [src]);

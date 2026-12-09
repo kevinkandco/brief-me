@@ -1773,3 +1773,44 @@ p.pend button.link{all:unset;cursor:pointer;color:var(--green);font-weight:600}
 .calmhome .home-needs .b-label{display:flex;align-items:baseline;gap:6px}
 .calmhome .home-needs .hint-r{margin-left:auto;color:var(--green);text-decoration:none;font-weight:500}
 @media (max-width:640px){.btns.acts1{flex-wrap:nowrap;gap:4px}.btns.acts1 button{padding:7px 10px;white-space:nowrap}.btns.acts1 .more-btn{padding:7px 6px;margin-left:auto}}
+
+/* ---- Hand to Claude Code (Paper "Claude Code hand-off (Dec 9)") ---- */
+.tr-panel.ho{width:min(480px,100%);display:flex;flex-direction:column;gap:20px}
+.tr-panel.ho .tr-head{margin:0}
+.ho-eyebrow{color:var(--agent)}
+.ho-title{margin:-8px 0 0;font-size:20px;line-height:26px;font-weight:600;color:var(--ink)}
+.ho-sec{display:flex;flex-direction:column;gap:8px}
+.ho-sec h3,.ho-h h3{margin:0;font:500 10.5px/16px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.ho-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.ho-h span{font-size:12px;color:var(--faint)}
+.ho-steps{margin:0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:6px;font-size:14.5px;line-height:21px;color:var(--sub)}
+.ho-steps li::marker{color:var(--faint)}
+.ho-faint{margin:0;font-size:13px;line-height:18px;color:var(--faint)}
+.ho-src{list-style:none;margin:0;padding:0}
+.ho-src li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.ho-src li.off .ho-src-t{opacity:.45}
+.ho-src li.off b{text-decoration:line-through}
+.ho-src-t{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ho-src-t b{font-weight:400;font-size:14px;line-height:19px;color:var(--sub)}
+.ho-src-t small{font-size:12.5px;line-height:17px;color:var(--faint)}
+button.ho-x{flex-shrink:0;border:0;background:none;color:var(--faint);font-size:17px;line-height:1;padding:4px 6px;cursor:pointer}
+button.ho-x:hover{color:var(--ink)}
+.ho-back{margin:0;font-size:13.5px;line-height:20px;color:var(--mute)}
+.ho-btns{display:flex;flex-wrap:wrap;gap:8px}
+.ho-change{box-sizing:border-box;width:100%;min-height:72px;resize:vertical;padding:12px 14px;border-radius:12px;border:1px solid var(--ring);background:var(--mint2);color:var(--ink);font:inherit;font-size:14.5px;line-height:21px}
+.ho-words{align-self:flex-start;font-size:12.5px;color:var(--faint)}
+.ho-pre{position:relative;border-radius:12px;border:1px solid var(--line);background:var(--bg2);padding:14px 16px}
+.ho-pre .link{position:absolute;top:10px;right:12px;font-size:12px;color:var(--faint)}
+.ho-pre pre{margin:0;white-space:pre-wrap;word-break:break-word;font:11.5px/17px var(--mono);color:var(--sub);max-height:50vh;overflow:auto}
+.ho-wait{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;color:var(--mute)}
+.ho-wait .agent-dot{animation:hoPulse 1.2s ease-in-out infinite}
+@keyframes hoPulse{50%{opacity:.3}}
+.ho-err{margin:0;font-size:13px;color:var(--hi)}
+.agent-meta{margin:0;font-size:12.5px;line-height:17px;color:var(--faint)}
+.agent-meta a,.agent-meta .link{color:inherit;font-size:inherit;padding:0}
+.agent-steps{list-style:none;margin:2px 0;padding:8px 12px;border-radius:10px;background:var(--mint2);display:flex;flex-direction:column;gap:4px;font-size:13px;line-height:18px;color:var(--mute)}
+.agent-steps li::before{content:"○";display:inline-block;width:18px;color:var(--faint)}
+.agent-steps li.ok::before{content:"✓";color:var(--green)}
+.agent-part{margin:0;font-size:13.5px;line-height:19px;color:var(--sub)}
+.ho button.link,.agent-meta button.link{border:0;background:none;box-shadow:none;min-height:0;height:auto;font:inherit;cursor:pointer;text-decoration:none}
+.ho button.ho-words{font-size:12.5px;padding:0}

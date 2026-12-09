@@ -8,6 +8,7 @@ import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
 import { readableTitle } from "@/lib/readable";
 import { focusRank, isSlipping, latestFocus, latestTime } from "@/lib/focus";
+import { sourcesPhrase } from "@/lib/handoff";
 import { AGENT_LABEL, currentTimebox, dispatchesFor, nextQuickCheck, runningDispatches, scorecard } from "@/lib/firewall";
 
 export const TZ = "America/Los_Angeles";
@@ -28,6 +29,14 @@ export const plural = (n: number, one: string, many = one + "s") => `${n} ${n ==
 export const closedByKevin = (reason: string | null) => !!reason && /^(Done |Draft approved |Not important \(you said)/.test(reason);
 
 /** Everything the calm, brief and triage screens need, loaded once. */
+/** A running hand-off in one line: what it's doing, and where it is when the agent has said. */
+function agentWhat(d: { status: string; task: string; plan?: { title: string; steps: string[] } | null; progress?: string | null; steps_done?: number | null }) {
+  const title = d.plan?.title ?? d.task.split("\n")[0].replace(/^Do this for Kevin: /, "");
+  const of = d.plan?.steps.length && d.steps_done != null ? ` · step ${Math.min(d.steps_done + 1, d.plan.steps.length)} of ${d.plan.steps.length}` : "";
+  if (d.status === "queued") return `Starting: ${title.replace(/\.$/, "")}`;
+  return `${title.replace(/\.$/, "")}${d.progress ? `. ${d.progress}` : ""}${of}`;
+}
+
 export async function loadToday() {
   const db = sql();
   const profile = await getProfile();
@@ -97,7 +106,9 @@ export async function loadToday() {
   const disp = await dispatchesFor(all.map((i) => i.id));
   for (const it of all) {
     const d = disp.get(it.id);
-    if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by };
+    if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by,
+      plan: d.plan ? { title: d.plan.title, doing: d.plan.doing, steps: d.plan.steps, with: sourcesPhrase(d.plan) } : null, progress: d.progress ?? null, steps_done: d.steps_done ?? null,
+      started_at: d.started_at ? new Date(d.started_at).toISOString() : null };
   }
   // One row per topic: the most urgent item leads, the rest ride along as connected sources. Only when
   // sure: a shared topic label alone isn't enough (Kevin, Dec 8: "mostly not related"). It also needs the
@@ -147,13 +158,13 @@ export async function loadToday() {
   const [running, timebox, score, blind, focus, time] = await Promise.all([runningDispatches(), currentTimebox(), scorecard(7), nextQuickCheck(), latestFocus(), latestTime()]);
   // Agent work finished while Kevin was away, for the away receipt.
   const agentDone = away && !away.live
-    ? (await db<{ result: string | null; task: string }[]>`
-        select result, task from dispatches where user_id = ${USER_ID} and status in ('done','accepted','edited')
-        and finished_at > ${away.session.started_at} order by finished_at desc limit 5`.catch(() => [])).map((d) => d.result ?? d.task.split("\n")[0].replace(/^Do this for Kevin: /, ""))
+    ? (await db<{ result: string | null; task: string; title: string | null }[]>`
+        select result, task, plan->>'title' as title from dispatches where user_id = ${USER_ID} and status in ('done','accepted','edited')
+        and finished_at > ${away.session.started_at} order by finished_at desc limit 5`.catch(() => [])).map((d) => d.result ?? d.title ?? d.task.split("\n")[0].replace(/^Do this for Kevin: /, ""))
     : [];
   // People and AI sessions Kevin is waiting on, in plain words.
   const waitingRows = [
-    ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: `${d.status === "queued" ? "Starting" : "Working on"}: ${d.task.split("\n")[0].replace(/^Do this for Kevin: /, "").replace(/\.$/, "")}`, age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
+    ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: agentWhat(d), age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
     ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: readableTitle(w.title), age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString() })),
     ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${readableTitle(m.title)}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];

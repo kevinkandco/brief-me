@@ -2,7 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
-import { answerClaudeCode, chooseCard, dispatchItem, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { useRouter } from "next/navigation";
+import { HandoffPanel } from "./handoff";
+import { answerClaudeCode, chooseCard, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg } from "@/lib/original";
 
@@ -49,7 +51,11 @@ export type RowItem = {
     /** A decision card in a Claude project thread that is still waiting on Kevin. */
     card?: { question?: string; options?: { label?: string; consequence?: string }[]; recommended?: number; asked_at?: string } } | null;
   /** Work handed to an agent for this item, and where it stands. */
-  dispatch?: { id: string; status: string; agent: string; result: string | null; result_url: string | null; user_part: string | null; session_url: string | null; started_by: string } | null;
+  dispatch?: {
+    id: string; status: string; agent: string; result: string | null; result_url: string | null; user_part: string | null; session_url: string | null; started_by: string;
+    /** The hand-off as Kevin saw it before tapping (lib/handoff.ts). Older dispatches have none. */
+    plan?: { title: string; doing: string; steps: string[]; with: string | null } | null; progress?: string | null; steps_done?: number | null; started_at?: string | null;
+  } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
 };
@@ -509,41 +515,63 @@ function BackNow({ it }: { it: RowItem }) {
   return <p className="backnow"><b>Back now:</b> {r.reason}</p>;
 }
 
-/** Agent work on this item: offered, under way, or done and waiting for Kevin's verdict (the dispatch record). */
-function AgentWork({ it, onDone }: { it: RowItem; onDone: (msg: string) => void }) {
+/** Agent work on this item: offered, under way, or done and waiting for Kevin's verdict (the dispatch record).
+ *  Says in plain words what the agent is doing, with what, and opens the hand-off panel for the rest. */
+function AgentWork({ it, onDone, onOpen }: { it: RowItem; onDone: (msg: string) => void; onOpen: () => void }) {
   const d = it.dispatch;
   const [state, setState] = useState<string | null>(null);
   const [, start] = useTransition();
   if (!d || state === "gone") return null;
   const who = AGENT[d.agent] ?? "An agent";
+  const plan = d.plan;
   const verdict = (v: "accepted" | "edited" | "rejected" | "cancelled", msg: string) => {
     setState("gone"); onDone(msg);
     start(async () => { await reviewAgentWork(d.id, v); });
   };
-  if (d.status === "proposed" && state !== "queued") {
+  const gave = plan ? <button type="button" className="link" onClick={onOpen}>what I gave it ›</button> : null;
+  if (d.status === "proposed") {
     return (
       <div className="agentw">
-        <p className="agent-sub">{who} can do this. Nothing gets sent. The result comes back in your next brief, never as a ping.</p>
+        <p className="agent-sub">{plan ? <>{who} could {plan.title.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}. </> : <>{who} can do this. </>}Nothing gets sent. The result comes back in your next brief.</p>
         <div className="btns">
-          <button className="agent-go" onClick={() => { setState("queued"); start(async () => { await dispatchItem(it.id); }); }}>Have an agent do it</button>
+          <button className="agent-go" onClick={onOpen}>See what it would do</button>
           <button onClick={() => verdict("cancelled", "OK, it's yours")}>I&apos;ll do it</button>
         </div>
       </div>
     );
   }
-  if (d.status === "queued" || d.status === "running" || state === "queued") {
-    return <p className="agent-line"><span className="agent-dot" />{who} is on it{d.status === "queued" || state === "queued" ? " · starts at the next check" : ""}. You&apos;ll see the result in your next brief.</p>;
+  if (d.status === "queued" || d.status === "running") {
+    const at = d.started_at ? new Date(d.started_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+    const step = plan?.steps.length && d.steps_done != null ? `step ${Math.min(d.steps_done + 1, plan.steps.length)} of ${plan.steps.length}` : null;
+    return (
+      <div className="agentw">
+        <p className="agent-line"><span className="agent-dot" />{plan ? `${who} is ${plan.doing.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}.` : `${who} is on it.`}</p>
+        {d.progress ? <p className="agent-sub">{d.progress}{step ? ` · ${step}` : ""}</p> : null}
+        <p className="agent-meta">
+          {d.status === "queued" ? "Starting in a minute or two" : at ? `Started ${at}` : "Started"}
+          {plan?.with ? ` · ${plan.with}` : ""}
+          {d.session_url ? <> · <a href={d.session_url} target="_blank" rel="noreferrer">watch ↗</a></> : null}
+          {gave ? <> · {gave}</> : null}
+        </p>
+        <p className="agent-meta">The result comes back in your next brief. No ping.</p>
+      </div>
+    );
   }
   if (d.status === "done") {
     return (
       <div className="agentw">
         <p className="agent-line"><span className="agent-dot" />{who} did this{d.started_by === "brief_me" ? " on its own" : ""}{d.result_url ? <> · <a href={d.result_url} target="_blank" rel="noreferrer">open result ↗</a></> : null}</p>
-        {d.result ? <p className="agent-sub">{d.result}{d.user_part ? ` Your part: ${d.user_part}` : ""}</p> : null}
+        {d.result ? <p className="agent-sub">{d.result}</p> : null}
+        {plan?.steps.length ? (
+          <ul className="agent-steps">{plan.steps.map((s, i) => <li key={i} className={d.steps_done == null || i < d.steps_done ? "ok" : ""}>{s}</li>)}</ul>
+        ) : null}
+        {d.user_part ? <p className="agent-part">Your part: {d.user_part}</p> : null}
         <div className="btns">
           <button className="primary" onClick={() => verdict("accepted", "Kept as is. Agents earn more room from this.")}>Looks good</button>
           <button onClick={() => verdict("edited", "Kept with your changes")}>I changed it</button>
           <button onClick={() => verdict("rejected", "Thrown out. I'll be more careful handing this kind off.")}>Throw it out</button>
         </div>
+        {gave ? <p className="agent-meta">{gave}</p> : null}
       </div>
     );
   }
@@ -658,6 +686,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [sendingId, setSendNow] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [handoff, setHandoff] = useState<string | null>(null);
+  const router = useRouter();
   const [, start] = useTransition();
   const defaults = laterDefaults(laterPrefs);
 
@@ -805,7 +835,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             {end ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
           </div>
         )}
-        {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
+        {handoff ? createPortal(<HandoffPanel loopId={handoff} onClose={() => setHandoff(null)} onStarted={(m) => { setToast(m); setTimeout(() => setToast(null), 3200); router.refresh(); }} />, document.body) : null}
+      {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
       </div>
     );
   }
@@ -831,7 +862,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               {brief && aheadTag(it) ? <p className={`ahead-tag ${it.context?.ahead}`}>{aheadTag(it)}</p> : null}
               {brief && it.change ? <p className="chg">{it.change}</p> : null}
               <BackNow it={it} />
-              <AgentWork it={it} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
+              <AgentWork it={it} onOpen={() => setHandoff(it.id)} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
               {brief && !isOpen && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}
               {!isOpen && chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
@@ -878,7 +909,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                       <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button>
                       <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
                       {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
-                        <button role="menuitem" onClick={() => { setMenu(null); setToast("An agent will start at the next check. Results come back in your next brief."); setTimeout(() => setToast(null), 2200); start(async () => { await dispatchItem(it.id); }); }}><span>Have an agent do it</span></button>
+                        <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
                       ) : null}
                       {it.source_url ? <a role="menuitem" className="pop-a" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
                     </div>

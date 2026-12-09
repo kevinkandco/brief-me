@@ -776,7 +776,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Update agent work",
       description:
-        "Record progress on a dispatch: running (with session_url), done (result in 1-2 sentences, result_url such as the PR, user_part = what's left for the user), or failed (error). When done, the item comes back in the next brief for the user to keep, change or throw out. Never interrupt for agent results unless the user's part is itself urgent.",
+        "Record progress on a dispatch: running (with session_url; after each step also progress = one line on where you are and steps_done = how many steps of the plan are done), done (result in 1-2 sentences, result_url such as the PR, user_part = what's left for the user), or failed (error). When done, the item comes back in the next brief for the user to keep, change or throw out. Never interrupt for agent results unless the user's part is itself urgent.",
       inputSchema: {
         dispatch_id: z.string().uuid(),
         status: z.enum(["running", "done", "failed"]),
@@ -786,20 +786,22 @@ export function registerTools(server: McpServer) {
         result_url: z.string().optional(),
         user_part: z.string().optional(),
         error: z.string().optional(),
+        progress: z.string().optional(),
+        steps_done: z.number().int().min(0).max(10).optional(),
       },
     },
-    async ({ dispatch_id, status, session_id, session_url, result, result_url, user_part, error }) => {
+    async ({ dispatch_id, status, session_id, session_url, result, result_url, user_part, error, progress, steps_done }) => {
       const db = sql();
       const [d] = await db<{ loop_id: string | null }[]>`
         update dispatches set status = ${status}, session_id = coalesce(${session_id ?? null}, session_id), session_url = coalesce(${session_url ?? null}, session_url),
           result = coalesce(${result ?? null}, result), result_url = coalesce(${result_url ?? null}, result_url), user_part = coalesce(${user_part ?? null}, user_part),
-          error = ${error ?? null},
+          error = ${error ?? null}, progress = coalesce(${progress ?? null}, progress), steps_done = coalesce(${steps_done ?? null}, steps_done),
           started_at = case when ${status} = 'running' then coalesce(started_at, now()) else started_at end,
           finished_at = case when ${status} in ('done','failed') then now() else finished_at end
         where id = ${dispatch_id} and user_id = ${USER_ID} returning loop_id`;
       if (d?.loop_id && status === "done") {
         await db`update loops set status = 'open', snooze_until = null, urgency = case when urgency = 'later' then 'today' else urgency end,
-          context = coalesce(context, '{}'::jsonb) || ${db.json({ change: `An agent finished: ${result ?? "result ready"}`, change_at: new Date().toISOString() })}
+          context = coalesce(context, '{}'::jsonb) || ${db.json({ change: `Claude Code finished: ${result ?? "result ready"}`, change_at: new Date().toISOString() })}
           where id = ${d.loop_id}`;
       }
       return json({ ok: !!d });

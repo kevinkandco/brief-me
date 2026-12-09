@@ -398,6 +398,7 @@ export type Dispatch = {
   id: string; loop_id: string | null; category: string; agent: string; task: string; repo: string | null; status: string;
   started_by: string; session_url: string | null; result: string | null; result_url: string | null; user_part: string | null;
   surface: string; surface_at: Date | null; error: string | null; created_at: Date; started_at: Date | null; finished_at: Date | null;
+  plan?: import("./handoff").Plan | null; progress?: string | null; steps_done?: number | null;
 };
 
 export const AGENT_LABEL: Record<string, string> = { claude_code: "Claude Code", claude: "Claude", other: "An agent" };

@@ -132,7 +132,9 @@ async function buildBrief() {
     // Where you were: what your calendar had while you were away (or over the weekend).
     if (frame.awayFrom || ref === m.recapFrom) {
       const cal = await calendarWhileAway(ref, new Date()).catch(() => ({ events: [] as Away[] }));
-      const line = awaySentence(cal.events, frame.awayFrom ? "While you were out" : "Over the weekend");
+      // The greeting already named where you went ("Hope coffee with Steve went well"), so don't say it again.
+      const greeted = new Set(frame.greeted.map((e) => `${e.title}|${e.start.getTime()}`));
+      const line = awaySentence(cal.events.filter((e) => !greeted.has(`${e.title}|${e.start.getTime()}`)), frame.awayFrom ? "While you were out" : "Over the weekend");
       if (line) { sp.push(line); md.push(...cal.events.slice(0, 6).map((e) => `- Calendar: ${phrase(e)}`)); }
     }
     if (fresh.length) {

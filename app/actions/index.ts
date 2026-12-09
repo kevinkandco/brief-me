@@ -367,6 +367,32 @@ export async function dispatchItem(loopId: string) {
   return r;
 }
 
+/** Hand-off panel: the specific task, steps and context, drafted before anything starts. */
+export async function planHandoffAction(loopId: string) {
+  const { planHandoff } = await import("@/lib/handoff");
+  return planHandoff(loopId);
+}
+
+export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string }) {
+  const { editHandoff } = await import("@/lib/handoff");
+  return editHandoff(id, edit);
+}
+
+export async function startHandoffAction(id: string) {
+  const { startHandoff } = await import("@/lib/handoff");
+  const r = await startHandoff(id);
+  revalidatePath("/");
+  revalidatePath("/brief");
+  return r;
+}
+
+export async function dropHandoffAction(id: string) {
+  const { dropHandoff } = await import("@/lib/handoff");
+  const r = await dropHandoff(id);
+  revalidatePath("/");
+  return r;
+}
+
 /** Kevin's verdict on agent work. This is the dispatch record that earns agents more freedom. */
 export async function reviewAgentWork(dispatchId: string, verdict: "accepted" | "edited" | "rejected" | "cancelled") {
   const { reviewDispatch } = await import("@/lib/firewall");

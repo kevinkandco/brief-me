@@ -25,7 +25,7 @@ const GATEWAY_MODELS = (process.env.REPLY_MODELS ?? "anthropic/claude-opus-5.5,a
 
 type Params = Omit<Anthropic.MessageCreateParamsNonStreaming, "model">;
 
-async function ask(params: Params, only?: string) {
+export async function ask(params: Params, only?: string) {
   if (process.env.ANTHROPIC_API_KEY) {
     const model = "claude-opus-5-5";
     return { model, msg: await new Anthropic().messages.create({ ...params, model }) };

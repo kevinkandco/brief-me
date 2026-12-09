@@ -269,18 +269,17 @@ export async function setMode(formData: FormData) {
     await endAway();
     const { slackBack } = await import("@/lib/slackstatus");
     await slackBack().catch(() => null);
-    // Rewrite the brief if anything changed while away; otherwise straight back to calm.
+    // Rewrite the brief if anything changed while away, then open it.
     const { autoBrief } = await import("@/lib/autobrief");
-    const r = await autoBrief("back").catch((e) => { console.error("back brief", e); return null; });
-    const changed = r?.state === "composed";
+    await autoBrief("back").catch((e) => { console.error("back brief", e); return null; });
     const { after } = await import("next/server");
     after(async () => { await checkOnOpen().catch(() => null); });
     revalidatePath("/away");
     revalidatePath("/");
     revalidatePath("/brief");
     const { redirect } = await import("next/navigation");
-    // From a peek, "open the full brief" means exactly that, whether or not it was rewritten.
-    redirect(formData.get("then") === "brief" || changed ? "/brief?back" : "/?back");
+    // Coming back always opens the latest brief, rewritten or not.
+    redirect("/brief?back");
   }
   revalidatePath("/away");
   revalidatePath("/");

@@ -30,13 +30,13 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
   const [ext, setExt] = useState(false);
   const focus = mode === "focus";
   const left = until ? new Date(until).getTime() - now : null;
-  // When the time runs out with the app open, come back online: close out the mode and refresh the brief.
+  // When the time runs out with the app open, come back online: close out the mode, refresh the brief and open it.
   const router = useRouter();
   const ended = useRef(false);
   useEffect(() => {
     if (left == null || left > 0 || ended.current) return;
     ended.current = true;
-    void autoRefresh("expired").catch(() => null).then((r) => router.push(r?.state === "composed" ? "/brief?back" : "/?back"));
+    void autoRefresh("expired").catch(() => null).then((r) => router.push("/brief?back"));
   }, [left, router]);
   const timed = (mode === "offline" || mode === "away") && !!untilLabel;
   const MODE = ({ focus: "Focus", away: "Away", offline: "Away", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away";

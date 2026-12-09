@@ -83,6 +83,9 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     select count(*)::int as n from actions where user_id = ${USER_ID} and via <> 'auto' and created_at > ${new Date(endedAt)}`
     .then(([r]) => r.n > 0).catch(() => false));
   const back = returned && !handled;
+  // Coming back from a focus or away block (scheduled or not) opens straight into the latest brief.
+  // Opening it marks it read, so the next visit to home is calm again.
+  if (back && brief) redirect("/brief?back");
   const newNeeds = back ? away.needs.length : 0;
   // The one recommendation: listen to a brief you haven't heard, else triage, else protect the time.
   // Right after a return, only push the brief if it actually changed while away.

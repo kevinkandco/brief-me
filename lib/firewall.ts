@@ -348,6 +348,8 @@ export async function savePlan(source: string, day: string, plan: Plan) {
 
 /** Latest snapshot per task tool for today (Pacific). */
 export async function todaysPlans(): Promise<{ source: string; plan: Plan; created_at: Date }[]> {
+  // Keep tasks you checked off in Focus done, even when a newer snapshot was read before the write landed.
+  await (await import("./taskdone")).heal().catch(() => null);
   return quiet(sql()<{ source: string; plan: Plan; created_at: Date }[]>`
     select distinct on (source) source, plan, created_at from plan_snapshots
     where user_id = ${USER_ID} and day = (now() at time zone 'America/Los_Angeles')::date

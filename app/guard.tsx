@@ -6,7 +6,7 @@ import { BackButton } from "./back";
 import { autoRefresh, extendMode, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 import { useNow } from "./live";
-import { FocusTask, SmallThing, type PickT, type RestT, type WorkingT } from "./focuspick";
+import { FocusTask, SmallThing, type CheckedT, type PickT, type RestT, type WorkingT } from "./focuspick";
 import { Scene } from "./scene";
 import { MusicLine } from "./music";
 import type { Now } from "@/lib/spotify";
@@ -24,7 +24,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [] }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT; owns?: string[] }) {
+export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT; owns?: string[]; checked?: CheckedT | null }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -52,7 +52,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
       <div className="g-veil" />
       <div className="g-in">
         <div className={`g-timer g-tf t-${mode}`}><span>{timerLabel}</span><b>{timer}</b></div>
-        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} />
+        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} />
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}

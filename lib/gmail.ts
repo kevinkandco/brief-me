@@ -9,13 +9,15 @@ import { getIntegration, saveIntegration, type Incoming } from "./realtime";
 export type Acct = string;
 export const PRIMARY: Acct = "google";
 
-export async function gmailAccounts(): Promise<{ acct: Acct; email: string | null; watchExpires: number | null; canArchive: boolean; canCalendar: boolean }[]> {
+export async function gmailAccounts(): Promise<{ acct: Acct; email: string | null; watchExpires: number | null; canArchive: boolean; canCalendar: boolean; canBlock: boolean }[]> {
   const rows = await sql()<{ provider: string; data: GoogleData }[]>`
     select provider, data from integrations where user_id = ${USER_ID} and (provider = 'google' or provider like 'google:%') order by (provider <> 'google'), provider`;
   return rows.filter((r) => r.data?.refresh_token).map((r) => ({
     acct: r.provider, email: r.data.email ?? null, watchExpires: r.data.watch_expires ?? null,
     canArchive: (r.data.scope ?? "").split(" ").includes(MODIFY),
     canCalendar: /calendar(\.events)?(\.readonly)?\b/.test(r.data.scope ?? ""),
+    // Write access, so Block it can put a busy event on this calendar.
+    canBlock: (r.data.scope ?? "").split(" ").includes("https://www.googleapis.com/auth/calendar.events"),
   }));
 }
 

@@ -93,6 +93,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const cleanLabel = cleanMode === "off" ? "Off" : cleanMode === "suggest" ? "Only list" : "Clean up by type";
   const needsArchive = gmail ? gmail.accounts.filter((a) => !a.canArchive) : [];
   const needsCalendar = gmail ? gmail.accounts.filter((a) => !a.canCalendar) : [];
+  const needsBlock = gmail ? gmail.accounts.filter((a) => a.canCalendar && !a.canBlock) : [];
   const names = (xs: { email: string | null }[]) => xs.map((a) => a.email ?? "Gmail").join(", ");
   const reconnect = <a className="btn sm" href="/api/google/connect?add=1">Reconnect</a>;
 
@@ -106,7 +107,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
             <>
               {gmail.accounts.length > 1 ? <>{names(gmail.accounts)}. </> : null}
               {gmail.watchExpires ? <>Watch renews daily (current one runs to {day(gmail.watchExpires)}). </> : null}
-              {process.env.GOOGLE_CLIENT_ID ? <a href="/api/google/connect?add=1">Add another account</a> : null}
+              {process.env.GOOGLE_CLIENT_ID ? <a href="/api/google/connect?add=1">Add or reconnect an account</a> : null}
             </>
           ),
         }
@@ -119,7 +120,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     ...(gmail
       ? [needsCalendar.length
           ? { name: "Calendar", state: "warn" as const, line: `Reconnect ${names(needsCalendar)} once so your welcome-back brief can say where you were. Read only.`, action: reconnect }
-          : { name: "Calendar", state: "ok" as const, line: "Read only. Your welcome-back brief says where you were." }]
+          : needsBlock.length
+            ? { name: "Calendar", state: "warn" as const, line: `Reconnect ${names(needsBlock)} (pick that account on Google) so Block it can put busy time on that calendar too.`, action: reconnect }
+            : { name: "Calendar", state: "ok" as const, line: "Reads your day; Block it puts busy time on your calendar." }]
       : []),
     process.env.SLACK_SIGNING_SECRET
       ? { name: "Slack", state: "ok", line: "Listening for DMs and mentions." }

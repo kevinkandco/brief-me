@@ -1,7 +1,7 @@
 /** Small line icons for the rail and list rows (16px, currentColor). */
 const P = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
 
-export type IconName = "home" | "inbox" | "hourglass" | "calendar" | "know" | "settings" | "check" | "clock" | "reply" | "open" | "nudge" | "play" | "focus" | "away" | "doc" | "x" | "pin" | "menu" | "filter" | "chev";
+export type IconName = "home" | "inbox" | "hourglass" | "calendar" | "know" | "settings" | "check" | "clock" | "reply" | "open" | "nudge" | "play" | "focus" | "away" | "doc" | "x" | "pin" | "menu" | "filter" | "chev" | "mail" | "hash";
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const p = { ...P, width: size, height: size };
@@ -26,11 +26,26 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
     case "menu": return <svg {...p}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;
     case "filter": return <svg {...p}><path d="M4 6h16M7 12h10M10 18h4" /></svg>;
     case "chev": return <svg {...p}><path d="M6 9l6 6 6-6" /></svg>;
+    case "mail": return <svg {...p}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></svg>;
+    case "hash": return <svg {...p}><path d="M9 4L7 20M17 4l-2 16M4 9h16M3 15h16" /></svg>;
   }
 }
 
 const SRC: Record<string, string> = { gmail: "M", slack: "#", claude: "✳", codex: "C", notion: "N", calendar: "▦", linear: "L", github: "G", asana: "A", sunsama: "S" };
-/** The source's mark, as a small mono tile. */
+const SRC_ICON: Record<string, IconName> = { gmail: "mail", slack: "hash", calendar: "calendar" };
+/** The source's mark: a quiet grey line icon (Paper list rows), a mono letter for the rest. */
 export function SourceMark({ source }: { source: string | null | undefined }) {
-  return <span className={`lr-src s-${source ?? "other"}`} aria-hidden>{SRC[source ?? ""] ?? "•"}</span>;
+  const icon = SRC_ICON[source ?? ""];
+  return <span className={`lr-src s-${source ?? "other"}`} aria-hidden>{icon ? <Icon name={icon} size={13} /> : SRC[source ?? ""] ?? "•"}</span>;
+}
+
+/** The Brief Me mark used in the app chrome (Paper): nine bars, the middle one full strength. */
+export function Logo() {
+  return (
+    <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true">
+      {[3, 7, 11, 5, 13, 8, 4, 10, 6].map((h, i) => (
+        <rect key={i} x={i * 2.5} y={(14 - h) / 2} width="1.4" height={h} rx=".7" fill="currentColor" opacity={i === 4 ? 1 : 0.55} />
+      ))}
+    </svg>
+  );
 }

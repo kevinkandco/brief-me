@@ -4,7 +4,7 @@ import { BlockMenu } from "../blockmenu";
 import { Icon } from "../icons";
 import { UnblockButton } from "../unblock";
 import { calendarDay, calendarWeek, dayStart, ymdOf, startDueBlock, type DayRow, type WeekDay } from "@/lib/blocks";
-import { hmFull } from "@/lib/day";
+import { clock, hmFull } from "@/lib/day";
 import { loadToday, plural } from "@/lib/today";
 import { preps as loadPreps, prepAt } from "@/lib/prep";
 import { Suspense } from "react";
@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 const TZ = "America/Los_Angeles";
 const hour = (ms: number) => Number(new Date(ms).toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
 const dur = (s: number, e: number) => { const m = Math.round((e - s) / 60_000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
-const time = (ms: number) => hmFull(ms).replace(" AM", "a").replace(" PM", "p");
+const time = (ms: number) => clock(ms);
 
 /**
  * Calendar (Paper D, Dec 10): today as one list in the same rows as Needs you. Meetings show whether prep is
@@ -39,7 +39,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const { profile, score, items, waitingRows, ahead } = t;
   const now = Date.now();
   const nextToday = day?.isToday ? day.rows.find((r) => r.kind === "meeting" && r.start > now) : null;
-  const counts = { needs: items.length, waiting: waitingRows.length, next: nextToday ? hmFull(nextToday.start).replace(/ (AM|PM)$/, "") : null };
+  const counts = { needs: items.length, waiting: waitingRows.length, next: nextToday ? clock(nextToday.start) : null };
   const shift = (n: number) => ymdOf(dayStart(sel, n).getTime() + 12 * 3600_000);
   const q = (d: string, w = week) => { const p = new URLSearchParams(); if (d !== todayYmd) p.set("d", d); if (w) p.set("view", "week"); const s = p.toString(); return `/calendar${s ? `?${s}` : ""}`; };
   const step = week ? 7 : 1;
@@ -175,7 +175,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           {lead}
           <span className="lr-t"><span className="lr-text"><b>{r.s.title}</b><span className="lr-dash"> — </span><span className="lr-subj">{r.s.detail}</span></span></span>
           <span className="lr-acts"><BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} canWrite={day.canWrite} /></span>
-          <span className={`lr-pill ${r.s.mode === "focus" ? "t-yellow" : "t-grey"}`}>{r.s.mode === "focus" ? "Suggest focus" : "Suggest away"}</span>
+          <span className={`lr-pill ${r.s.mode === "focus" ? "t-teal" : "t-yellow"}`}>{r.s.mode === "focus" ? "Suggest focus" : "Suggest away"}</span>
           <span className="lr-time">{dur(r.start, r.end)}</span>
         </div>
       </li>

@@ -35,20 +35,13 @@ async function pastBriefs(): Promise<PastBrief[]> {
   return out.slice(1);
 }
 import { Rail, type RailCounts, type RailTab } from "./rail";
+import { Logo } from "./icons";
 
 const LABEL: Record<string, string> = { focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" };
 type Tab = "today" | "away" | "settings" | "needs" | "waiting" | "calendar" | "brief";
 const RAIL: Record<Tab, RailTab> = { today: "home", away: null, settings: "settings", needs: "needs", waiting: "waiting", calendar: "calendar", brief: null };
 
-export function Logo() {
-  return (
-    <svg width="22" height="14" viewBox="0 0 22 14" aria-hidden="true">
-      {[3, 7, 11, 5, 13, 8, 4, 10, 6].map((h, i) => (
-        <rect key={i} x={i * 2.5} y={(14 - h) / 2} width="1.4" height={h} rx=".7" fill="currentColor" opacity={i === 4 ? 1 : 0.55} />
-      ))}
-    </svg>
-  );
-}
+export { Logo };
 
 const Sliders = () => (
   <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>

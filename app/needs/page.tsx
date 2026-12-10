@@ -5,7 +5,7 @@ import { NeedsList } from "../needslist";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { focusRank } from "@/lib/focus";
-import { dayShape, hm, hmFull } from "@/lib/day";
+import { clock, dayShape, hm, hmFull } from "@/lib/day";
 import { loadToday, plural } from "@/lib/today";
 import { firstName, shortAgo, SOURCE_NAME, tomorrowNine } from "@/lib/listfmt";
 import type { RowItem } from "../rows";
@@ -60,7 +60,7 @@ export default async function NeedsPage() {
 
   return (
     <main className="shell listpage">
-      <Nav on="needs" profile={profile} score={score} counts={{ needs: items.length, waiting: waitingRows.length, next: nextCall ? hm(nextCall.start) : null }} />
+      <Nav on="needs" profile={profile} score={score} counts={{ needs: items.length, waiting: waitingRows.length, next: nextCall ? clock(nextCall.start) : null }} />
       <header className="lp-head">
         <div>
           <h1>What needs your attention</h1>
@@ -73,7 +73,6 @@ export default async function NeedsPage() {
         { label: win ? `Today · fits your ${hm(win.start)}–${hm(win.end)} window` : "Today", rows: today.map((i) => row(i, later)) },
         { label: "This week", rows: week.map((i) => row(i, later)) },
       ].filter((g) => g.rows.length)} />
-      {!items.length ? <p className="lp-empty">You&apos;re caught up.</p> : null}
     </main>
   );
 }

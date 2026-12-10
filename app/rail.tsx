@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { pinRail } from "./actions/blocks";
-import { Icon, type IconName } from "./icons";
+import { Icon, Logo, type IconName } from "./icons";
 
 export type RailTab = "home" | "needs" | "waiting" | "calendar" | "know" | "settings" | null;
 export type RailCounts = { needs?: number | null; waiting?: number | null; next?: string | null };
@@ -48,7 +48,7 @@ export function Rail({ on, counts, pinned: pinned0, quiet }: { on: RailTab; coun
       <Link key={t.href} href={t.href} className={`rl-i${on === t.tab ? " on" : ""}`} title={t.label} onClick={() => setSheet(false)}>
         <Icon name={t.icon} size={17} />
         <span className="rl-l">{t.label}</span>
-        {c !== null && c !== undefined && c !== 0 ? <span className={`rl-n${typeof c === "string" ? " s" : ""}`}>{c}</span> : null}
+        {c !== null && c !== undefined && c !== 0 ? <span className={`rl-n${typeof c === "string" ? " s" : ""}`}>{typeof c === "string" ? `next ${c}` : c}</span> : null}
       </Link>
     );
   };
@@ -64,9 +64,10 @@ export function Rail({ on, counts, pinned: pinned0, quiet }: { on: RailTab; coun
       <button type="button" className="rl-burger" aria-label="Open menu" onClick={() => setSheet(true)}><Icon name="menu" size={18} /></button>
       <aside className={`rail${pinned && !quiet ? " pinned" : ""}${quiet ? " quiet" : ""}`} aria-label="Main">
         <div className="rl-head">
+          <Link href="/" className="rl-brand" title="Brief Me"><Logo /><span className="rl-l">Brief Me</span></Link>
           <button type="button" className="rl-pin" aria-pressed={pinned} title={pinned ? "Let it fold back" : "Keep it open"}
             onClick={() => { const v = !pinned; setPinned(v); pinRail(v).catch(() => null); }}>
-            <Icon name="pin" size={14} /><span className="rl-l">{pinned ? "Unpin" : "Keep open"}</span>
+            <Icon name="pin" size={13} /><span className="rl-l">{pinned ? "Unpin" : "Pin"}</span>
           </button>
         </div>
         {list}

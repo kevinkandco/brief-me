@@ -2069,3 +2069,4 @@ html[data-theme=dark] .h2-next{background:#1C1E21;border:1px solid rgba(255,255,
 /* Away: how well I know you, as one quiet line. */
 .aw-know{margin:28px 0 0;font-size:13px;line-height:20px;color:var(--faint)}
 .aw-know b{font-weight:600;color:var(--sub)}
+.lb.dayl .h2-tom{font-size:14px;line-height:22px;color:var(--sub);margin:0 0 28px}

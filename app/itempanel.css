@@ -1,0 +1,72 @@
+/* Shared item panel (Paper PaZ, Dec 10). Desktop: docked right, no scrim. Phone: tall bottom sheet. */
+.ip-root{position:fixed;inset:0;z-index:65;pointer-events:none}
+.ip-scrim{display:none}
+.ip{pointer-events:auto;position:absolute;top:0;right:0;bottom:0;box-sizing:border-box;width:560px;max-width:100%;display:flex;flex-direction:column;background:var(--bg2);border-left:1px solid var(--line2);box-shadow:-16px 0 48px -28px rgba(0,0,0,.35);animation:trIn .2s cubic-bezier(.2,.8,.2,1);text-align:left;color:var(--ink)}
+.ip-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px 14px 24px;border-bottom:1px solid var(--line)}
+.ip-grab{display:none}
+.ip-nav{display:flex;align-items:center;gap:6px;min-height:32px}
+.ip-pos{font:500 11px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.ip-right{display:flex;align-items:center;gap:8px}
+.ip-ic{all:unset;box-sizing:border-box;width:32px;height:32px;display:grid;place-items:center;border-radius:50%;color:var(--sub);font-size:17px;line-height:1;cursor:pointer}
+.ip-ic:disabled{color:var(--faint);cursor:default}
+.ip-ic:not(:disabled):hover,.ip-ic:focus-visible{background:var(--mint2)}
+.ip-x{font-size:13px;color:var(--mute)}
+.ip-open{font-size:13px;color:var(--mute);text-decoration:none;padding:6px 8px;border-radius:8px}
+.ip-open:hover{color:var(--ink);background:var(--mint2)}
+.ip-body{flex:1;overflow:auto;overscroll-behavior:contain;padding:24px 28px 32px;display:flex;flex-direction:column;gap:26px}
+.ip-head{display:flex;flex-direction:column;gap:10px}
+.ip-eye{margin:0;font:500 11px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.ip-eye.now{color:var(--hi,#C5590F)}
+html[data-theme=dark] .ip-eye.now{color:#F87415}
+.ip-eye.green{color:var(--green)}
+.ip-title{margin:0;font:800 26px/32px inherit;letter-spacing:-.015em;color:var(--ink)}
+.ip-lede{margin:0;font-size:15px;line-height:23px;color:var(--sub)}
+.ip-facts{margin:0;display:flex;flex-direction:column;gap:9px}
+.ip-facts>div{display:flex;gap:16px}
+.ip-facts dt{width:88px;flex-shrink:0;font:500 11px/20px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.ip-facts dd{margin:0;font-size:14px;line-height:20px;color:var(--sub)}
+.ip-facts dd.strong{color:var(--ink)}
+.ip-sec{display:flex;flex-direction:column;gap:10px}
+.ip-sec.rule{border-top:1px solid var(--line);padding-top:20px}
+.ip-sec-h{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:26px;font:500 11px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.ip-sec-a{font:400 12px/16px inherit;letter-spacing:0;text-transform:none;color:var(--faint)}
+.ip-sec-a button{all:unset;cursor:pointer;color:var(--mute)}
+.ip-sec-a button:hover{color:var(--ink)}
+/* Reply / Reply all segmented choice */
+.ip-seg{display:inline-flex;border:1px solid var(--line2);border-radius:999px;padding:2px;font:400 12px/16px inherit;letter-spacing:0;text-transform:none}
+.ip-seg button{all:unset;cursor:pointer;padding:4px 12px;border-radius:999px;color:var(--mute)}
+.ip-seg button[aria-pressed=true]{background:var(--mint2);color:var(--ink);font-weight:600}
+html[data-theme=dark] .ip-seg button[aria-pressed=true]{background:rgba(255,255,255,.10)}
+/* The email, as sent */
+.ip-mail{border:1px solid var(--line2);border-radius:12px;overflow:hidden}
+.ip-mail-earlier{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute)}
+.ip-mail-earlier span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ip-mail-in{background:#F7F7F5;color:#1A1A1A;padding:14px 16px 12px;display:flex;flex-direction:column;gap:10px}
+.ip-mail-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px;color:#6B6B6B}
+.ip-mail-h b{color:#1A1A1A;font-weight:600}
+.ip-mail-f{display:block;width:100%;height:260px;border:0;background:#F7F7F5}
+.ip-mail-t{white-space:pre-wrap;font-size:14px;line-height:22px;color:#1A1A1A;max-height:none}
+.ip-note{margin:0;font-size:12px;line-height:16px;color:var(--faint)}
+/* Sticky action bar */
+.ip-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 28px 18px;border-top:1px solid var(--line);background:var(--bg2)}
+.ip-foot .sp{flex:1}
+.ip-foot .hint{font-size:12px;color:var(--faint)}
+/* The page makes room for the docked panel */
+@media (min-width:901px){
+  body.has-ipanel{padding-right:560px;transition:padding-right .2s ease}
+  body.has-ipanel .dock{right:560px}
+}
+@media (max-width:900px){
+  .ip-root{pointer-events:auto}
+  .ip-scrim{display:block;position:absolute;inset:0;background:rgba(0,0,0,.32);animation:hcFade .18s ease-out}
+  html[data-theme=dark] .ip-scrim{background:rgba(0,0,0,.6)}
+  .ip{top:auto;left:0;width:100%;height:92vh;border-left:0;border-top:1px solid var(--line2);border-radius:20px 20px 0 0;animation:hcUp .22s cubic-bezier(.2,.8,.2,1)}
+  .ip-bar{position:relative;padding:18px 16px 10px 20px}
+  .ip-grab{display:block;position:absolute;top:7px;left:50%;width:36px;height:4px;margin-left:-18px;border-radius:999px;background:var(--line2)}
+  .ip-body{padding:18px 20px 24px;gap:22px}
+  .ip-title{font-size:22px;line-height:28px}
+  .ip-lede{font-size:14.5px;line-height:22px}
+  .ip-foot{padding:12px 20px calc(16px + env(safe-area-inset-bottom))}
+  .ip-open{display:none}
+}
+@media (prefers-reduced-motion:reduce){.ip,.ip-scrim{animation:none}body.has-ipanel{transition:none}}

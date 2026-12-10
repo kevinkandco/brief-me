@@ -6,6 +6,9 @@ import { UnblockButton } from "../unblock";
 import { calendarDay, startDueBlock, type DayRow } from "@/lib/blocks";
 import { hmFull } from "@/lib/day";
 import { loadToday, plural } from "@/lib/today";
+import { preps as loadPreps, prepAt } from "@/lib/prep";
+import { Suspense } from "react";
+import { PrepFromQuery } from "../prep";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +24,8 @@ const time = (ms: number) => hmFull(ms).replace(" AM", "a").replace(" PM", "p");
  */
 export default async function CalendarPage() {
   await startDueBlock().catch(() => null);
-  const [t, day] = await Promise.all([loadToday(), calendarDay()]);
+  const now0 = Date.now();
+  const [t, day, mp] = await Promise.all([loadToday(), calendarDay(), loadPreps(new Date(now0 - 18 * 3600_000), new Date(now0 + 36 * 3600_000))]);
   const { profile, score, items, waitingRows, ahead } = t;
   const now = Date.now();
   const prepFor = (start: number) => ahead.find((i) => i.context?.ahead === "meeting" && i.context.meeting?.start && Math.abs(new Date(i.context.meeting.start).getTime() - start) < 60_000);
@@ -39,17 +43,20 @@ export default async function CalendarPage() {
     const lead = <span className="lr-when">{time(r.start)}</span>;
     if (r.kind === "meeting") {
       const prep = prepFor(r.start);
-      const detail = prep?.context?.meeting?.prep ?? (r.people.length ? `with ${r.people.slice(0, 3).join(", ")}` : null);
+      const mprep = prepAt(mp, r.start, r.title);
+      const ready = mprep && !mprep.nothing_new;
+      const detail = (ready ? (mprep.brief.about ?? "").split(/(?<=[.!?])\s/)[0] : null) || prep?.context?.meeting?.prep || (mprep?.nothing_new ? `Nothing new to prep${mprep.checked ? `: I checked ${mprep.checked}` : ""}` : null) || (r.people.length ? `with ${r.people.slice(0, 3).join(", ")}` : null);
+      const href = mprep ? `/calendar?prep=${mprep.id}` : prep ? `/triage?item=${prep.id}` : null;
       return (
         <li key={`m-${r.start}-${r.title}`} className={`lr wide${r.past ? " dim" : ""}`}>
           <div className="lr-main">
             {lead}
             <span className="lr-t"><span className="lr-text"><b>{r.title}</b>{detail ? <><span className="lr-dash"> — </span><span className="lr-subj">{detail}</span></> : null}</span></span>
             <span className="lr-acts">
-              {prep ? <Link className="lr-btn" href={`/triage?item=${prep.id}`} title="Open prep" aria-label="Open prep"><Icon name="doc" size={13} /></Link> : <span className="lr-btn ghost" aria-hidden />}
+              {href ? <Link className="lr-btn" href={href} scroll={false} title="Open prep" aria-label="Open prep"><Icon name="doc" size={13} /></Link> : <span className="lr-btn ghost" aria-hidden />}
               <span className="lr-btn ghost" aria-hidden />
             </span>
-            <span className={`lr-pill${r.past ? " none" : prep ? " t-orange" : " t-teal"}`}>{r.past ? "" : prep ? "Prep needed" : "Ready"}</span>
+            <span className={`lr-pill${r.past ? " none" : ready ? " t-teal" : prep ? " t-orange" : mprep ? " t-grey" : " none"}`}>{r.past ? "" : ready ? "Prep ready" : prep ? "Prep needed" : mprep ? "Nothing new" : ""}</span>
             <span className="lr-time">{dur(r.start, r.end)}</span>
           </div>
         </li>
@@ -95,6 +102,7 @@ export default async function CalendarPage() {
       {groups.map(([label, rows]) => rows.length ? <section key={label} className="lg"><div className="lg-h"><span>{label}</span></div><ul className="lg-list">{rows.map(row)}</ul></section> : null)}
       {day.connected && !day.rows.length ? <p className="lp-empty">Nothing on your calendar today.</p> : null}
       {day.tomorrowLine ? <p className="lp-tom">{day.tomorrowLine}</p> : null}
+      <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
       <p className="lp-foot">{day.canWrite ? "Blocks go on each connected Google calendar as busy. Focus or Away starts by itself; delete the event from any of them to cancel." : <>Blocks are held here and start by themselves. <a href="/api/google/connect">Reconnect Google</a> once to put them on your calendar too.</>}</p>
     </main>
   );

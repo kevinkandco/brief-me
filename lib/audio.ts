@@ -5,7 +5,7 @@ import { speakable } from "./speech";
  * else (welcome-back, refresh, ad hoc) is voiced the first time someone presses play (see ensureAudio). */
 export const VOICE_EAGERLY = new Set(["morning", "evening"]);
 
-type Mark = { key: string; title: string; start: number; frac?: number; at?: number };
+export type Mark = { key: string; title: string; start: number; frac?: number; at?: number };
 
 /**
  * Turn spoken text into an MP3 with ElevenLabs and store it on the brief row.
@@ -14,11 +14,26 @@ type Mark = { key: string; title: string; start: number; frac?: number; at?: num
  * Returns true when audio was made, false when ElevenLabs isn't configured.
  */
 export async function synthesize(briefId: string, text: string): Promise<boolean> {
-  const apiKey = process.env.ELEVENLABS_API_KEY;
-  if (!apiKey) return false;
-  const voice = process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
+  if (!process.env.ELEVENLABS_API_KEY) return false;
   const [row] = await sql()<{ chapters: Mark[] | null }[]>`select stats->'chapters' as chapters from briefs where id = ${briefId}`;
   const marks = Array.isArray(row?.chapters) && row.chapters.length > 1 ? row.chapters : null;
+  const { audio, timed } = await voiceText(text, marks);
+  if (timed) {
+    await sql()`update briefs set audio_mp3 = ${audio}, stats = jsonb_set(stats, '{chapters}', ${sql().json(timed)}) where id = ${briefId}`;
+  } else {
+    await sql()`update briefs set audio_mp3 = ${audio} where id = ${briefId}`;
+  }
+  return true;
+}
+
+/**
+ * ElevenLabs text to speech for any spoken text (briefs, meeting prep). With chapter marks (character offsets
+ * into `text`), each chapter is made speakable on its own and timed, so the player can jump to it.
+ */
+export async function voiceText(text: string, marks: Mark[] | null): Promise<{ audio: Buffer; timed: Mark[] | null }> {
+  const apiKey = process.env.ELEVENLABS_API_KEY;
+  if (!apiKey) throw new Error("ELEVENLABS_API_KEY is not set");
+  const voice = process.env.ELEVENLABS_VOICE_ID || "21m00Tcm4TlvDq8ikWAM";
 
   // Make each chapter speakable on its own and remember where it starts in what the voice reads.
   let say = speakable(text);
@@ -49,17 +64,14 @@ export async function synthesize(briefId: string, text: string): Promise<boolean
     if (!res.ok) throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`);
     audio = Buffer.from(await res.arrayBuffer());
   }
-  if (marks) {
-    const timed = marks.map((c, i) => {
-      const o = offsets[i];
-      const at = starts && starts.length >= say.length * 0.9 ? starts[Math.min(o, starts.length - 1)] : undefined;
-      return { ...c, frac: o / say.length, ...(at !== undefined && Number.isFinite(at) ? { at: i === 0 ? 0 : at } : {}) };
-    });
-    await sql()`update briefs set audio_mp3 = ${audio}, stats = jsonb_set(stats, '{chapters}', ${sql().json(timed)}) where id = ${briefId}`;
-  } else {
-    await sql()`update briefs set audio_mp3 = ${audio} where id = ${briefId}`;
-  }
-  return true;
+  const timed = marks
+    ? marks.map((c, i) => {
+        const o = offsets[i];
+        const at = starts && starts.length >= say.length * 0.9 ? starts[Math.min(o, starts.length - 1)] : undefined;
+        return { ...c, frac: o / say.length, ...(at !== undefined && Number.isFinite(at) ? { at: i === 0 ? 0 : at } : {}) };
+      })
+    : null;
+  return { audio, timed };
 }
 
 /**

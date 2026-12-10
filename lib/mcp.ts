@@ -768,6 +768,44 @@ export function registerTools(server: McpServer) {
   );
 
   server.registerTool(
+    "save_prep",
+    {
+      title: "Save a meeting prep brief",
+      description:
+        "For each upcoming meeting with other people (next 36 hours), save the prep you built from the user's own connectors: mail, chat, docs, past meeting notes (whatever notes tool they use) and open loops with those people. The app shows it as a prep panel and voices it when they press Listen, so write plain, specific, short lines with where each came from. For a routine meeting where nothing changed, save nothing_new=true with `checked` saying what you looked at (e.g. 'email, Slack, Notion and Granola since last Thursday'). Never invent facts; leave a field out rather than pad it.",
+      inputSchema: {
+        event_key: z.string().describe("'cal:<calendar event id>'; same key as the prep loop's dedupe_key"),
+        title: z.string(),
+        start: z.string().describe("ISO start"),
+        end: z.string().optional(),
+        event_url: z.string().optional(),
+        join_url: z.string().optional().describe("Video call link from the event, if any"),
+        loop_id: z.string().uuid().optional().describe("The 'Prep for …' loop, if there is one"),
+        nothing_new: z.boolean().default(false),
+        checked: z.string().optional().describe("What you looked at, in a few words"),
+        brief: z.object({
+          about: z.string().optional().describe("2-3 sentences: why this meeting exists and what's expected of the user"),
+          people: z.array(z.object({
+            name: z.string(), email: z.string().optional(),
+            who: z.string().optional().describe("Who they are to the user, one line"),
+            last: z.string().optional().describe("When you last talked, e.g. 'Nov 28 call'"),
+            mind: z.string().optional().describe("What's on their mind, from recent threads"),
+            heads_up: z.string().optional(),
+          })).optional(),
+          bring_up: z.array(z.object({ text: z.string(), source: z.string().optional(), url: z.string().optional() })).max(5).optional(),
+          heads_up: z.array(z.object({ text: z.string(), source: z.string().optional(), url: z.string().optional() })).max(4).optional(),
+          open: z.array(z.object({ text: z.string(), owes: z.enum(["you", "them"]), loop_id: z.string().optional(), url: z.string().optional() })).max(6).optional(),
+          last_notes: z.object({ when: z.string().optional(), source: z.string().optional(), url: z.string().optional(), summary: z.string().optional(), agreed: z.array(z.string()).optional() }).optional(),
+          sources: z.array(z.object({ title: z.string().optional(), source: z.string(), url: z.string().optional() })).max(30).optional(),
+          notes_by: z.string().optional().describe("The meeting-notes tool that will take notes on this call, if the user has one connected"),
+          organizer: z.object({ name: z.string().optional(), email: z.string().optional() }).optional(),
+        }).default({}),
+      },
+    },
+    async (a) => json({ prep_id: await (await import("./prep")).savePrep(a) })
+  );
+
+  server.registerTool(
     "propose_dispatch",
     {
       title: "Hand work to an agent",

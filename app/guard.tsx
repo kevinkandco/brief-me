@@ -10,6 +10,8 @@ import { FocusTask, SmallThing, type CheckedT, type PickT, type RestT, type Work
 import { Scene } from "./scene";
 import { MusicLine } from "./music";
 import type { Now } from "@/lib/spotify";
+import { CalendarPeek, PrepSwitch, type PeekMeeting } from "./calpeek";
+import type { Prep } from "@/lib/prep";
 
 const TITLE: Record<string, string> = { focus: "You're in focus", away: "You're away", offline: "You're away", vacation: "Enjoy the time off" };
 const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online now", vacation: "End vacation now" };
@@ -24,7 +26,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT; owns?: string[]; checked?: CheckedT | null }) {
+export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; prep?: number | null; music?: Now | null; rest?: RestT; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -33,11 +35,15 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
   // When the time runs out with the app open, come back online: close out the mode, refresh the brief and open it.
   const router = useRouter();
   const ended = useRef(false);
+  // A call with prep is coming and Focus will switch to the prep view: let that switch end focus instead.
+  const [switching, setSwitching] = useState(false);
+  const prepAt = prepNext ? new Date(prepNext.prep.start_at).getTime() - prepNext.lead * 60_000 : null;
+  const prepFirst = focus && switching && prepAt !== null && until !== null && prepAt <= new Date(until).getTime() + 60_000;
   useEffect(() => {
-    if (left == null || left > 0 || ended.current) return;
+    if (left == null || left > 0 || ended.current || prepFirst) return;
     ended.current = true;
     void autoRefresh("expired").catch(() => null).then((r) => router.push("/brief?back"));
-  }, [left, router]);
+  }, [left, router, prepFirst]);
   const timed = (mode === "offline" || mode === "away") && !!untilLabel;
   const MODE = ({ focus: "Focus", away: "Away", offline: "Away", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away";
   const since = new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
@@ -58,6 +64,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}
         {claudeOn > 0 ? <p className="g-claude"><span aria-hidden>✦</span> Claude is on {claudeOn === 1 ? "1 thing" : `${claudeOn} things`} you handed off. Results wait until {focus ? "focus ends" : "you're back"}.</p> : null}
         {music ? <MusicLine mode={mode} now={music} /> : null}
+        {focus && prepNext ? <PrepSwitch prep={prepNext.prep} lead={prepNext.lead} onSwitchAt={setSwitching} /> : null}
         <div className="g-acts">
           <div className="g-pair">
             <HoldButton mode={mode} start={start} stop={stop} />
@@ -86,6 +93,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
           ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
           : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
       </div>
+      {stage === "idle" ? <CalendarPeek meetings={meetings} /> : null}
       <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} small={(mode === "away" || mode === "offline") && small.length ? small[0].title : null} />
     </div>
   );

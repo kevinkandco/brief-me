@@ -786,3 +786,52 @@ export async function toggleRule(id: string, active: boolean) {
   await setRule(id, active);
   revalidatePath("/learn");
 }
+
+/* Meeting prep (app/prep.tsx) */
+export async function openPrepAction(id: string) {
+  const { prep } = await import("@/lib/prep");
+  return prep(id);
+}
+export async function askPrepAction(id: string, q: string) {
+  const { askPrep } = await import("@/lib/prep");
+  return askPrep(id, q);
+}
+export async function addToPrepAction(id: string, line: string) {
+  const { addToPrep, prep } = await import("@/lib/prep");
+  await addToPrep(id, line);
+  revalidatePath("/calendar");
+  return prep(id);
+}
+export async function prepChaptersAction(id: string) {
+  const { prepChapters } = await import("@/lib/prep");
+  return prepChapters(id);
+}
+export async function setPrepLead(minutes: number | null) {
+  const m = minutes == null ? null : Math.max(2, Math.min(30, Math.round(minutes)));
+  await sql()`update profiles set prep_lead_min = ${m} where user_id = ${USER_ID}`;
+  revalidatePath("/settings");
+  revalidatePath("/");
+}
+/** Back to focus from the prep view: focus again until the call starts. */
+export async function focusUntilCall(startIso: string) {
+  const until = new Date(startIso);
+  if (until.getTime() - Date.now() < 60_000) return;
+  await sql()`update profiles set mode = 'focus', mode_until = ${until} where user_id = ${USER_ID}`;
+  await startAway("focus", until);
+  revalidatePath("/");
+}
+/** Switching from focus to the prep view for a call: end focus quietly (no redirect; the prep view stays). */
+export async function endFocusForPrep() {
+  const db = sql();
+  const [p] = await db<{ mode: string | null }[]>`select mode from profiles where user_id = ${USER_ID}`;
+  if (p?.mode !== "focus") return;
+  await db`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
+  await endAway();
+  const { slackBack } = await import("@/lib/slackstatus");
+  await slackBack().catch(() => null);
+  revalidatePath("/");
+}
+export async function savePrepLead(formData: FormData) {
+  const on = formData.get("prep_on") === "on";
+  await setPrepLead(on ? Number(formData.get("prep_lead") ?? 10) || 10 : null);
+}

@@ -1,5 +1,5 @@
 import { sql, USER_ID, getProfile, activeMode } from "./db";
-import { canFire, fireCheckin, lastRun, missedDeliveries } from "./opencheck";
+import { canFire, DELIVERY_TEXT, fireCheckin, lastRun, missedDeliveries } from "./opencheck";
 import { pipeline } from "./pipeline";
 
 /**
@@ -17,7 +17,7 @@ import { pipeline } from "./pipeline";
 export const GAP_MIN = 60;
 const TZ = "America/Los_Angeles";
 
-type Why = { fire: boolean; why: string };
+type Why = { fire: boolean; why: string; delivery?: boolean };
 
 function ptNow() {
   const parts = Object.fromEntries(
@@ -86,7 +86,7 @@ export async function shouldRun(): Promise<Why> {
   }
   // A reply Kevin confirmed after the last run started would otherwise wait up to an hour.
   const missed = await missedDeliveries().catch(() => 0);
-  if (missed) return { fire: true, why: `${missed} confirmed repl${missed === 1 ? "y" : "ies"} to deliver` };
+  if (missed) return { fire: true, why: `${missed} confirmed repl${missed === 1 ? "y" : "ies"} to deliver`, delivery: true };
   if (recent?.n) return { fire: false, why: "fired recently" };
   if (last && Date.now() - last.getTime() < GAP_MIN * 60_000) return { fire: false, why: "ran recently" };
   const { minutes } = ptNow();
@@ -112,8 +112,8 @@ export async function shouldRun(): Promise<Why> {
     db<{ urgent: number; pending: number; queued: number }[]>`select 0 as urgent, 0 as pending, 0 as queued`);
   // In code mode new mail is sorted and judged in code (lib/judge.ts), so it never needs a check-in on its own.
   if (w?.urgent && (await pipeline()) !== "code") return { fire: true, why: `${w.urgent} new to sort` };
-  if (w?.pending) return { fire: true, why: `${w.pending} waiting on the check-in` };
-  if (w?.queued) return { fire: true, why: `${w.queued} agent${w.queued === 1 ? "" : "s"} queued` };
+  if (w?.pending) return { fire: true, why: `${w.pending} waiting on the check-in`, delivery: true };
+  if (w?.queued) return { fire: true, why: `${w.queued} agent${w.queued === 1 ? "" : "s"} queued`, delivery: true };
   return { fire: false, why: "nothing new" };
 }
 
@@ -121,6 +121,7 @@ export async function shouldRun(): Promise<Why> {
 export async function gate(): Promise<Why & { fired?: boolean }> {
   const w = await shouldRun();
   if (!w.fire) return w;
-  const fired = await fireCheckin("gate", w.why);
+  // Things only Claude can deliver (confirmed replies, captures, queued agents) get a delivery-only run, not a sweep.
+  const fired = await fireCheckin("gate", w.why, w.delivery ? DELIVERY_TEXT : undefined);
   return { ...w, fired };
 }

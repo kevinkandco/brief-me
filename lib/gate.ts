@@ -1,5 +1,6 @@
 import { sql, USER_ID, getProfile, activeMode } from "./db";
 import { canFire, fireCheckin, lastRun } from "./opencheck";
+import { pipeline } from "./pipeline";
 
 /**
  * The check-in gate. A check-in is a full Claude session and costs about the same whether it finds
@@ -7,7 +8,8 @@ import { canFire, fireCheckin, lastRun } from "./opencheck";
  * clock. Its own schedule is a few long-tail sweeps a day, and this gate fires it in between, but only
  * when there's a reason:
  *  - a scheduled brief is due (within a few minutes of its time, not an hour early),
- *  - new mail the live classifier filed as now or today came in since the last run,
+ *  - new mail the live classifier filed as now or today came in since the last run (not in code mode,
+ *    where lib/judge.ts handles it without a check-in),
  *  - something only the check-in can do is waiting: a capture to file, a reply to draft, a queued agent.
  * Never more than once per GAP_MIN, and never overnight unless a brief is due.
  * Called every minute from /api/poll, after new mail is handled. All checks are cheap SQL.
@@ -103,7 +105,8 @@ export async function shouldRun(): Promise<Why> {
       (select count(*)::int from dispatches where user_id = ${USER_ID} and status = 'queued') as queued`.catch(async () =>
     // dispatches may not exist on an older database
     db<{ urgent: number; pending: number; queued: number }[]>`select 0 as urgent, 0 as pending, 0 as queued`);
-  if (w?.urgent) return { fire: true, why: `${w.urgent} new to sort` };
+  // In code mode new mail is sorted and judged in code (lib/judge.ts), so it never needs a check-in on its own.
+  if (w?.urgent && (await pipeline()) !== "code") return { fire: true, why: `${w.urgent} new to sort` };
   if (w?.pending) return { fire: true, why: `${w.pending} waiting on the check-in` };
   if (w?.queued) return { fire: true, why: `${w.queued} agent${w.queued === 1 ? "" : "s"} queued` };
   return { fire: false, why: "nothing new" };

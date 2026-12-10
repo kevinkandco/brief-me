@@ -1,4 +1,5 @@
 import { sql, USER_ID } from "./db";
+import { pipeline } from "./pipeline";
 
 /**
  * Check on open: when Kevin opens the app and the last check-in is stale, fire the check-in now
@@ -10,6 +11,8 @@ const FIRE_URL = () => process.env.CHECKIN_FIRE_URL || `https://api.anthropic.co
 /** Opening the app checks again only if the last check-in is older than this. Each check-in is a full
  * Claude session, so this was raised from 15 minutes to an hour (Dec 10 cost plan). */
 export const STALE_MIN = 60;
+/** Code mode: the check-in is a long-tail sweep (task tools, Notion, Claude work), so it can be older. */
+export const CODE_STALE_MIN = 240;
 export const canFire = () => !!process.env.CHECKIN_FIRE_TOKEN;
 
 /** POST the routine's fire URL, after claiming an events row so two callers can't fire twice. */
@@ -46,12 +49,15 @@ export async function lastRun(): Promise<Date | null> {
 export async function checkOnOpen(): Promise<{ state: "fresh" | "checking" | "off" | "error"; last: string | null; firedAt?: string; error?: string }> {
   const last = await lastRun();
   const lastIso = last?.toISOString() ?? null;
-  if (last && Date.now() - last.getTime() < STALE_MIN * 60_000) return { state: "fresh", last: lastIso };
+  // In code mode mail and calendar are already current (the poll sorts them every minute), so opening the app
+  // only fires a Claude sweep when the last one is hours old. The poll runs the judge and calendar on its own.
+  const stale = (await pipeline()) === "code" ? CODE_STALE_MIN : STALE_MIN;
+  if (last && Date.now() - last.getTime() < stale * 60_000) return { state: "fresh", last: lastIso };
   if (!canFire()) return { state: "off", last: lastIso };
   const db = sql();
   const [recent] = await db<{ created_at: Date }[]>`
     select created_at from events where user_id = ${USER_ID} and type = 'run' and summary in ('open-check', 'gate', 'send-now')
-    and created_at > now() - make_interval(mins => ${STALE_MIN}) order by created_at desc limit 1`;
+    and created_at > now() - make_interval(mins => ${stale}) order by created_at desc limit 1`;
   if (recent) return { state: "checking", last: lastIso, firedAt: new Date(recent.created_at).toISOString() };
   const firedAt = new Date().toISOString();
   return (await fireCheckin("open-check"))

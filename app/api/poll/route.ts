@@ -1,13 +1,18 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
 import { pollAll } from "@/lib/gmail";
 import { handleIncoming } from "@/lib/realtime";
 import { gate } from "@/lib/gate";
 import { delegateThreads, watchDelegates } from "@/lib/delegate";
+import { pipeline } from "@/lib/pipeline";
+import { syncCalendar } from "@/lib/calsync";
+import { runJudge } from "@/lib/judge";
+import { compileRules } from "@/lib/rules";
+import { getIntegration, saveIntegration } from "@/lib/realtime";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 120;
 
 // Notification emails from tools are pointers, not items. The hourly check-in folds them into the tool's item.
 const POINTER = /notion\.so|notifications@github\.com|linear\.app|asana\.com/i;
@@ -31,5 +36,19 @@ export async function POST(req: NextRequest) {
   const handoffs = await watchDelegates().catch((e) => { console.error("handoffs", (e as Error).message); return 0; });
   // Fire the check-in only when there's a reason (lib/gate.ts). Never let it break the poll.
   const checkin = await gate().catch((e) => ({ fire: false, why: `gate error: ${(e as Error).message.slice(0, 120)}` }));
-  return NextResponse.json({ ok: true, seen: items.length, handled, handoffs, checkin });
+  // Code-first pipeline (lib/pipeline.ts): calendar in code, rules refreshed a few times a day, and the batched
+  // judge for whatever the sorter escalated. After the response, so the poll stays fast.
+  const mode = await pipeline().catch(() => "agent" as const);
+  if (mode !== "agent") {
+    after(async () => {
+      const r = (await getIntegration<{ at?: number }>("rules").catch(() => null)) ?? {};
+      if (mode === "code" && (!r.at || Date.now() - r.at > 6 * 3600_000)) {
+        await saveIntegration("rules", { at: Date.now() }).catch(() => {});
+        await compileRules().catch((e) => console.error("rules", (e as Error).message));
+      }
+      await syncCalendar().catch((e) => console.error("calsync", (e as Error).message));
+      await runJudge().catch((e) => console.error("judge", (e as Error).message));
+    });
+  }
+  return NextResponse.json({ ok: true, seen: items.length, handled, handoffs, checkin, pipeline: mode });
 }

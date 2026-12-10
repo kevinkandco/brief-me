@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Nav } from "../nav";
-import { LearnQueue, LearnedList } from "./queue";
+import { CodeRules, LearnQueue, LearnedList } from "./queue";
+import { listRules } from "@/lib/rules";
 import { getProfile } from "@/lib/db";
 import { nextQuickCheck, scorecard } from "@/lib/firewall";
 import { guesses, learnedThisWeek } from "@/lib/learn";
@@ -28,8 +29,8 @@ function Meter({ label, score }: { label: string; score: number | null }) {
  * timing checks and who-matters guesses, then the rules picked up this week with where they came from.
  */
 export default async function Learn() {
-  const [profile, check, gs, learned, score] = await Promise.all([
-    getProfile(), nextQuickCheck().catch(() => null), guesses().catch(() => []), learnedThisWeek().catch(() => []), scorecard(7).catch(() => null),
+  const [profile, check, gs, learned, score, rules] = await Promise.all([
+    getProfile(), nextQuickCheck().catch(() => null), guesses().catch(() => []), learnedThisWeek().catch(() => []), scorecard(7).catch(() => null), listRules(),
   ]);
   const waiting = (check?.left ?? 0) + gs.length;
   const k = score?.knowing;
@@ -50,6 +51,10 @@ export default async function Learn() {
       <LearnQueue check={check} checksLeft={check?.left ?? 0} guesses={gs} />
 
       <LearnedList items={learned.map((l) => ({ id: l.id, rule: l.rule, from: l.from, when: when(l.created_at) }))} />
+
+      {rules.length ? (
+        <CodeRules items={rules.map((r) => ({ id: r.id, match: r.match, verdict: r.verdict, why: r.evidence ?? "", active: r.active, hits: r.hits }))} />
+      ) : null}
 
       <p className="lq-how" id="how">
         Triage teaches me too. Not important and Not mine become rules right away. Later tells me when you want things,

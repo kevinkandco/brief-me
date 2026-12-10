@@ -9,12 +9,28 @@ import { fmtTime } from "@/lib/away";
 import { sql, USER_ID } from "@/lib/db";
 import { ago, loadToday, plural } from "@/lib/today";
 import { focusRank } from "@/lib/focus";
+import { getProfile } from "@/lib/db";
+import { closeCallsToReview } from "@/lib/fyi";
+import { CloseCalls } from "../brief/fyi";
 
 export const dynamic = "force-dynamic";
 
 /** Triage: always one by one. Decide each thing once, then What next leads into focus or away. The list of what needs you lives on home and in the brief. */
-export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string; only?: string }> }) {
-  const { item, only } = await searchParams;
+export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string; only?: string; close?: string }> }) {
+  const { item, only, close } = await searchParams;
+  // End-of-triage offer: the close calls I kept out, one at a time (Paper Pa12, E).
+  if (close !== undefined) {
+    const [profile, mails] = await Promise.all([getProfile(), closeCallsToReview(null)]);
+    return (
+      <main className="shell">
+        <Nav on="today" profile={profile} />
+        <div className="b-eyebrow">Close calls</div>
+        <h1 className="h-page">{mails.length ? `${plural(mails.length, "email")} I almost brought you` : "No close calls to check"}</h1>
+        <p className="sub">Each one scored 40 to 59. 60 reaches your brief. <Link className="teach" href="/learn#how">Each choice teaches me ›</Link></p>
+        <div style={{ marginTop: 18 }}><CloseCalls mails={mails} /></div>
+      </main>
+    );
+  }
   const t = await loadToday();
   const { profile, rowCalls, away } = t;
   // Opened from a Slipping or Coming up row in the brief: that item leads, then the usual queue.

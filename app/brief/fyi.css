@@ -43,7 +43,7 @@
 .fyi-chips button{font-size:13px;padding:7px 13px}
 .fyi-chips button.on{background:var(--mint2);color:var(--ink);border-color:var(--ring);font-weight:600}
 .fyi-chips .now{color:var(--faint);font-weight:400}
-.fyi-note{box-sizing:border-box;width:100%;resize:vertical;font:inherit;font-size:14px;line-height:20px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--ink)}
+.fyi-note{box-sizing:border-box;height:64px;min-height:64px;flex-shrink:0;width:100%;resize:vertical;font:inherit;font-size:14px;line-height:20px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--ink)}
 .fyi-wait{color:#6B6B6B}
 .fyi-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:70;padding:10px 16px;border-radius:999px;background:var(--ink);color:var(--bg2);font-size:13px;box-shadow:0 8px 24px -12px rgba(0,0,0,.4)}
 /* End of triage */
@@ -58,3 +58,4 @@
 .fyi-cc-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .fyi-cc-want{display:flex;flex-direction:column;gap:10px}
 .fyi-cc-want p{margin:0;font-size:14px;color:var(--sub)}
+.ip-body>.ip-mail,.ip-body>.ip-sec{flex-shrink:0}

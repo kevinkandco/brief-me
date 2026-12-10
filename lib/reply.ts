@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { sql, USER_ID } from "./db";
+import { waitingTitle } from "./waiting";
 import { getItem } from "./triage";
 import { gmailConnected, replyRecipient, sendDraft, upsertReplyDraft } from "./gmail";
 import { commentTarget, isTool, postComment, TOOL_NAME, toolReady, type Tool } from "./comments";
@@ -213,9 +215,17 @@ async function postToTool(tool: Tool, loopId: string, body: string): Promise<{ o
  * Gmail: the exact text goes into the thread's draft, then that draft is sent. Notion, Linear, Asana, GitHub: see postToTool.
  */
 /** Kevin's part is done once he confirms: the item leaves Needs you and waits on the other side. */
-async function movedToWaiting(loopId: string, title: string, note: string) {
+async function movedToWaiting(loopId: string, title: string, note: string, person?: string | null) {
   const db = sql();
-  await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null where id = ${loopId} and user_id = ${USER_ID}`;
+  if (person) {
+    // A person now owes the reply: say that, not Kevin's old to-do.
+    await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null,
+      title = ${waitingTitle(title, person)},
+      context = coalesce(context, '{}'::jsonb) || ${db.json({ sent_at: new Date().toISOString(), your_part: title })}
+      where id = ${loopId} and user_id = ${USER_ID}`;
+  } else {
+    await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null where id = ${loopId} and user_id = ${USER_ID}`;
+  }
   await db`insert into actions (user_id, loop_id, action, via, note, snapshot)
            values (${USER_ID}, ${loopId}, 'waiting', 'app', ${note}, ${db.json({ title })})`.catch(() => null);
 }
@@ -224,15 +234,15 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
   const body = text.trim();
   if (!body) return { ok: false, error: "Nothing to send" };
   const db = sql();
-  const [row] = await db<{ dedupe_key: string; source: string | null; title: string; context: Record<string, unknown> | null }[]>`
-    select dedupe_key, source, title, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
+  const [row] = await db<{ dedupe_key: string; source: string | null; title: string; counterparty: string | null; context: Record<string, unknown> | null }[]>`
+    select dedupe_key, source, title, counterparty, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
   if (row && isTool(row.source)) return postToTool(row.source, loopId, body);
   if (row?.source === "slack" && row.dedupe_key?.startsWith("slack:")) {
     // Kevin confirmed; the check-in posts exactly this text in that Slack thread with his Slack connector.
     await db`update loops set draft_text = ${body},
       context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post_error') || ${db.json({ slack_post: "pending", slack_post_confirmed_at: new Date().toISOString() })}
       where id = ${loopId} and user_id = ${USER_ID}`;
-    await movedToWaiting(loopId, row.title, "Posted your reply in Slack");
+    await movedToWaiting(loopId, row.title, "Posted your reply in Slack", row.counterparty);
     return { ok: true, later: true };
   }
   if (row?.source === "claude" && row.dedupe_key?.startsWith("claude-local:")) {
@@ -251,20 +261,44 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
     return { ok: true, later: true };
   }
   if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
+  // One send per tap, whatever the screen does. Claim the send atomically: a second call with the same
+  // text within 10 minutes (a double tap, a replayed render, a retry) is told it already went, and never
+  // sends again. On Dec 9 one tap sent the same reply to Ashutosh 18 times in 23 seconds.
+  const hash = createHash("sha1").update(body).digest("hex").slice(0, 16);
+  const [claim] = await db<{ id: string }[]>`
+    update loops set context = coalesce(context, '{}'::jsonb) || ${db.json({ send_claim: hash, send_claim_at: new Date().toISOString() })}
+    where id = ${loopId} and user_id = ${USER_ID}
+      and not (coalesce(context->>'send_claim', '') = ${hash} and (context->>'send_claim_at')::timestamptz > now() - interval '10 minutes')
+      and not (coalesce(context->>'draft_save', '') = 'sent' and draft_text = ${body} and (context->>'sent_at')::timestamptz > now() - interval '1 day')
+    returning id`;
+  if (!claim) return { ok: true };
+  const unclaim = () => db`update loops set context = context - 'send_claim' - 'send_claim_at' where id = ${loopId} and user_id = ${USER_ID}`.catch(() => null);
   const thread = row.dedupe_key.slice(6);
+  let went = false;
+  try {
   const d = await upsertReplyDraft(thread, body, (row.context?.gmail_draft_id as string | undefined) ?? null, (row.context?.account as string | undefined) ?? null, all);
   // The recipient must still be the one Kevin confirmed; otherwise leave it as a draft.
   if (d.to.trim() !== confirmedTo.trim()) {
     await db`update loops set draft_text = ${body}, draft_url = ${d.url},
       context = coalesce(context, '{}'::jsonb) || ${db.json({ draft_save: "done", gmail_draft_id: d.draftId })} where id = ${loopId}`;
+    await unclaim();
     return { ok: false, error: `The recipient changed to ${d.to}. Saved as a draft instead; check it in Gmail.` };
   }
   await sendDraft(d.draftId, (row.context?.account as string | undefined) ?? null);
+  went = true;
+  // Now it's on them: the title says so ("Hear back from Ashutosh: ..."), and keeps his part for the record.
+  const yourPart = (row.context?.your_part as string | undefined) ?? row.title;
   await db`update loops set draft_text = ${body}, draft_url = null, kind = 'they_owe', status = 'waiting', snooze_until = null,
-    context = (coalesce(context, '{}'::jsonb) - 'gmail_draft_id' - 'draft_request') || ${db.json({ draft_save: "sent", sent_at: new Date().toISOString(), sent_to: d.to })}
+    title = ${waitingTitle(yourPart, row.counterparty)},
+    context = (coalesce(context, '{}'::jsonb) - 'gmail_draft_id' - 'draft_request') || ${db.json({ draft_save: "sent", sent_at: new Date().toISOString(), sent_to: d.to, your_part: yourPart })}
     where id = ${loopId} and user_id = ${USER_ID}`;
   await db`insert into actions (user_id, loop_id, action, via, note, snapshot)
            values (${USER_ID}, ${loopId}, 'waiting', 'app', ${`Sent reply from Brief Me to ${d.to}`}, ${db.json({ title: row.title, sent_to: d.to })})`.catch(() => null);
   await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`Sent your reply to ${d.to}: ${row.title}`}, ${loopId}, 'gmail')`;
   return { ok: true };
+  } catch (e) {
+    // Nothing went out (or we can't tell): let Kevin try again.
+    if (!went) await unclaim();
+    throw e;
+  }
 }

@@ -12,7 +12,7 @@ export function TimeLine({ t }: { t: TimeSpent }) {
   const sinceLabel = since && Number.isFinite(since.getTime()) ? `since ${since.toLocaleDateString("en-US", { weekday: "short", timeZone: TZ })}` : "lately";
   const total = t.buckets.reduce((a, b) => a + b.hours, 0);
   let tone = 0;
-  const segs = t.buckets.map((b) => ({ ...b, color: b.hours === 0 ? "var(--hi)" : TONES[Math.min(tone++, TONES.length - 1)] }));
+  const segs = t.buckets.map((b) => ({ ...b, color: b.unseen ? "var(--line)" : b.hours === 0 ? "var(--hi)" : TONES[Math.min(tone++, TONES.length - 1)] }));
   return (
     <TrPanel wrap="b-time" title={`Where your time went ${sinceLabel}`} label={`Where your time went ${sinceLabel}`} line={<>
       {total > 0 ? (
@@ -32,11 +32,11 @@ export function TimeLine({ t }: { t: TimeSpent }) {
         {segs.length ? (
           <ul>
             {segs.map((b, i) => (
-              <li key={i}><span className="sw" style={{ background: b.color }} />{b.label}<span className="h">{b.hours ? `${Math.round(b.hours * 10) / 10}h` : "none"}{b.always ? " · marked Always" : ""}</span></li>
+              <li key={i}><span className="sw" style={{ background: b.color }} />{b.label}<span className="h">{b.unseen ? "can't see it" : b.hours ? `${Math.round(b.hours * 10) / 10}h` : "none"}{b.always ? " · marked Always" : ""}</span></li>
             ))}
           </ul>
         ) : null}
-        <p className="src">From your Claude sessions, task timers, calendar and sent messages. A rough picture, not a timesheet.</p>
+        <p className="src">Your own time, not Claude's: Claude Code on your Mac, tasks you finished, meetings and messages you sent. A rough picture, not a timesheet.</p>
       </div>
     </TrPanel>
   );

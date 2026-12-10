@@ -1,5 +1,6 @@
 import { sql, USER_ID } from "@/lib/db";
 import { readable } from "@/lib/readable";
+import { isAutoRun, knownProjects, placeOf } from "@/lib/where";
 
 /**
  * Live feed from Claude Code (and Codex, ?agent=codex) on Kevin's Mac. A global HTTP hook in ~/.claude/settings.json posts
@@ -74,14 +75,19 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
   const key = `${agent}-local:${sid}`;
   const AG = agent === "codex" ? "Codex" : "Claude";
   const TOOL = agent === "codex" ? "Codex" : "Claude Code";
-  const name = folder(e.cwd);
+  // Where it ran, in project words ("deck in The Sound"), not just the folder name (lib/where.ts).
+  const place = e.cwd ? placeOf(e.cwd, await knownProjects()) : null;
+  const name = place?.project ? `${place.part ? `${place.part} in ` : ""}${place.project}` : folder(e.cwd);
   const now = new Date().toISOString();
   const [cur] = await db<{ id: string; status: string; title: string; counterparty: string | null; context: Record<string, unknown> | null }[]>`
     select id, status, title, counterparty, context from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
   // A custom session title only arrives on some events; keep the best name we've seen.
   const who = e.session_title?.trim() ? `${AG}: ${clip(e.session_title, 60)} (Mac)` : cur?.counterparty ?? `${AG}: ${name} (Mac)`;
   const asked = (cur?.context?.asked as string | undefined) ?? null;
-  const base = { where: "mac", cwd: e.cwd ?? null, session: sid, last_active: now };
+  // A scheduled task started this session. Kevin didn't ask in the moment and isn't watching it.
+  const auto = cur?.context?.auto === "1" || isAutoRun(asked) || (ev === "UserPromptSubmit" && isAutoRun(e.prompt));
+  const base = { where: "mac", cwd: e.cwd ?? null, session: sid, last_active: now, ...(auto ? { auto: "1" } : {}) };
+  const runName = `Scheduled run in ${name}`;
 
   const upsert = async (kind: string, status: string, title: string, ctx: Record<string, unknown>, summary: string | null) => {
     await db`
@@ -101,7 +107,7 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
     const p = clip(r.text ? (r.relayed ? `From another session: ${r.text}` : r.text) : "", 400);
     if (!p) return { ok: true, did: "skipped markup-only prompt" };
     // Kevin just answered or asked: Claude owes him now. Clear any open question.
-    await upsert("they_owe", "waiting", clip(p, 90), { asked: p, needs: "", next: `${AG} is working on it`, mac_ask: null, ...(cur ? { change: `You asked: ${clip(p, 120)}`, change_at: now } : {}) }, null);
+    await upsert("they_owe", "waiting", auto ? runName : clip(p, 90), { asked: p, needs: "", next: `${AG} is working on it`, mac_ask: null, ...(cur ? { change: `You asked: ${clip(p, 120)}`, change_at: now } : {}) }, null);
     return { ok: true, did: "working" };
   }
 
@@ -122,7 +128,7 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
       return { ok: true, did: "question (held)", hold: { key, at: now, kind: "question", loopId: row.id } };
     }
     // A finished turn with no question: Claude delivered. Show it under Handled as Claude's own work.
-    if (!cur) await upsert("they_owe", "waiting", asked ? clip(asked, 90) : `Session in ${name}`, {}, null);
+    if (!cur) await upsert("they_owe", "waiting", auto ? runName : asked ? clip(asked, 90) : `Session in ${name}`, {}, null);
     await db`update loops set status = 'closed', closed_reason = 'finished', closed_at = now(), last_seen_at = now(),
       context = coalesce(context, '{}'::jsonb) || ${db.json({ ...base, did: firstSentences(msg) || "Finished what you asked", needs: "" } as Record<string, string>)}
       where user_id = ${USER_ID} and dedupe_key = ${key} and status <> 'dropped'`;
@@ -133,7 +139,7 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
     // About to ask for approval. Brief Me never decides it. While Kevin is away it can carry his tap to Claude Code.
     const what = toolWhat(e);
     const ask = opts.hold ? { kind: "permission", at: now, until: new Date(Date.now() + (opts.holdMs ?? 0)).toISOString(), what } : null;
-    await upsert("you_owe", "open", clip(`Approve in ${TOOL}: ${what}`, 120), {
+    await upsert("you_owe", "open", clip(auto ? `${runName} is stuck: approve ${what}` : `Approve in ${TOOL}: ${what}`, 120), {
       needs: `Approve: ${what}`, change: `${AG} asked to ${what}`, change_at: now,
       next: ask ? `${AG} waits a few minutes for your answer here, then asks on your Mac` : `${AG} is paused until you answer in ${TOOL} on your Mac`,
       ...(ask ? { mac_ask: ask } : {}),
@@ -147,13 +153,25 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
     const type = e.notification_type ?? (/permission/i.test(e.message ?? "") ? "permission_prompt" : "");
     if (!NEEDS.has(type)) return { ok: true, did: `ignored ${type || "notification"}` };
     const m = clip(e.message ?? "Claude needs you", 140);
-    const title = type === "permission_prompt" ? `Approve in Claude Code: ${m.replace(/^Claude needs your permission to /i, "")}` : `Answer Claude Code: ${m}`;
+    const bare = m.replace(/^Claude needs your permission to /i, "");
+    const title = auto ? `${runName} is stuck: ${type === "permission_prompt" ? `approve ${bare}` : m}`
+      : type === "permission_prompt" ? `Approve in Claude Code: ${bare}` : `Answer Claude Code: ${m}`;
     await upsert("you_owe", "open", clip(title, 120), { needs: m, next: `${AG} is paused until you answer in ${TOOL} on your Mac`, change: m, change_at: now }, asked ? `You asked: ${clip(asked, 200)}` : null);
     return { ok: true, did: "needs you" };
   }
 
   if (ev === "SessionEnd") {
     if (!cur || cur.status === "closed" || cur.status === "dropped") return { ok: true, did: "already closed" };
+    if (auto) {
+      // A scheduled run ends on its own. Never "you ended it": Kevin wasn't there. If it ended while
+      // waiting on a prompt, it didn't finish, and the brief says so (lib/compose.ts claudeWork).
+      const needs = cur.status === "open" ? String(cur.context?.needs ?? "").trim() : "";
+      await db`update loops set status = 'closed', closed_at = now(),
+        closed_reason = ${needs ? `Scheduled run ended before finishing (waiting for: ${clip(needs, 100)})` : "Scheduled run ended"},
+        context = coalesce(context, '{}'::jsonb) || ${db.json(needs ? { stuck: needs, auto: "1" } : { auto: "1" })}
+        where id = ${cur.id}`;
+      return { ok: true, did: "scheduled run ended" };
+    }
     // Kevin closed it himself, so it reads as his doing, never as something Brief Me did.
     await db`update loops set status = 'closed', closed_reason = ${`Done (you ended the ${TOOL} session)`}, closed_at = now()
       where id = ${cur.id}`;

@@ -61,7 +61,7 @@ File one incoming message. Reply with JSON only, no prose:
 {"bucket":"now|today|later|fyi|noise","kind":"you_owe|they_owe|prep|fyi","title":"a to-do in plain words","summary":"1-2 sentences on what was actually said","why":"one sentence on why this bucket","category":"bills|scheduling|investors|legal|team|customer|personal|admin|other","counterparty":"who it is from, short","clear":"newsletter|receipt|notification|promo|null","otp":"the code, or \"link\", or null"}
 Rules, in order: Kevin's lessons (including who and what matters), then his profile, then these. Anything from or about someone or something under ALWAYS TELL ME or PROJECTS THAT MATTER is at least today, never noise or fyi. Anything under KEEP OUT is noise unless money, legal or security is at risk.
 - now ONLY when a real person is blocked on Kevin and it can't wait a few hours, money/legal/a customer is at risk today, or a meeting in the next 2 hours changed or needs something.
-- otp: if this is a sign-in, login, two-step, verification or one-time code (or a magic sign-in / verify-your-email link) that Kevin just asked for, put the code itself (or "link") here and use bucket now. He is waiting on it and it expires in minutes. Otherwise null. A "new sign-in detected" security notice is not a code.
+- otp: if this is a sign-in, login, two-step, verification or one-time code (or a magic sign-in / verify-your-email link, or a password reset link) that Kevin just asked for, put the code itself (or "link", or "reset" for a password reset) here and use bucket now. He is waiting on it and it expires in minutes. Otherwise null. A "new sign-in detected" or "your password was changed" notice is not a code. A "we received a request to reset your password" email IS one: he almost always just asked for it.
 - Receipts, newsletters, promotions, job alerts, social notifications and automated notices are never now; usually noise.
 - Unsure between now and today: choose today. Never invent urgency or deadlines.
 - clear says whether this can leave the inbox (archived, never deleted). Set it only for bucket noise or fyi, and only for bulk or automated mail: newsletters, receipts and order/shipping notices, automated notifications, promotions. Use null for anything a real person wrote to Kevin, anything with a question or a deadline, security or account alerts, bills that need paying, and whenever unsure.
@@ -136,7 +136,7 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
   if (otp) return fileOtp(item, otp);
 
   const verdict = await classify(item);
-  if (verdict?.otp) return fileOtp(item, { code: verdict.otp === "link" ? null : verdict.otp, service: verdict.counterparty || senderName(item.from), kind: verdict.otp === "link" ? "link" : "code" });
+  if (verdict?.otp) return fileOtp(item, { code: verdict.otp === "link" || verdict.otp === "reset" ? null : verdict.otp, service: verdict.counterparty || senderName(item.from), kind: verdict.otp === "link" ? "link" : verdict.otp === "reset" ? "reset" : "code" });
   const v = verdict ?? unsortedVerdict(item);
   const note = verdict
     ? `Live ${item.provider}: ${v.bucket}`
@@ -213,13 +213,14 @@ async function fileOtp(item: Incoming, otp: Otp): Promise<{ bucket: string; loop
   const age = item.receivedAt ? Date.now() - item.receivedAt : 0;
   const fresh = age < OTP_FRESH_MS;
   const line = otpLine(otp);
+  const what = otp.kind === "reset" ? "Password reset links" : "Sign-in codes";
   const why = fresh
-    ? "Sign-in codes expire in minutes, so they always come through. Ignore it if you didn't ask for one."
+    ? `${what} expire soon, so they always come through. Ignore it if you didn't ask for one.`
     : "A sign-in code that arrived too late to be useful.";
   const [loop] = await db<{ id: string }[]>`
     insert into loops (user_id, dedupe_key, kind, title, why, summary, category, counterparty, source, source_url, urgency, status, context)
     values (${USER_ID}, ${`otp:${item.provider}:${item.msgId}`}, 'fyi', ${line}, ${why},
-            ${`${otp.service} sent a ${otp.kind === "link" ? "sign-in link" : "sign-in code"}${item.subject ? `: "${item.subject.slice(0, 120)}"` : ""}.`},
+            ${`${otp.service} sent a ${otp.kind === "link" ? "sign-in link" : otp.kind === "reset" ? "password reset link" : "sign-in code"}${item.subject ? `: "${item.subject.slice(0, 120)}"` : ""}.`},
             'admin', ${otp.service}, ${item.provider}, ${item.sourceUrl}, ${fresh ? "now" : "later"}, 'open',
             ${db.json({ otp: true, expires_at: new Date((item.receivedAt ?? Date.now()) + OTP_FRESH_MS).toISOString(), ...(item.account ? { account: item.account } : {}) })})
     on conflict (user_id, dedupe_key) do update set last_seen_at = now()
@@ -229,6 +230,6 @@ async function fileOtp(item: Incoming, otp: Otp): Promise<{ bucket: string; loop
   if (!fresh) return { bucket: "fyi", loopId: loop.id };
   // Writing a 'notified' event is what buzzes the phone (database trigger -> /api/notify). Shadow mode and cooldown don't apply.
   await db`insert into events (user_id, type, summary, reason, loop_id, source, source_url, model)
-           values (${USER_ID}, 'notified', ${line}, ${"Codes expire in minutes. Ignore it if you didn't ask for one."}, ${loop.id}, ${item.provider}, ${item.sourceUrl}, 'otp-rule')`;
+           values (${USER_ID}, 'notified', ${line}, ${`${what} expire soon. Ignore it if you didn't ask for one.`}, ${loop.id}, ${item.provider}, ${item.sourceUrl}, 'otp-rule')`;
   return { bucket: "now", loopId: loop.id, interrupted: true };
 }

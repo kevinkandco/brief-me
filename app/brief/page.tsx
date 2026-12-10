@@ -47,7 +47,7 @@ const changeOf = (first: string | undefined, last: string | undefined, since: Da
 export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string; checks?: string }> }) {
   const { v, back, log, checks } = await searchParams;
   const t = await loadToday();
-  const { profile, brief, beat, items, waitingRows, newer, filtered, sent, closedAll, versions, agentMoving, ahead, slipping, focus, time, name, away } = t;
+  const { profile, brief, beat, items, waitingRows, newer, filtered, keptEmails, sent, closedAll, versions, agentMoving, ahead, slipping, focus, time, name, away } = t;
   const onLog = log !== undefined || !!v;
 
   const tabs = (
@@ -225,8 +225,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
   // Handled quietly: everything Brief Me did or kept out, one faint line that opens to review or undo.
   const cleared = inbox?.archived.length ?? 0;
-  const quietBits = [filtered.length && `${filtered.length} kept out`, cleared && `${cleared} cleared from your inbox`, sent.length && `${plural(sent.length, "reply", "replies")} you sent`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
-  const shortBits = [filtered.length && `${filtered.length} kept out`, cleared && `${cleared} cleared`].filter(Boolean) as string[];
+  const quietBits = [keptEmails && `${plural(keptEmails, "email")} kept out`, cleared && `${cleared} cleared from your inbox`, sent.length && `${plural(sent.length, "reply", "replies")} you sent`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
+  const shortBits = [keptEmails && `${keptEmails} kept out`, cleared && `${cleared} cleared`].filter(Boolean) as string[];
   const showInbox = !!(inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length));
 
   return (
@@ -381,7 +381,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
               ) : null}
               {filtered.length ? (
                 <details>
-                  <summary><span>Kept out of your brief</span><span className="n">{filtered.length}</span></summary>
+                  <summary><span>Kept out of your brief</span><span className="n">{keptEmails}</span></summary>
                   <p className="hint">Low-signal mail I didn&apos;t bring to you. I didn&apos;t move these: they&apos;re still in your inbox. Anything I archived is listed under Inbox above.</p>
                   <ul>{filtered.map((h, i) => <li key={i}>{h.summary.replace(/\.$/, "")}<small>{clock(h.created_at)}</small></li>)}</ul>
                 </details>

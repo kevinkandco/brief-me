@@ -10,7 +10,7 @@ import { sql, USER_ID } from "./db";
  */
 
 export type FocusMark = { rank?: number; why?: string; at?: string };
-export type TimeBucket = { label: string; hours: number; always?: boolean };
+export type TimeBucket = { label: string; hours: number; always?: boolean; unseen?: boolean };
 export type TimeSpent = { summary: string; since: string | null; buckets: TimeBucket[]; at: string };
 
 const FRESH_FOCUS_H = 26;
@@ -54,8 +54,9 @@ export async function latestTime(): Promise<TimeSpent | null> {
   let data: { since?: string; buckets?: TimeBucket[] } = {};
   try { data = JSON.parse(r.reason ?? "{}"); } catch { /* keep the sentence alone */ }
   const buckets = (Array.isArray(data.buckets) ? data.buckets : [])
-    .filter((b) => b && typeof b.label === "string" && Number.isFinite(Number(b.hours)))
-    .map((b) => ({ label: b.label, hours: Math.max(0, Number(b.hours)), always: !!b.always }))
+    // hours null = the check-in couldn't see where that work happens. Shown as "can't see", never as none.
+    .filter((b) => b && typeof b.label === "string" && (b.hours === null || Number.isFinite(Number(b.hours))))
+    .map((b) => ({ label: b.label, hours: b.hours === null ? 0 : Math.max(0, Number(b.hours)), always: !!b.always, unseen: b.hours === null }))
     .slice(0, 6);
   return { summary: r.summary, since: data.since ?? null, buckets, at: new Date(r.created_at).toISOString() };
 }
@@ -68,10 +69,11 @@ export async function saveFocus(input: {
   line: string; spoken?: string | null;
   items: { loop_id: string; rank: number; why: string }[];
   slipping?: { loop_id: string; why: string; days?: number | null }[];
-  time?: { summary: string; since?: string | null; buckets: TimeBucket[] } | null;
+  time?: { summary: string; since?: string | null; buckets: { label: string; hours: number | null; always?: boolean }[] } | null;
 }) {
   const db = sql();
   const at = new Date().toISOString();
+  const time = input.time ? await withMacTime(input.time).catch(() => input.time!) : null;
   const ids = input.items.map((i) => i.loop_id);
   const slipIds = (input.slipping ?? []).map((s) => s.loop_id);
   await db.begin(async (tx) => {
@@ -88,10 +90,42 @@ export async function saveFocus(input: {
       }
     }
     await tx`insert into events (user_id, type, summary, reason) values (${USER_ID}, 'focus', ${input.line}, ${input.spoken ?? null})`;
-    if (input.time) {
-      await tx`insert into events (user_id, type, summary, reason) values (${USER_ID}, 'time', ${input.time.summary},
-               ${JSON.stringify({ since: input.time.since ?? null, buckets: input.time.buckets })})`;
+    if (time) {
+      await tx`insert into events (user_id, type, summary, reason) values (${USER_ID}, 'time', ${time.summary},
+               ${JSON.stringify({ since: time.since ?? null, buckets: time.buckets })})`;
     }
   });
-  return { focus: ids.length, slipping: slipIds.length, time: !!input.time };
+  return { focus: ids.length, slipping: slipIds.length, time: !!time, time_saved: time };
+}
+
+type TimeIn = { summary: string; since?: string | null; buckets: { label: string; hours: number | null; always?: boolean }[] };
+const tw = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !["the", "and", "a", "of"].includes(w));
+const hrs = (h: number) => (h >= 10 ? `${Math.round(h)}h` : `${Math.round(h * 2) / 2}h`);
+
+/**
+ * The check-in can't see Claude Code on the Mac, so its time picture under-counts whatever Kevin does
+ * there (the Sound deck, Dec 10: "almost none" vs ~15 hours). Fold in the hook-measured hours
+ * (lib/timespent.ts): a bucket for that project never shows less than the Mac alone, and a project
+ * missing from the buckets is added. If that changes the picture, the sentence is rewritten from the numbers.
+ */
+export async function withMacTime(t: TimeIn): Promise<TimeIn> {
+  const { macClaudeTime } = await import("./timespent");
+  const sinceD = t.since && Number.isFinite(new Date(t.since).getTime()) ? new Date(t.since) : new Date(Date.now() - 3 * 86_400_000);
+  const mac = (await macClaudeTime(sinceD)).filter((m) => m.hours >= 0.5 && !m.project.startsWith("Other"));
+  if (!mac.length) return t;
+  const buckets = t.buckets.map((b) => ({ ...b }));
+  let changed = false;
+  for (const m of mac) {
+    const mw = tw(m.project);
+    const b = buckets.find((x) => { const bw = tw(x.label); return mw.every((w) => bw.includes(w)) && bw.length <= mw.length + 1; });
+    if (b) { if ((b.hours ?? 0) + 0.25 < m.hours) { b.hours = m.hours; changed = true; } }
+    else if (buckets.length < 6) { buckets.push({ label: m.project, hours: m.hours }); changed = true; }
+  }
+  if (!changed) return t;
+  buckets.sort((a, b) => (b.hours ?? -1) - (a.hours ?? -1));
+  const since = sinceD.toLocaleDateString("en-US", { weekday: "long", timeZone: "America/Los_Angeles" });
+  const top = buckets.filter((b) => (b.hours ?? 0) >= 1).slice(0, 3).map((b) => `${b.label} about ${hrs(b.hours!)}`);
+  const thin = buckets.filter((b) => b.always && b.hours !== null && b.hours < 1).map((b) => b.label);
+  const summary = `Since ${since}: ${top.join(", ") || "not much I can see"}.${thin.length ? ` ${thin.join(" and ")} got little time, and ${thin.length === 1 ? "it's" : "both are"} marked Always.` : ""}`;
+  return { ...t, buckets, summary: summary.slice(0, 200) };
 }

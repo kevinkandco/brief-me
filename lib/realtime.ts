@@ -2,6 +2,8 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getProfile, sql, USER_ID } from "./db";
 import { archiveSenders, considerCleanup } from "./cleanup";
 import { detectOtp, otpLine, OTP_FRESH_MS, senderName, type Otp } from "./otp";
+import { pipeline } from "./pipeline";
+import { hit, ruleFor, sensitive } from "./rules";
 
 /**
  * Real-time path. Gmail (Pub/Sub watch) and Slack (Events API) push new messages here.
@@ -160,7 +162,26 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
   const otp = detectOtp(item);
   if (otp) return fileOtp(item, otp);
 
-  const verdict = await classify(item);
+  // Code-first pipeline (cost plan Phase 2): a rule can settle a message with no model call, and a
+  // "matters" rule keeps it at today or above. Agent mode keeps the old path exactly.
+  const mode = await pipeline();
+  const rule = mode === "code" ? await ruleFor(bareFrom(item.from)).catch(() => null) : null;
+  const touchy = sensitive(`${item.subject ?? ""} ${item.text.slice(0, 600)}`);
+  let verdict: Verdict | null;
+  if (rule?.verdict === "noise" && !touchy) {
+    verdict = {
+      bucket: "noise", kind: "fyi", title: item.subject ? `Read: ${item.subject.slice(0, 120)}` : `Message from ${senderName(item.from)}`,
+      summary: (item.text || item.subject || "").replace(/\s+/g, " ").slice(0, 240), why: `Rule: ${rule.evidence ?? "kept out"}`,
+      category: "other", counterparty: senderName(item.from), clear: null, score: 10, reasons: [{ pts: 10, text: rule.evidence ?? "A rule you can undo on What I've learned" }],
+    };
+    await hit(rule.id);
+  } else {
+    verdict = await classify(item);
+    if (verdict && rule?.verdict === "matters" && !["now", "today"].includes(verdict.bucket)) {
+      verdict = { ...verdict, bucket: "today", kind: verdict.kind === "fyi" ? "you_owe" : verdict.kind, why: `${verdict.why} (${rule.evidence ?? "Someone who matters"})`, score: Math.max(60, Number(verdict.score) || 0) };
+      await hit(rule.id);
+    }
+  }
   if (verdict?.otp) return fileOtp(item, { code: verdict.otp === "link" || verdict.otp === "reset" ? null : verdict.otp, service: verdict.counterparty || senderName(item.from), kind: verdict.otp === "link" ? "link" : verdict.otp === "reset" ? "reset" : "code" });
   const v = verdict ?? unsortedVerdict(item);
   await remember(item, v).catch((e) => console.error("remember", (e as Error).message));
@@ -206,11 +227,24 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
     returning id`;
   await db`update seen_messages set bucket = ${v.bucket}, loop_id = ${loop.id} where user_id = ${USER_ID} and provider = ${item.provider} and msg_id = ${item.msgId}`;
 
+  // Escalate to the batched judge (lib/judge.ts): anything that might be now or today, anyone who matters,
+  // anything the sorter wasn't sure of, and anything it couldn't sort at all.
+  if (mode !== "agent") {
+    const score = clampScore(v.score, v.bucket);
+    const escalate = !verdict || v.bucket === "now" || v.bucket === "today" || rule?.verdict === "matters" || (score >= 40 && score <= 75);
+    if (escalate) await db`update loops set context = coalesce(context, '{}'::jsonb) || ${db.json({ judge: "pending", judge_from: verdict ? FAST_MODEL : "unsorted" })} where id = ${loop.id}`;
+  }
+
   if (v.bucket !== "now") return { bucket: v.bucket, loopId: loop.id };
   return { bucket: "now", loopId: loop.id, interrupted: await maybeInterrupt(loop.id, v, item) };
 }
 
 async function maybeInterrupt(loopId: string, v: Verdict, item: Incoming): Promise<boolean> {
+  return interrupt(loopId, `${v.counterparty || item.from}: ${v.title}`, v.why, item.provider, item.sourceUrl, FAST_MODEL);
+}
+
+/** Buzz Kevin's phone for this loop, under the usual rules: never twice for one loop, cooldown, shadow mode. */
+export async function interrupt(loopId: string, line: string, why: string, source: string | null, sourceUrl: string | null, model: string): Promise<boolean> {
   const db = sql();
   const profile = await getProfile();
   const [prior] = await db`select 1 from events where user_id = ${USER_ID} and type in ('notified','would_interrupt') and loop_id = ${loopId} limit 1`;
@@ -218,15 +252,14 @@ async function maybeInterrupt(loopId: string, v: Verdict, item: Incoming): Promi
   const cooldownMs = (profile.cooldown_minutes ?? 30) * 60_000;
   if (profile.last_notified_at && Date.now() - new Date(profile.last_notified_at).getTime() < cooldownMs) return false;
 
-  const line = `${v.counterparty || item.from}: ${v.title}`;
   if (profile.shadow_mode) {
     await db`insert into events (user_id, type, summary, reason, loop_id, source, source_url, model)
-             values (${USER_ID}, 'would_interrupt', ${line}, ${v.why}, ${loopId}, ${item.provider}, ${item.sourceUrl}, ${FAST_MODEL})`;
+             values (${USER_ID}, 'would_interrupt', ${line}, ${why}, ${loopId}, ${source}, ${sourceUrl}, ${model})`;
     return false;
   }
   // Writing a 'notified' event is what buzzes the phone: a database trigger calls /api/notify.
   await db`insert into events (user_id, type, summary, reason, loop_id, source, source_url, model)
-           values (${USER_ID}, 'notified', ${line}, ${v.why}, ${loopId}, ${item.provider}, ${item.sourceUrl}, ${FAST_MODEL})`;
+           values (${USER_ID}, 'notified', ${line}, ${why}, ${loopId}, ${source}, ${sourceUrl}, ${model})`;
   await db`update profiles set last_notified_at = now() where user_id = ${USER_ID}`;
   return true;
 }

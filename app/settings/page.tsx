@@ -2,7 +2,8 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
-import { editLesson, forget, saveCleanupMode, saveLater, saveProfile, savePrepLead, saveSchedule, teach, testAlert } from "../actions";
+import { editLesson, forget, saveCleanupMode, saveLater, savePipeline, saveProfile, savePrepLead, saveSchedule, teach, testAlert } from "../actions";
+import { pipeline } from "@/lib/pipeline";
 import { laterDefaults } from "@/lib/later";
 import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
@@ -71,6 +72,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const music = await getMusic().catch(() => null);
   const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => []), slackStatusCheck().catch(() => "no_token" as const)]);
   const profile = await getProfile();
+  const sorting = await pipeline().catch(() => "agent" as const);
   const prepLead = profile.prep_lead_min === undefined ? 10 : profile.prep_lead_min;
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
   const lessons = (await getLessons()).filter((l) => l.source !== "knowledge");
@@ -283,6 +285,15 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <form action={saveProfile} className="sched">
                   <div className="row"><label><input type="checkbox" name="shadow_mode" defaultChecked={profile.shadow_mode} /> Shadow mode: log what I would have sent, but don&apos;t buzz</label></div>
                   <div className="row"><label>At most one alert every <input type="number" name="cooldown_minutes" defaultValue={profile.cooldown_minutes} min={5} style={{ width: 72 }} /> minutes</label></div>
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
+
+              <Row label="Sorting" value={sorting === "code" ? "In code, Claude judges what's new" : sorting === "shadow" ? "Testing the code path" : "Claude check-in"} id="sorting">
+                <form action={savePipeline} className="sched">
+                  <label className="opt"><input type="radio" name="pipeline" value="agent" defaultChecked={sorting === "agent"} /><span><b>Claude check-in</b><small>A full Claude session reads and judges everything a few times a day and when new mail needs it. The most expensive way.</small></span></label>
+                  <label className="opt"><input type="radio" name="pipeline" value="shadow" defaultChecked={sorting === "shadow"} /><span><b>Test the code path</b><small>Same as above, and the code path judges the same items next to it without changing anything, so the two can be compared.</small></span></label>
+                  <label className="opt"><input type="radio" name="pipeline" value="code" defaultChecked={sorting === "code"} /><span><b>In code</b><small>Mail and calendar are sorted in code and by small models, Sonnet judges what matters every few minutes, and the Claude check-in only reads your other apps a few times a day.</small></span></label>
                   <button className="primary" type="submit">Save</button>
                 </form>
               </Row>

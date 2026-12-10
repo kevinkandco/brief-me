@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { answerGuess, answerQuickCheck, undoLesson } from "../actions";
+import { answerGuess, answerQuickCheck, toggleRule, undoLesson } from "../actions";
 import { Sure } from "../quickcheck";
 import type { Pick, QuickCheck } from "@/lib/firewall";
 import type { Guess } from "@/lib/learn";
@@ -154,6 +154,31 @@ export function LearnedList({ items }: { items: { id: string; rule: string; from
           ))}
         </ul>
       ) : <p className="qc-note">Nothing new this week. Triage and the questions above are how I pick things up.</p>}
+    </section>
+  );
+}
+
+/** Rules settled in code with no model (lib/rules.ts). Each has an undo, and an undone rule is never re-learned. */
+export function CodeRules({ items }: { items: { id: string; match: string; verdict: string; why: string; active: boolean; hits: number }[] }) {
+  const [on, setOn] = useState<Record<string, boolean>>(() => Object.fromEntries(items.map((i) => [i.id, i.active])));
+  const [, start] = useTransition();
+  const live = items.filter((i) => on[i.id]).length;
+  return (
+    <section className="lq-list" id="code-rules">
+      <div className="lq-list-h"><span className="qc-eyebrow">Rules I follow without asking a model · {live}</span></div>
+      <ul>
+        {items.map((r) => (
+          <li key={r.id} style={on[r.id] ? undefined : { opacity: 0.55 }}>
+            <span className="lq-r">
+              <span className="t">{r.verdict === "noise" ? `Keep out mail from ${r.match}` : `Mail from ${r.match} always makes the brief`}</span>
+              <span className="m">{r.why}{r.hits ? ` · used ${r.hits} ${r.hits === 1 ? "time" : "times"}` : ""}</span>
+            </span>
+            <button className="qc-link" onClick={() => { const v = !on[r.id]; setOn((o) => ({ ...o, [r.id]: v })); start(async () => { await toggleRule(r.id, v); }); }}>
+              {on[r.id] ? "Undo" : "Turn back on"}
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

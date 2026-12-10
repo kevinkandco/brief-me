@@ -771,6 +771,22 @@ export async function fyiArchive(id: string) { return fyiSafe(() => fyi.archiveO
 export async function fyiReview(id: string, call: "right" | "wanted") { return fyiSafe(() => fyi.review(id, call)); }
 export async function fyiLike(id: string, scope: "sender" | "kind") { return fyiSafe(() => fyi.likeThis(id, scope)); }
 
+/** Settings > Sorting: which system sorts the day (the Phase 2 kill switch). */
+export async function savePipeline(formData: FormData) {
+  const { setPipeline } = await import("@/lib/pipeline");
+  const v = String(formData.get("pipeline") ?? "");
+  if (v !== "agent" && v !== "shadow" && v !== "code") return;
+  await setPipeline(v);
+  revalidatePath("/settings");
+}
+
+/** /learn: turn a code rule off (undo) or back on. */
+export async function toggleRule(id: string, active: boolean) {
+  const { setRule } = await import("@/lib/rules");
+  await setRule(id, active);
+  revalidatePath("/learn");
+}
+
 /* Meeting prep (app/prep.tsx) */
 export async function openPrepAction(id: string) {
   const { prep } = await import("@/lib/prep");

@@ -194,7 +194,7 @@ export async function suggestBlocks(shape: DayShape | null, held: Held[] = []): 
       continue;
     }
     picks ??= await focusPicks(len).catch(() => []);
-    const options: Option[] = picks.slice(0, 3).map((p) => ({ key: p.key, title: p.title, sub: [p.why?.split(". ")[0]?.replace(/\.$/, ""), p.source].filter(Boolean).join(" · ") || null, minutes: p.minutes ?? null, url: p.url }));
+    const options: Option[] = picks.slice(0, 3).map((p) => ({ key: p.key, title: p.title, sub: [p.why?.split(". ")[0]?.replace(/\.$/, ""), p.project, p.source].filter(Boolean).join(" · ") || null, minutes: p.minutes ?? null, url: p.url }));
     const top = options[0];
     out.push({ start: s, end: e, mode: "focus", title: len >= 90 ? `${Math.round(len / 30) / 2} free hours` : len >= 55 ? "Free hour" : `Free ${len} min`, detail: top ? `good for ${top.title.length > 42 ? "your top pick" : top.title.replace(/^\w/, (c) => c.toLowerCase())}` : "a clear stretch", options });
   }

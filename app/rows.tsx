@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
+import { foldAway, isLeaving } from "./motion";
 import { answerClaudeCode, chooseCard, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg } from "@/lib/original";
@@ -734,7 +735,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const defaults = laterDefaults(laterPrefs);
 
   const act = (it: RowItem, action: string, snooze?: string, lesson?: string, label?: string) => {
-    setGone((g) => ({ ...g, [it.id]: action }));
+    if (isLeaving(it.id)) return;
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: action })));
     // In the panel, acting on an item moves on to the next one (Paper PaZ); the panel closes after the last.
     setOpen((o) => {
       if (o !== it.id) return null;
@@ -764,7 +766,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     start(async () => {
       const s2 = await sendNow(it.id, it.draft_text!, to, all);
       if (s2.ok) {
-        setGone((g) => ({ ...g, [it.id]: "sent" }));
+        foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
         setToast(it.source === "claude" ? `Sent "${short(it.draft_text!)}" to Claude` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
       } else { sentOnce.current.delete(it.id); setToast(s2.error ?? "Didn't send"); }
       setTimeout(() => setToast(null), 2600);
@@ -1014,7 +1016,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       {live.map((it) => {
         const isOpen = open === it.id;
         return (
-          <li key={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "sel" : ""}`}>
+          <li key={it.id} data-row={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "sel" : ""}`}>
             <button className="cbx" aria-label={`Mark "${it.title}" done`} title="Mark done" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")} />
             <div className="body">
               <button className="head" onClick={() => { setOpen(isOpen ? null : it.id); setMenu(null); setReplying(null); }} aria-haspopup="dialog" aria-expanded={isOpen}>

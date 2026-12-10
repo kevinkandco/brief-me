@@ -30,6 +30,9 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
+  // Ending the mode: everything but the button settles back while the brief loads, so the tap reads as taken.
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => { if (!leaving) return; const t = setTimeout(() => setLeaving(false), 8000); return () => clearTimeout(t); }, [leaving]);
   const focus = mode === "focus";
   const left = until ? new Date(until).getTime() - now : null;
   // When the time runs out with the app open, come back online: close out the mode, refresh the brief and open it.
@@ -53,7 +56,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
   const night = (mode === "away" || mode === "offline") && evening;
   const waitFor = mode === "focus" ? (until ? untilLabel! : "focus ends") : (mode === "offline" || mode === "away") && untilLabel ? untilLabel : "you're back";
   return (
-    <div className={`guard m-${mode}${stage !== "idle" ? " peeking" : ""}`}>
+    <div className={`guard m-${mode}${stage !== "idle" ? " peeking" : ""}${leaving ? " leaving" : ""}`}>
       <Scene mode={mode} />
       <div className="g-veil" />
       <div className="g-in">
@@ -68,7 +71,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
         <div className="g-acts">
           <div className="g-pair">
             <HoldButton mode={mode} start={start} stop={stop} />
-            <form action={setMode}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>
+            <form action={setMode} onSubmit={() => setLeaving(true)}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>
           </div>
           {/* Extend only makes sense for a timed mode; "until I return" has no end time to push. */}
           {focus && until ? (

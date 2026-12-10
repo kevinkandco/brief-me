@@ -12,7 +12,8 @@ export async function GET(req: NextRequest) {
   const signedIn = !!readSession(req.cookies.get(SESSION_COOKIE)?.value);
   const existing = await getIntegration<{ refresh_token?: string }>("google").catch(() => null);
   if (!signedIn && existing?.refresh_token && !keyMatches(req.nextUrl.searchParams.get("key"))) {
-    return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent("/settings")}`, req.url));
+    // After signing in, carry on with the connect (it used to stop at Settings, so the reconnect never happened).
+    return NextResponse.redirect(new URL(`/login?next=${encodeURIComponent(`/api/google/connect${req.nextUrl.search}`)}`, req.url));
   }
   // Signed state instead of a cookie: Google returns to the vercel.app callback, which may not be the host that started this.
   const state = `g.${sign("gconnect", { o: req.nextUrl.origin }, 600)}`;

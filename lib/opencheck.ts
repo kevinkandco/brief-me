@@ -16,7 +16,14 @@ export const CODE_STALE_MIN = 240;
 export const canFire = () => !!process.env.CHECKIN_FIRE_TOKEN;
 
 /** POST the routine's fire URL, after claiming an events row so two callers can't fire twice. */
-export async function fireCheckin(summary: "gate" | "open-check" | "send-now", reason?: string): Promise<boolean> {
+/**
+ * The text a delivery-only fire sends with the run (the routines API passes it next to the saved prompt).
+ * PROMPT.md sends such a run to DELIVER.md: deliver what Kevin confirmed, no sweep. A full sweep costs about
+ * $1.70; three of five runs on Dec 10 were only delivering one confirmed reply.
+ */
+export const DELIVERY_TEXT = "DELIVERY ONLY. The Brief Me app fired this run to deliver things Kevin already confirmed in the app (replies, task check-offs, captures, queued agents). Follow skill/checkin/DELIVER.md, not the full check-in.";
+
+export async function fireCheckin(summary: "gate" | "open-check" | "send-now", reason?: string, text?: string): Promise<boolean> {
   if (!canFire()) return false;
   const db = sql();
   const [claim] = await db<{ created_at: Date }[]>`insert into events (user_id, type, summary, reason) values (${USER_ID}, 'run', ${summary}, ${reason ?? null}) returning created_at`;
@@ -29,7 +36,7 @@ export async function fireCheckin(summary: "gate" | "open-check" | "send-now", r
         "anthropic-beta": "experimental-cc-routine-2026-04-01",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({}),
+      body: JSON.stringify(text ? { text } : {}),
     });
     if (!r.ok) throw new Error(`fire ${r.status}`);
     return true;
@@ -38,6 +45,17 @@ export async function fireCheckin(summary: "gate" | "open-check" | "send-now", r
     await db`delete from events where user_id = ${USER_ID} and type = 'run' and summary = ${summary} and created_at = ${claim.created_at}`.catch(() => {});
     return false;
   }
+}
+
+/**
+ * When the last run of any kind finished: a sweep sets last_run_at, a delivery-only run (DELIVER.md) leaves
+ * last_run_at alone, so the next sweep still reads everything since the last sweep, and logs 'Delivery: ...'.
+ */
+export async function lastFinish(): Promise<Date | null> {
+  const [r] = await sql()<{ at: Date | null }[]>`
+    select greatest((select last_run_at from profiles where user_id = ${USER_ID}),
+                    (select max(created_at) from events where user_id = ${USER_ID} and type = 'run' and summary like 'Delivery:%')) as at`;
+  return r?.at ? new Date(r.at) : null;
 }
 
 export async function lastRun(): Promise<Date | null> {
@@ -77,9 +95,9 @@ export async function fireNow(): Promise<boolean> {
   const [recent] = await sql()<{ created_at: Date }[]>`
     select created_at from events where user_id = ${USER_ID} and type = 'run' and summary in ('send-now', 'open-check', 'gate')
     and created_at > now() - interval '2 minutes' order by created_at desc limit 1`;
-  const last = await lastRun();
+  const last = await lastFinish();
   if (recent && !(last && last > new Date(recent.created_at))) return true;
-  return fireCheckin("send-now");
+  return fireCheckin("send-now", "delivery", DELIVERY_TEXT);
 }
 
 /**
@@ -91,7 +109,7 @@ export async function missedDeliveries(): Promise<number> {
   const db = sql();
   const [f] = await db<{ at: Date | null }[]>`
     select max(created_at) as at from events where user_id = ${USER_ID} and type = 'run' and summary in ('send-now', 'open-check', 'gate')`;
-  const last = await lastRun();
+  const last = await lastFinish();
   const fired = f?.at ? new Date(f.at) : null;
   if (fired && !(last && last > fired)) return 0; // a run is in flight; let it finish
   const since = (fired ?? new Date(0)).toISOString();

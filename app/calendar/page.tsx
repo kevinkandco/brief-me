@@ -95,7 +95,7 @@ export default async function CalendarPage() {
       {groups.map(([label, rows]) => rows.length ? <section key={label} className="lg"><div className="lg-h"><span>{label}</span></div><ul className="lg-list">{rows.map(row)}</ul></section> : null)}
       {day.connected && !day.rows.length ? <p className="lp-empty">Nothing on your calendar today.</p> : null}
       {day.tomorrowLine ? <p className="lp-tom">{day.tomorrowLine}</p> : null}
-      <p className="lp-foot">{day.canWrite ? "Blocks go on your Google Calendar as busy. Focus or Away starts by itself; delete the event to cancel." : <>Blocks are held here and start by themselves. <a href="/api/google/connect">Reconnect Google</a> once to put them on your calendar too.</>}</p>
+      <p className="lp-foot">{day.canWrite ? "Blocks go on each connected Google calendar as busy. Focus or Away starts by itself; delete the event from any of them to cancel." : <>Blocks are held here and start by themselves. <a href="/api/google/connect">Reconnect Google</a> once to put them on your calendar too.</>}</p>
     </main>
   );
 }

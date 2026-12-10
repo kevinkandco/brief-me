@@ -82,7 +82,7 @@ export function BlockMenu({ slot, canWrite, label = "Block it", compact = false 
           </button>
           <Link role="menuitem" className="bm-i" href="/calendar"><Icon name="calendar" size={14} /><span className="bm-t"><b>Another time…</b><small>Pick from today on Calendar</small></span></Link>
           <p className="bm-foot">
-            {canWrite ? "Puts a busy event on your calendar so nobody books over it." : "Held here. Reconnect Google once and it goes on your calendar too."} The mode starts by itself at {hm(slot.start)}. Delete the event to cancel.
+            {canWrite ? "Puts a busy event on each of your calendars so nobody books over it." : "Held here. Reconnect Google once and it goes on your calendar too."} The mode starts by itself at {hm(slot.start)}. Delete the event to cancel.
           </p>
           {err ? <p className="bm-err">{err}</p> : null}
         </div>

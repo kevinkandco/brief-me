@@ -26,6 +26,23 @@ export async function calendarWriter(): Promise<string | null> {
   return hit?.provider ?? null;
 }
 
+/** Every Google account that lets Brief Me write calendar events: a block goes on all of them. */
+export async function calendarWriters(): Promise<string[]> {
+  const rows = await sql()<{ provider: string; scope: string | null }[]>`
+    select provider, data->>'scope' as scope from integrations where user_id = ${USER_ID} and (provider = 'google' or provider like 'google:%')
+    order by (provider <> 'google'), provider`.catch(() => []);
+  return rows.filter((r) => (r.scope ?? "").split(" ").includes(CAL_WRITE)).map((r) => r.provider);
+}
+
+/** The calendar events behind a block. One event is a plain id; several are stored as JSON [{acct,id}]. */
+type CalEvent = { acct: string; id: string };
+function eventsOf(h: { event_id: string | null; acct: string | null }): CalEvent[] {
+  if (!h.event_id) return [];
+  if (h.event_id.startsWith("[")) { try { return JSON.parse(h.event_id) as CalEvent[]; } catch { return []; } }
+  return h.acct ? [{ acct: h.acct, id: h.event_id }] : [];
+}
+const eventUrl = (id: string) => `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`;
+
 const label = (mode: BlockMode, title: string | null) => (mode === "focus" ? `Focus${title ? `: ${title}` : ""}` : title ? `Away: ${title}` : "Away, off your phone");
 
 /** Put a block on the calendar (when allowed) and remember it, so the mode starts on time. */
@@ -33,10 +50,10 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
   if (!(b.end.getTime() > b.start.getTime())) return { ok: false as const, error: "That time has no length" };
   if (b.end.getTime() < Date.now()) return { ok: false as const, error: "That time has passed" };
   const title = b.title?.trim().slice(0, 140) || null;
-  const acct = await calendarWriter();
-  let event_id: string | null = null;
+  const accts = await calendarWriters();
+  const made: CalEvent[] = [];
   let calendarError: string | null = null;
-  if (acct) {
+  await Promise.all(accts.map(async (acct) => {
     try {
       const res = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
         method: "POST",
@@ -49,15 +66,17 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
           extendedProperties: { private: { briefme: "block", briefme_mode: b.mode } },
         }),
       });
-      if (res.ok) event_id = ((await res.json()) as { id?: string }).id ?? null;
-      else calendarError = `calendar ${res.status}`;
+      const id = res.ok ? ((await res.json()) as { id?: string }).id : null;
+      if (id) made.push({ acct, id }); else calendarError = `calendar ${res.status}`;
     } catch (e) { calendarError = (e as Error).message.slice(0, 120); }
-  }
+  }));
+  const event_id = made.length > 1 ? JSON.stringify(made) : made[0]?.id ?? null;
+  const acct = made[0]?.acct ?? null;
   const [row] = await sql()<{ id: string }[]>`
     insert into blocks (user_id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct)
-    values (${USER_ID}, ${b.mode}, ${b.start}, ${b.end}, ${title}, ${b.task_key ?? null}, ${b.task_url ?? null}, ${event_id}, ${event_id ? acct : null})
+    values (${USER_ID}, ${b.mode}, ${b.start}, ${b.end}, ${title}, ${b.task_key ?? null}, ${b.task_url ?? null}, ${event_id}, ${acct})
     returning id`;
-  return { ok: true as const, id: row.id, onCalendar: !!event_id, calendarError, needsAccess: !acct };
+  return { ok: true as const, id: row.id, onCalendar: made.length > 0, calendars: made.length, calendarError, needsAccess: accts.length === 0 };
 }
 
 type BlockRow = { id: string; mode: BlockMode; starts_at: Date; ends_at: Date; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null };
@@ -73,17 +92,24 @@ export async function heldToday(now = new Date()): Promise<Held[]> {
   return rows.map(toHeld).filter((h) => new Date(h.start).toLocaleDateString("en-CA", { timeZone: TZ }) === today || new Date(h.start).getTime() <= now.getTime());
 }
 
-async function eventStillThere(h: Held): Promise<boolean> {
-  if (!h.event_id || !h.acct) return true;
+async function oneStillThere(e: CalEvent): Promise<boolean> {
   try {
-    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(h.event_id)}`, {
-      headers: { Authorization: `Bearer ${await accessToken(h.acct)}` }, signal: AbortSignal.timeout(3000),
-    });
+    const res = await fetch(eventUrl(e.id), { headers: { Authorization: `Bearer ${await accessToken(e.acct)}` }, signal: AbortSignal.timeout(3000) });
     if (res.status === 404 || res.status === 410) return false;
     if (!res.ok) return true;
-    const e = (await res.json()) as { status?: string };
-    return e.status !== "cancelled";
+    return ((await res.json()) as { status?: string }).status !== "cancelled";
   } catch { return true; }
+}
+
+/** False when Kevin deleted the block's event from any of his calendars: that cancels it everywhere. */
+async function eventStillThere(h: Held): Promise<boolean> {
+  const evs = eventsOf(h);
+  if (!evs.length) return true;
+  return (await Promise.all(evs.map(oneStillThere))).every(Boolean);
+}
+
+async function deleteEvents(h: { event_id: string | null; acct: string | null }) {
+  await Promise.all(eventsOf(h).map(async (e) => fetch(eventUrl(e.id), { method: "DELETE", headers: { Authorization: `Bearer ${await accessToken(e.acct)}` } }).catch(() => null)));
 }
 
 /**
@@ -101,6 +127,7 @@ export async function startDueBlock(now = new Date()): Promise<Held | null> {
     returning id`.catch(() => []);
   if (!claimed) return null;
   if (!(await eventStillThere(due))) {
+    await deleteEvents(due);
     await db`update blocks set cancelled_at = now() where id = ${due.id}`.catch(() => null);
     return null;
   }
@@ -122,11 +149,7 @@ export async function startDueBlock(now = new Date()): Promise<Held | null> {
 export async function cancelBlock(id: string) {
   const [r] = await sql()<BlockRow[]>`select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks where id = ${id} and user_id = ${USER_ID}`;
   if (!r) return { ok: false };
-  if (r.event_id && r.acct) {
-    await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(r.event_id)}`, {
-      method: "DELETE", headers: { Authorization: `Bearer ${await accessToken(r.acct)}` },
-    }).catch(() => null);
-  }
+  await deleteEvents(r);
   await sql()`update blocks set cancelled_at = now() where id = ${id}`;
   return { ok: true };
 }

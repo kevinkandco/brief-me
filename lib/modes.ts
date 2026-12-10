@@ -79,7 +79,7 @@ export async function callAfter(until: Date): Promise<CalEvent | null> {
 
 // ---- What you're working on -------------------------------------------------------------------------
 
-export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null };
+export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null; project?: string | null };
 export type Working = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; at: string; done?: string[]; owns?: string[] };
 
 const SOURCE: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", sunsama: "Sunsama", calendar: "Calendar", claude: "Claude", capture: "You said" };
@@ -95,20 +95,34 @@ export async function focusPicks(minutes: number | null): Promise<Pick[]> {
   const picks: Pick[] = rows.map((r) => ({ key: `loop:${r.id}`, loop_id: r.id, title: r.title, why: r.why, source: srcName(r.source), url: r.source_url, rank: r.rank }));
   if (picks.length < 3) {
     const seen = new Set(picks.map((p) => p.title.toLowerCase()));
+    const meetings = await meetingTitlesToday();
     for (const plan of await todaysPlans().catch(() => [])) {
-      const tasks = (plan.plan.tasks ?? []).filter((t) => !t.done && t.title && !seen.has(t.title.toLowerCase()));
+      // A task with a set time is already on the day (often a calendar event the task tool imported): not something to fit in.
+      const tasks = (plan.plan.tasks ?? []).filter((t) => !t.done && t.title && !seen.has(t.title.toLowerCase()) && !isMeetingTask(t, meetings));
       // Prefer what fits the window and has been put off longest.
       tasks.sort((a, b) => fits(b, minutes) - fits(a, minutes) || (b.rolled_over_days ?? 0) - (a.rolled_over_days ?? 0));
       for (const t of tasks) {
         if (picks.length >= 3) break;
         seen.add(t.title.toLowerCase());
-        const why = [t.minutes_planned && minutes && t.minutes_planned <= minutes ? `Fits in the ${minutes} minutes you have.` : null,
-          (t.rolled_over_days ?? 0) >= 3 ? `Rolled over ${t.rolled_over_days} days.` : null, t.objective ? `Part of ${t.objective}.` : null].filter(Boolean).join(" ") || null;
-        picks.push({ key: `task:${t.id ?? t.title}`, title: t.title, why, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null });
+        const why = [(t.rolled_over_days ?? 0) >= 3 ? `Rolled over ${t.rolled_over_days} days.` : null, t.objective ? `Part of ${t.objective}.` : null].filter(Boolean).join(" ") || null;
+        picks.push({ key: `task:${t.id ?? t.title}`, title: t.title, why, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null, project: t.project ?? null });
       }
     }
   }
   return picks;
+}
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+/** Titles of today's calendar events (Pacific), normalized, so imported meetings aren't offered as tasks. */
+async function meetingTitlesToday(): Promise<Set<string>> {
+  try {
+    const day = ptDate(new Date());
+    const { events } = await calendarWhileAway(new Date(`${day}T00:00:00-08:00`), new Date(`${day}T23:59:59-08:00`));
+    return new Set(events.filter((e) => !e.allDay).map((e) => norm(e.title)));
+  } catch { return new Set(); }
+}
+/** A meeting sitting in the task list: it has a set time, matches a calendar event, or reads like a booked call ("A <> B"). */
+function isMeetingTask(t: { title: string; timebox?: { start: string; end: string } | null }, meetings: Set<string>) {
+  return !!t.timebox || meetings.has(norm(t.title)) || /<>/.test(t.title);
 }
 /** The rest of today's plan after the picks, so you can reach anything else on your list from focus. */
 export async function todayRest(picks: Pick[], limit = 20): Promise<{ rest: Pick[]; more: number; source: string | null }> {

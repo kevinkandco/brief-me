@@ -1,3 +1,5 @@
+MODEL FIRST: Kevin chose Sonnet 5.5 for this task (in the routine's settings and in his own words). Before anything else, if this session has a switch_model tool and you are not already claude-sonnet-5-5, call it with model "claude-sonnet-5-5". If it's refused or missing, carry on.
+
 DELIVERY RUNS FIRST: if this run came with initial context that starts with "DELIVERY ONLY", stop reading this file here. Read skill/checkin/DELIVER.md from the same place and follow only that.
 
 CHECK-IN RUN. Follow these instructions exactly.

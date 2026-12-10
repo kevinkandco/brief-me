@@ -47,10 +47,12 @@ const len = (s: number, e: number) => dur(Math.round((e - s) / 60_000));
  * Your day, as words (Kevin, Dec 10, on the strip: "this tells me nothing"). What's left today, one line each:
  * the time, what it is, how long. Open stretches say what fits and can be blocked in one tap.
  */
+const sentence = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 export function DayList({ day }: { day: Day }) {
   const now = Date.now();
   const rows = day.rows.filter((r) => r.end > now);
-  if (!rows.length) return day.tomorrowLine ? <section className="lb dayl" id="ch-day"><div className="b-label">Tomorrow</div><p className="h2-tom">{day.tomorrowLine}</p></section> : null;
+  if (!rows.length) return day.tomorrowLine ? <section className="lb dayl" id="ch-day"><div className="b-label">Tomorrow</div><p className="h2-tom">{sentence(day.tomorrowLine.replace(/^[^:]+:\s*/, ""))}</p></section> : null;
   const meetings = rows.filter((r) => r.kind === "meeting").length;
   const free = day.shape?.freeMin ?? 0;
   return (

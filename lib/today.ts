@@ -40,11 +40,28 @@ function agentWhat(d: { status: string; task: string; plan?: { title: string; st
 
 export async function loadToday() {
   const db = sql();
-  const profile = await getProfile();
-  const [brief] = await db<Brief[]>`
-    select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
-    from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
-  const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(12), ungradedCalls(5), awayState(), trustRecord()]);
+  // Everything that doesn't depend on something else is asked for at once (the database is a round trip away).
+  const { listKnowledge, matcher } = await import("./knowledge");
+  const [profile, [brief], queue, waiting, calls, away, trust, kept, sentRaw, closed, knowledge, versions, running, timebox, score, blind, focus, time] = await Promise.all([
+    getProfile(),
+    db<Brief[]>`
+      select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
+      from briefs where user_id = ${USER_ID} order by created_at desc limit 1`,
+    getQueue(20), getWaiting(12), ungradedCalls(5), awayState(), trustRecord(),
+    // Kept out: every line, plus the email count the audio also uses (lib/kept.ts), so the two agree.
+    keptOut(),
+    db<{ summary: string; created_at: Date; loop_id: string | null }[]>`
+      select summary, created_at, loop_id from events where user_id = ${USER_ID} and type = 'handled'
+      and (summary like 'Sent your%' or summary like 'Posted your%')
+      and created_at > now() - interval '36 hours' order by created_at desc limit 40`,
+    db<{ id: string; title: string; closed_reason: string | null; source_url: string | null; counterparty: string | null; source: string | null; did: string | null; closed_at: Date }[]>`
+      select id, title, closed_reason, source_url, counterparty, source, context->>'did' as did, closed_at from loops where user_id = ${USER_ID} and status in ('closed','dropped')
+      and closed_at > now() - interval '36 hours' order by closed_at desc limit 16`,
+    listKnowledge().catch(() => []),
+    db<{ id: string; kind: string; created_at: Date; stats: { needs_you?: number; handled?: number } | null; chars: number; headline: string | null }[]>`
+      select id, kind, created_at, stats, length(coalesce(spoken_text, '')) as chars, headline from briefs where user_id = ${USER_ID} order by created_at desc limit 60`,
+    runningDispatches(), currentTimebox(), scorecard(7), nextQuickCheck(), latestFocus(), latestTime(),
+  ]);
   const beat = heartbeat(profile);
   // Claude asked something that can be answered from here: have a draft reply ready, like an email.
   after(() => draftClaudeQuestions().catch(() => 0));
@@ -64,16 +81,9 @@ export async function loadToday() {
     });
   }
 
-  const newer = brief ? await sinceBrief(brief.created_at) : [];
-  // Kept out: every line, plus the email count the audio also uses (lib/kept.ts), so the two agree.
-  const kept = await keptOut();
   const filtered = kept.rows;
   const keptEmails = kept.emails;
   // One row per reply. A loop that logged the same send more than once (the Dec 9 repeat) shows once.
-  const sentRaw = await db<{ summary: string; created_at: Date; loop_id: string | null }[]>`
-    select summary, created_at, loop_id from events where user_id = ${USER_ID} and type = 'handled'
-    and (summary like 'Sent your%' or summary like 'Posted your%')
-    and created_at > now() - interval '36 hours' order by created_at desc limit 40`;
   const sentSeen = new Set<string>();
   const sent = sentRaw.filter((r) => {
     const k = `${r.loop_id ?? ""}|${r.summary}`;
@@ -81,9 +91,6 @@ export async function loadToday() {
     sentSeen.add(k);
     return true;
   }).slice(0, 10);
-  const closed = await db<{ id: string; title: string; closed_reason: string | null; source_url: string | null; counterparty: string | null; source: string | null; did: string | null; closed_at: Date }[]>`
-    select id, title, closed_reason, source_url, counterparty, source, context->>'did' as did, closed_at from loops where user_id = ${USER_ID} and status in ('closed','dropped')
-    and closed_at > now() - interval '36 hours' order by closed_at desc limit 16`;
 
   const all: RowItem[] = queue.map((l) => ({
     id: l.id, title: l.source === "claude" || l.source === "codex" ? readableTitle(l.title) : l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
@@ -94,7 +101,7 @@ export async function loadToday() {
   }));
   // A Claude ask about a pull request that has since merged or closed is done: drop it now and close the
   // loop, instead of waiting for the next check-in to notice ("Say ship on PR 42" after PR 42 shipped).
-  const shipped = await mergedPulls(all);
+  const [shipped, newer, disp] = await Promise.all([mergedPulls(all), brief ? sinceBrief(brief.created_at) : Promise.resolve([]), dispatchesFor(all.map((i) => i.id))]);
   if (shipped.size) {
     for (let i = all.length - 1; i >= 0; i--) if (shipped.has(all[i].id)) all.splice(i, 1);
     after(async () => {
@@ -105,15 +112,13 @@ export async function loadToday() {
     });
   }
   // What Kevin told Brief Me about the people behind these items.
-  const { listKnowledge, matcher } = await import("./knowledge");
-  const knownFor = matcher(await listKnowledge().catch(() => []));
+  const knownFor = matcher(knowledge);
   for (const it of all) {
     if (it.source === "claude" || it.source === "codex") continue;
     const k = knownFor(it.counterparty);
     it.known = k && k.kind === "person" ? { note: k.note, priority: k.priority } : null;
   }
   // Agent work on these items: offered, under way, or done and waiting for Kevin's verdict.
-  const disp = await dispatchesFor(all.map((i) => i.id));
   for (const it of all) {
     const d = disp.get(it.id);
     if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by,
@@ -165,7 +170,6 @@ export async function loadToday() {
   const agentMoving = grouped.filter((i) => isAgent(i) && i.kind === "fyi");
   const rowCalls: RowCall[] = calls.filter((c) => c.type !== "draft").map((c) => ({ id: c.id, type: c.type, summary: c.summary, reason: c.reason, when: ago(c.created_at) }));
 
-  const [running, timebox, score, blind, focus, time] = await Promise.all([runningDispatches(), currentTimebox(), scorecard(7), nextQuickCheck(), latestFocus(), latestTime()]);
   // Agent work finished while Kevin was away, for the away receipt.
   const agentDone = away && !away.live
     ? (await db<{ result: string | null; task: string; title: string | null }[]>`
@@ -179,8 +183,6 @@ export async function loadToday() {
     ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${readableTitle(m.title)}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];
 
-  const versions = await db<{ id: string; kind: string; created_at: Date; stats: { needs_you?: number; handled?: number } | null; chars: number; headline: string | null }[]>`
-    select id, kind, created_at, stats, length(coalesce(spoken_text, '')) as chars, headline from briefs where user_id = ${USER_ID} order by created_at desc limit 60`;
   const closedAll = closed;
 
   return {

@@ -1,5 +1,8 @@
+import { after } from "next/server";
 import { sql, USER_ID } from "./db";
 import { accessToken, gmailAccounts } from "./gmail";
+
+const TZ_ = "America/Los_Angeles";
 
 /**
  * What was on your calendar while you were away, so the welcome-back brief can say where you were
@@ -31,50 +34,118 @@ type GEvent = {
   workingLocationProperties?: { type?: string; homeOffice?: unknown; officeLocation?: { label?: string }; customLocation?: { label?: string } };
 };
 
+// ---- One calendar read serves the whole page -----------------------------------------------------------
+// A page used to ask Google for each window it needed (today 8-8, today 0-24, tomorrow, the next 14 hours,
+// the week...), one account after another: five or six round trips, about half a second each, on every
+// load and every live refresh. Now one read covers a week back to nine days ahead for all accounts at
+// once, and every window inside it is cut from that. It's reused for a minute, and served (while a fresh
+// read runs) for up to ten, so moving between pages doesn't wait on Google. Writes call forgetCalendar().
+
+type Slot = { ev: Away; s: number; e: number };
+type Read = { slots: Slot[]; ok: boolean };
+const FRESH_MS = 60_000, STALE_MS = 10 * 60_000;
+const offsetOf = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleString("en-US", { timeZone: TZ_, timeZoneName: "longOffset" }).match(/GMT([+-]\d{2}:\d{2})/)?.[1] ?? "-08:00";
+const ptMidnight = (ymd: string) => new Date(`${ymd}T00:00:00${offsetOf(ymd)}`).getTime();
+const ymdPT = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ_ });
+
+async function readGoogle(from: Date, to: Date, max: number): Promise<Read | null> {
+  const accounts = (await gmailAccounts().catch(() => [])).filter((a) => a.canCalendar);
+  if (!accounts.length) return null;
+  let ok = false;
+  const per = await Promise.all(accounts.map(async (a) => {
+    try {
+      const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: String(max) });
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` }, signal: AbortSignal.timeout(6000) });
+      if (!res.ok) return [];
+      ok = true;
+      const j = (await res.json()) as { items?: GEvent[] };
+      const out: Slot[] = [];
+      for (const e of j.items ?? []) {
+        if (e.status === "cancelled" || e.eventType === "focusTime") continue;
+        if (e.attendees?.some((x) => x.self && x.responseStatus === "declined")) continue;
+        const allDay = !e.start?.dateTime;
+        const start = new Date(e.start?.dateTime ?? `${e.start?.date}T00:00:00`);
+        const end = e.end?.dateTime || e.end?.date ? new Date(e.end?.dateTime ?? `${e.end?.date}T00:00:00`) : null;
+        // Where it sits in real time, for cutting windows: all-day events run midnight to midnight Pacific.
+        const s = allDay && e.start?.date ? ptMidnight(e.start.date) : start.getTime();
+        const en = allDay && e.end?.date ? ptMidnight(e.end.date) : end ? end.getTime() : s + 1;
+        if (e.eventType === "workingLocation") {
+          const w = e.workingLocationProperties;
+          const where = w?.type === "homeOffice" ? "home" : w?.officeLocation?.label ?? w?.customLocation?.label ?? null;
+          if (where) out.push({ ev: { title: where, start, end, location: where, allDay, kind: "place" }, s, e: en });
+          continue;
+        }
+        const title = (e.summary ?? "").trim();
+        if (!title) continue;
+        const meeting = (e.attendees?.length ?? 0) > 1;
+        const people = [...new Set((e.attendees ?? []).filter((x) => !x.self && !x.resource && x.responseStatus !== "declined").map(firstName).filter((x): x is string => !!x))];
+        out.push({ ev: { title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event", people }, s, e: en });
+      }
+      return out;
+    } catch { return []; }
+  }));
+  return { slots: per.flat(), ok };
+}
+
+type Entry = { from: number; to: number; at: number; p: Promise<Read | null>; done: boolean; val: Read | null };
+const reads = new Map<string, Entry>();
+let generation = 0;
+
+/** Drop what's cached, after Brief Me writes to the calendar (a held block, a cancelled one). */
+export function forgetCalendar() { reads.clear(); generation++; }
+
+function load(key: string, from: number, to: number, max: number): Promise<Read | null> {
+  const now = Date.now();
+  const hit = reads.get(key);
+  const start = () => {
+    const gen = generation;
+    const entry: Entry = { from, to, at: Date.now(), p: null as unknown as Promise<Read | null>, done: false, val: hit?.val ?? null };
+    entry.p = readGoogle(new Date(from), new Date(to), max).then((r) => {
+      entry.done = true; entry.val = r;
+      if (gen !== generation && reads.get(key) === entry) reads.delete(key);
+      return r;
+    }, () => { entry.done = true; if (reads.get(key) === entry) reads.delete(key); return null; });
+    reads.set(key, entry);
+    if (reads.size > 40) reads.delete(reads.keys().next().value as string);
+    return entry;
+  };
+  if (!hit) return start().p;
+  const age = now - hit.at;
+  if (age < FRESH_MS) return hit.done ? Promise.resolve(hit.val) : hit.val?.ok ? Promise.resolve(hit.val) : hit.p;
+  // Stale but recent: answer now with what we had, and read again in the background.
+  if (age < STALE_MS && hit.done && hit.val?.ok) {
+    const next = start();
+    try { after(() => next.p); } catch { /* outside a request: it just runs */ }
+    return Promise.resolve(hit.val);
+  }
+  return start().p;
+}
+
+/** The wide window around today that most pages need: a week back to nine days ahead, Pacific days. */
+function wideWindow(now = Date.now()) {
+  const today = ymdPT(now);
+  const day = (n: number) => ymdPT(ptMidnight(today) + n * 86_400_000 + 12 * 3600_000);
+  return { key: `wide:${today}`, from: ptMidnight(day(-7)), to: ptMidnight(day(9)) };
+}
+
 export async function calendarWhileAway(from: Date, to: Date): Promise<{ events: Away[]; source: "google" | "check-in" | "none" }> {
   if (to.getTime() - from.getTime() < 10 * 60_000) return { events: [], source: "none" };
-  const accounts = (await gmailAccounts().catch(() => [])).filter((a) => a.canCalendar);
-  if (accounts.length) {
-    const all: Away[] = [];
-    let ok = false;
-    for (const a of accounts) {
-      try {
-        const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: "25" });
-        const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` } });
-        if (!res.ok) continue;
-        ok = true;
-        const j = (await res.json()) as { items?: GEvent[] };
-        for (const e of j.items ?? []) {
-          if (e.status === "cancelled" || e.eventType === "focusTime") continue;
-          if (e.attendees?.some((x) => x.self && x.responseStatus === "declined")) continue;
-          const allDay = !e.start?.dateTime;
-          const start = new Date(e.start?.dateTime ?? `${e.start?.date}T00:00:00`);
-          const end = e.end?.dateTime || e.end?.date ? new Date(e.end?.dateTime ?? `${e.end?.date}T00:00:00`) : null;
-          if (e.eventType === "workingLocation") {
-            const w = e.workingLocationProperties;
-            const where = w?.type === "homeOffice" ? "home" : w?.officeLocation?.label ?? w?.customLocation?.label ?? null;
-            if (where) all.push({ title: where, start, end, location: where, allDay, kind: "place" });
-            continue;
-          }
-          const title = (e.summary ?? "").trim();
-          if (!title) continue;
-          const meeting = (e.attendees?.length ?? 0) > 1;
-          const people = [...new Set((e.attendees ?? []).filter((x) => !x.self && !x.resource && x.responseStatus !== "declined").map(firstName).filter((x): x is string => !!x))];
-          all.push({ title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event", people });
-        }
-      } catch {}
-    }
-    if (ok) {
-      // The same event on two calendars counts once.
-      const seen = new Set<string>();
-      const events = all.sort((x, y) => x.start.getTime() - y.start.getTime()).filter((e) => {
+  const f = from.getTime(), tt = to.getTime();
+  const w = wideWindow();
+  const read = f >= w.from && tt <= w.to
+    ? await load(w.key, w.from, w.to, 2500)
+    : await load(`${f}-${tt}`, f, tt, 250);
+  if (read?.ok) {
+    // The same event on two calendars counts once.
+    const seen = new Set<string>();
+    const events = read.slots.filter((x) => x.e > f && x.s < tt).map((x) => x.ev)
+      .sort((x, y) => x.start.getTime() - y.start.getTime()).filter((e) => {
         const k = `${e.title.toLowerCase()}|${e.start.getTime()}`;
         if (seen.has(k)) return false;
         seen.add(k);
         return true;
       });
-      return { events, source: "google" };
-    }
+    return { events, source: "google" };
   }
   // Fallback: meetings the check-in already brought in (prep items) that fell inside the window.
   const rows = await sql()<{ title: string; start: string; location: string | null }[]>`
@@ -88,7 +159,7 @@ export async function calendarWhileAway(from: Date, to: Date): Promise<{ events:
   return { events, source: events.length ? "check-in" : "none" };
 }
 
-const TZ = "America/Los_Angeles";
+const TZ = TZ_;
 const t = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(":00", "");
 
 /** One event as a short phrase: "lunch with Dana at Tartine (12:30)". */

@@ -555,12 +555,33 @@ export async function rememberWho(name: string, email: string | null, note: stri
   return { ok: true };
 }
 
-/** Focus: say what you're working on (a pick, your own words, or no task at all). Read only: nothing is written to the task tool. */
+/**
+ * Focus: say what you're working on (a pick, your own words, or no task at all), or check one off.
+ * Done marks a task-tool task done here at once and queues the same change in the tool itself, which the
+ * check-in makes through the user's own connector (fired right away when it can be).
+ */
 export async function chooseWork(formData: FormData) {
   const { setWorking, workingDone } = await import("@/lib/modes");
   const op = String(formData.get("op") ?? "pick");
-  if (op === "done") await workingDone(String(formData.get("key") ?? "") || null);
-  else if (op === "none") await setWorking({ title: "", none: true });
+  if (op === "done") {
+    const key = String(formData.get("key") ?? "") || null;
+    const title = String(formData.get("title") ?? "").trim() || null;
+    await workingDone(key);
+    if (!key?.startsWith("own:")) {
+      const { markDone } = await import("@/lib/taskdone");
+      const r = await markDone(key, title).catch(() => null);
+      if (r?.queued) await fireNow().catch(() => false);
+    }
+  } else if (op === "undo") {
+    const { undoDone } = await import("@/lib/taskdone");
+    const { workingUndo } = await import("@/lib/modes");
+    const source = String(formData.get("source") ?? "");
+    const id = String(formData.get("id") ?? "") || null;
+    const title = String(formData.get("title") ?? "") || null;
+    const r = await undoDone(source, id, title).catch(() => false);
+    await workingUndo(id ? `task:${id}` : null, title);
+    if (r) await fireNow().catch(() => false);
+  } else if (op === "none") await setWorking({ title: "", none: true });
   else {
     const title = String(formData.get("title") ?? "").trim().slice(0, 200);
     if (title) await setWorking({ title, own: op === "own" || formData.get("own") === "1", key: String(formData.get("key") ?? "") || null, source: String(formData.get("source") ?? "") || null, url: String(formData.get("url") ?? "") || null });

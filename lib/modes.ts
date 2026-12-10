@@ -163,7 +163,16 @@ export async function setWorking(w: Omit<Working, "at"> | null) {
   await db`update away_sessions set working = ${value ? db.json(value as never) : null}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }
-/** Done with the current task in this session: remember it so the picks move on. Nothing is written to the task tool. */
+/** Undo a Done in this session: let the task back into the list. */
+export async function workingUndo(key: string | null, title: string | null) {
+  const db = sql();
+  const prev = await getWorking();
+  if (!prev?.done?.length) return;
+  const done = prev.done.filter((d) => d !== key && d !== title);
+  await db`update away_sessions set working = ${db.json({ ...prev, done } as never)}
+           where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
+}
+/** Done with the current task in this session: remember it so the picks move on. The task tool write is lib/taskdone. */
 export async function workingDone(key?: string | null) {
   const db = sql();
   const prev = await getWorking();

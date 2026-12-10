@@ -1726,6 +1726,18 @@ html:not([data-theme=light]) .ss-chips button.on,html:not([data-theme=light]) .s
 .guard .g-pair form,.guard .ft-meta form{margin:0}
 .ft-meta .ft-done{margin-right:12px}
 .guard .ft-meta .ft-done{margin-right:14px}
+/* Done from Focus (Dec 10): the check shows on any task; a quiet line says whether the task tool has it yet */
+.ft-checked{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:0 8px;margin:14px auto 0;max-width:min(640px,100%);font-size:14px;line-height:20px;color:rgba(255,255,255,.62)}
+.ft-checked .ft-ck{display:inline-flex;width:18px;height:18px;border-radius:9px;align-items:center;justify-content:center;background:rgba(127,214,173,.16);color:#7FD6AD}
+.ft-checked .ft-ck svg{width:11px;height:11px}
+.ft-checked .ft-ckt{max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:rgba(255,255,255,.82);text-decoration:line-through;text-decoration-color:rgba(255,255,255,.35)}
+.ft-checked.s-failed .ft-ck{background:rgba(240,190,110,.16);color:#F0BE6E}
+.ft-checked form{display:inline-flex;margin:0}
+.guard .ft-checked .fp-link{color:#fff;font-size:14px}
+@media (max-width:600px){.ft-checked .ft-ckt{max-width:180px}}
+/* The "·" before Something else was picking up the link underline and showed as "_" */
+.ft-meta>.fp-link{text-decoration:none}
+.ft-meta>.fp-link .fp-u{text-decoration:underline;text-underline-offset:3px}
 
 /* ---- Sent: the reply box collapses to one confirmation (Dec 8) ---------------------------------------- */
 .reply.reply-sent{display:flex;gap:12px;align-items:flex-start;padding:14px 16px}

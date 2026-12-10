@@ -8,7 +8,13 @@ import { acctFor, gmail } from "./gmail";
  */
 
 export type ActionLink = { label: string; url: string; host: string };
-export type Original = { from: string; date: string | null; subject: string | null; text: string; actions: ActionLink[] };
+export type Original = {
+  from: string; to: string | null; cc: string | null; date: string | null; subject: string | null; text: string; actions: ActionLink[];
+  /** The message's own HTML (scripts, styles' imports and forms removed), shown as sent in a sandboxed frame. */
+  html: string | null;
+  /** Earlier messages in the thread: how many, and the one just before, in one line. */
+  earlier: { count: number; from: string | null; date: string | null; snippet: string } | null;
+};
 
 type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] };
 type GMsg = { id: string; labelIds?: string[]; internalDate?: string; payload?: Part };
@@ -71,18 +77,39 @@ export function actionLinks(html: string, plain: string): ActionLink[] {
   return found.slice(0, 2);
 }
 
+/** Strip what must never run or phone home from inside the frame beyond plain images. */
+function safeHtml(html: string) {
+  if (!html.trim()) return null;
+  return html
+    .replace(/<(script|iframe|object|embed|form|meta|link|base)\b[\s\S]*?(<\/\1>|\/?>)/gi, "")
+    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/javascript:/gi, "")
+    .slice(0, 400_000);
+}
+
+const nameOf = (v: string | null) => (v ?? "").replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "") || null;
+
 export async function loadOriginal(loopId: string): Promise<Original | null> {
   const [row] = await sql()<{ dedupe_key: string | null; context: Record<string, unknown> | null }[]>`
     select dedupe_key, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
   const thread = row?.dedupe_key?.startsWith("gmail:") ? row.dedupe_key.slice(6) : null;
   if (!thread) return null;
-  const acct = await acctFor((row.context?.account as string | undefined) ?? null);
-  const t = await gmail<{ messages?: GMsg[] }>(acct, `threads/${thread}?format=full`);
+  return loadThread(thread, (row.context?.account as string | undefined) ?? null);
+}
+
+/**
+ * One Gmail thread, read-only. msgId picks that message; otherwise the latest one someone else sent
+ * (else the latest). Used by item rows (via loadOriginal) and by kept-out mail that has no loop.
+ */
+export async function loadThread(threadId: string, account: string | null, msgId?: string | null): Promise<Original | null> {
+  const acct = await acctFor(account);
+  const t = await gmail<{ messages?: GMsg[] }>(acct, `threads/${threadId}?format=full`);
   const msgs = (t.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
-  // The latest message someone else sent, else the latest one.
-  const latest = [...msgs].reverse().find((m) => !m.labelIds?.includes("SENT")) ?? msgs[msgs.length - 1];
+  const latest = (msgId ? msgs.find((m) => m.id === msgId) : null)
+    ?? [...msgs].reverse().find((m) => !m.labelIds?.includes("SENT")) ?? msgs[msgs.length - 1];
   if (!latest) return null;
-  const head = (n: string) => latest.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? null;
+  const hdr = (m: GMsg, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? null;
+  const head = (n: string) => hdr(latest, n);
   const parts = collect(latest.payload, { plain: [], html: [] });
   const html = parts.html.join("\n");
   const plain = parts.plain.join("\n");
@@ -96,7 +123,22 @@ export async function loadOriginal(loopId: string): Promise<Original | null> {
       if (actions.length) break;
     }
   }
-  const from = (head("from") ?? "").replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "") || "Unknown sender";
+  const idx = msgs.indexOf(latest);
+  const prev = idx > 0 ? msgs[idx - 1] : null;
+  let earlier: Original["earlier"] = null;
+  if (prev) {
+    const p = collect(prev.payload, { plain: [], html: [] });
+    const line = tidy(p.plain.join("\n") || htmlToText(p.html.join("\n"))).replace(/\s+/g, " ").slice(0, 120);
+    earlier = {
+      count: idx,
+      from: prev.labelIds?.includes("SENT") ? "You" : nameOf(hdr(prev, "from")),
+      date: prev.internalDate ? new Date(Number(prev.internalDate)).toISOString() : null,
+      snippet: line,
+    };
+  }
   const date = latest.internalDate ? new Date(Number(latest.internalDate)).toISOString() : null;
-  return { from, date, subject: head("subject"), text, actions };
+  return {
+    from: nameOf(head("from")) ?? "Unknown sender", to: head("to"), cc: head("cc"), date, subject: head("subject"),
+    text, actions, html: safeHtml(html), earlier,
+  };
 }

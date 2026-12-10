@@ -1,0 +1,60 @@
+/* Behind the scenes FYI (Paper Pa12, Dec 10). Quiet by design: faint text, one strip, opens in place. */
+.fyi{display:flex;flex-direction:column;gap:8px;text-align:left}
+.fyi-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.fyi-eye{font:500 11px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.fyi-tog{all:unset;cursor:pointer;font-size:12.5px;color:var(--mute)}
+.fyi-tog:hover{color:var(--ink)}
+.fyi-line{margin:0;font-size:13.5px;line-height:20px;color:var(--mute)}
+.fyi-strip{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.fyi-cap,.fyi-legend{font-size:11.5px;line-height:14px;color:var(--faint)}
+.fyi-legend{display:flex;justify-content:space-between;gap:12px}
+.fyi-legend span:last-child{font-family:var(--mono);letter-spacing:.04em}
+.fyi-track{position:relative;height:22px;border-radius:6px;background:var(--line)}
+.fyi-zone{position:absolute;top:0;bottom:0;right:0;border-left:1.5px dashed var(--mute);background:rgba(127,127,127,.10);border-radius:0 6px 6px 0}
+.fyi-zone span{position:absolute;right:8px;top:50%;transform:translateY(-50%);font-size:10.5px;color:var(--faint);white-space:nowrap}
+.fyi-track i{position:absolute;top:5px;bottom:5px;width:2px;margin-left:-1px;border-radius:1px;background:var(--faint);opacity:.55}
+.fyi-track i.hot{background:var(--hi);opacity:1;top:3px;bottom:3px}
+.fyi-list{display:flex;flex-direction:column;gap:18px;margin-top:10px}
+.fyi-grp{display:flex;flex-direction:column}
+.fyi-gh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:0 0 6px;font:500 11px/14px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute)}
+.fyi-gh .m{font:400 12px/16px inherit;letter-spacing:0;text-transform:none;color:var(--faint)}
+.fyi-row{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:14px;width:100%;padding:9px 10px;margin:0 -10px;border-radius:8px;font-size:13.5px;line-height:19px;color:var(--sub)}
+.fyi-row:hover,.fyi-row.on{background:var(--mint2);color:var(--ink)}
+.fyi-row.flat{cursor:default}
+.fyi-row.flat:hover{background:none;color:var(--sub)}
+.fyi-row .t{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fyi-row .t b{font-weight:600;color:var(--ink)}
+.fyi-row .c,.fyi-row .k{color:var(--faint)}
+.fyi-row .s{display:flex;align-items:center;gap:10px;flex-shrink:0;font-size:12px;color:var(--faint)}
+.fyi-row .n{font:500 12px/1 var(--mono);color:var(--mute);min-width:18px;text-align:right}
+.fyi-bar{position:relative;display:inline-block;width:56px;height:4px;border-radius:2px;background:var(--line2);vertical-align:middle}
+.fyi-bar i{position:absolute;left:0;top:0;bottom:0;border-radius:2px;background:var(--hi)}
+.fyi-bar b{position:absolute;left:60%;top:-3px;bottom:-3px;width:1px;background:var(--mute)}
+.fyi-why-bar .fyi-bar{width:100%;height:6px}
+.fyi-more{all:unset;cursor:pointer;font-size:12.5px;color:var(--mute);padding:6px 0}
+.fyi-more:hover{color:var(--ink)}
+.fyi-foot{margin:0;font-size:12px;line-height:18px;color:var(--faint)}
+.fyi-foot button{all:unset;cursor:pointer;color:var(--mute)}
+.fyi-foot button:hover{color:var(--ink)}
+.fyi-rules{margin-top:4px}
+.fyi-reasons{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;font-size:14px;line-height:20px;color:var(--sub)}
+.fyi-reasons .p{display:inline-block;width:40px;font:500 12px/20px var(--mono);color:var(--mute)}
+.fyi-chips{display:flex;flex-wrap:wrap;gap:8px}
+.fyi-chips button{font-size:13px;padding:7px 13px}
+.fyi-chips button.on{background:var(--mint2);color:var(--ink);border-color:var(--ring);font-weight:600}
+.fyi-chips .now{color:var(--faint);font-weight:400}
+.fyi-note{box-sizing:border-box;width:100%;resize:vertical;font:inherit;font-size:14px;line-height:20px;padding:10px 12px;border:1px solid var(--line2);border-radius:10px;background:transparent;color:var(--ink)}
+.fyi-wait{color:#6B6B6B}
+.fyi-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:70;padding:10px 16px;border-radius:999px;background:var(--ink);color:var(--bg2);font-size:13px;box-shadow:0 8px 24px -12px rgba(0,0,0,.4)}
+/* End of triage */
+.fyi-offer{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 16px;font-size:14px;color:var(--sub)}
+.fyi-offer>span{margin-right:4px}
+.fyi-offer .wn-alt{display:inline-flex;align-items:center;height:30px;padding:0 12px;border:1px solid var(--line2);border-radius:999px;background:transparent;color:var(--sub);font-size:13px;text-decoration:none;cursor:pointer}
+.fyi-cc{max-width:640px;margin:0 auto;display:flex;flex-direction:column;gap:14px;text-align:left}
+.fyi-cc-top{display:flex;justify-content:space-between;align-items:center}
+.fyi-stop{font-size:13px;color:var(--mute);text-decoration:none}
+.fyi-cc-t{margin:0;font:700 22px/28px inherit;color:var(--ink)}
+.fyi-cc-s{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute)}
+.fyi-cc-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.fyi-cc-want{display:flex;flex-direction:column;gap:10px}
+.fyi-cc-want p{margin:0;font-size:14px;color:var(--sub)}

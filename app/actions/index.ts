@@ -9,6 +9,7 @@ import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } 
 import { loadOriginal } from "@/lib/original";
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
+import * as fyi from "@/lib/fyi";
 
 export async function triage(loopId: string, action: string, snooze?: string, lesson?: string) {
   if (!(ACTIONS as readonly string[]).includes(action)) return { ok: false };
@@ -685,3 +686,23 @@ export async function stepAwaySheet(): Promise<import("../away/picker").PickerPr
     evening: hour >= 17 || hour < 6, smallN: things.length, smallEx: things[0]?.title ?? null,
   };
 }
+
+// ---------- Behind the scenes (FYI): kept-out mail, scored ----------
+
+const fyiSafe = async <T,>(f: () => Promise<T>) => {
+  try { const r = await f(); revalidatePath("/brief"); return { ok: true as const, r }; }
+  catch (e) { return { ok: false as const, error: e instanceof Error ? e.message : "Something went wrong" }; }
+};
+/** The email itself plus what happens next time this sender writes. */
+export async function fyiMail(id: string) {
+  try {
+    const [mail, next] = await Promise.all([fyi.mailBody(id).catch(() => null), fyi.nextTimeFor(id).catch(() => "judgment" as const)]);
+    return { ok: true as const, mail, next };
+  } catch (e) { return { ok: false as const, error: e instanceof Error ? e.message : "Couldn't load that email" }; }
+}
+export async function fyiNextTime(id: string, choice: fyi.NextTime) { return fyiSafe(() => fyi.setNextTime(id, choice)); }
+export async function fyiContext(id: string, note: string) { return fyiSafe(() => fyi.addContext(id, note)); }
+export async function fyiToBrief(id: string) { return fyiSafe(() => fyi.toBrief(id)); }
+export async function fyiArchive(id: string) { return fyiSafe(() => fyi.archiveOne(id)); }
+export async function fyiReview(id: string, call: "right" | "wanted") { return fyiSafe(() => fyi.review(id, call)); }
+export async function fyiLike(id: string, scope: "sender" | "kind") { return fyiSafe(() => fyi.likeThis(id, scope)); }

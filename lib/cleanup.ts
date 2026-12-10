@@ -20,6 +20,7 @@ export type Rules = Record<CleanupKind, boolean>;
 export const DEFAULT_RULES: Rules = { newsletter: true, notification: true, receipt: true, promo: true, other: false };
 type InboxProfile = { inbox_cleanup?: string; inbox_rules?: Partial<Rules> | null; inbox_keep?: string[] | null };
 export const rulesOf = (p: unknown): Rules => ({ ...DEFAULT_RULES, ...((p as InboxProfile).inbox_rules ?? {}) });
+export const archiveSenders = (p: unknown): Set<string> => new Set(((p as { inbox_archive?: string[] }).inbox_archive ?? []).map((x) => x.toLowerCase()));
 export const keepOf = (p: unknown): Set<string> => new Set(((p as InboxProfile).inbox_keep ?? []).map((x) => x.toLowerCase()));
 
 export type CleanupKind = "newsletter" | "receipt" | "notification" | "promo" | "other";
@@ -67,7 +68,8 @@ export async function considerCleanup(item: Incoming, v: Verdict): Promise<boole
       on conflict (user_id, thread_id) do nothing`;
     return true;
   }
-  const auto = mode === "earn" && rulesOf(profile)[v.clear] && (await canArchive(item.account));
+  const always = archiveSenders(profile).has(sender);
+  const auto = (mode === "earn" && rulesOf(profile)[v.clear] || always) && (await canArchive(item.account));
   if (auto) await archiveThread(threadId, item.account);
   await db`
     insert into cleanups (user_id, account, thread_id, msg_id, sender, sender_name, subject, kind, reason, status, archived_by, source_url, acted_at)

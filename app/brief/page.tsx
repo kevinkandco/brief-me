@@ -19,6 +19,8 @@ import { BriefStatus } from "../status";
 import { QuickChecks } from "../quickcheck";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
+import { BehindTheScenes, type Wrapped } from "./fyi";
+import { loadFyi } from "@/lib/fyi";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
 import { renderMarkdown } from "@/lib/md";
@@ -224,11 +226,22 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     return { id: i.id, title: i.title, why: sl?.why ?? i.context?.inferred?.evidence ?? null, days, tool: i.source };
   });
 
-  // Handled quietly: everything Brief Me did or kept out, one faint line that opens to review or undo.
-  const cleared = inbox?.archived.length ?? 0;
-  const quietBits = [keptEmails && `${plural(keptEmails, "email")} kept out`, cleared && `${cleared} cleared from your inbox`, sent.length && `${plural(sent.length, "reply", "replies")} you sent`, resolved.length && `${resolved.length} resolved`].filter(Boolean) as string[];
-  const shortBits = [keptEmails && `${keptEmails} kept out`, cleared && `${cleared} cleared`].filter(Boolean) as string[];
-  const showInbox = !!(inbox && inbox.mode !== "off" && (inbox.suggested.length || inbox.archived.length));
+  // Behind the scenes (Paper Pa12): one FYI line at the very end. What I kept out (scored), what I archived,
+  // and what wrapped up without you. Things Kevin closed himself never show here as Brief Me's doing.
+  const fyiData = await loadFyi(since).catch(() => null);
+  const wrapped: Wrapped[] = resolved.filter((c) => !closedByKevin(c.closed_reason)).map((c) => ({
+    title: c.title.replace(/\.$/, ""),
+    how: (c.source === "claude" || c.source === "codex") && c.did ? `${c.source === "codex" ? "Codex" : "Claude"} finished` : (c.closed_reason ?? "").replace(/\.$/, "").slice(0, 60) || "wrapped up",
+  }));
+  const fyiSentence = (() => {
+    if (!fyiData) return "";
+    const from = since ? `Since ${made}` : "In the last day";
+    const kept = fyiData.kept || keptEmails;
+    const bits = [kept ? `kept ${plural(kept, "email")} out of your brief` : "", fyiData.archived ? `moved ${fyiData.archived} out of your inbox` : ""].filter(Boolean);
+    const first = bits.length ? `${from} I ${bits.join(" and ")}.` : wrapped.length ? `${from}, ${plural(wrapped.length, "thing")} wrapped up without you.` : "";
+    const cc = fyiData.close.length ? ` ${fyiData.close.length === 1 ? "1 was a close call" : `${fyiData.close.length} were close calls`} you might want to see.` : "";
+    return `${first}${cc} Nothing here needs you.`;
+  })();
 
   return (
     <main className="shell brief-page">
@@ -353,44 +366,15 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         </section>
       ) : null}
 
-      <footer className="b-end quietfoot">
-        {quietBits.length || showInbox ? (
-          <details className="handled">
-            <summary>
-              <span className="dsk-only">Handled quietly{quietBits.length ? `: ${quietBits.join(", ")}` : ""}. Review or undo any of it ›</span>
-              <span className="mob-only">Handled quietly{shortBits.length ? `: ${shortBits.join(", ")}` : ""} · review ›</span>
-            </summary>
-            {showInbox && inbox ? (
+      {fyiData && (fyiData.kept || fyiData.archived || fyiData.legacy.length || wrapped.length) ? (
+        <footer className="b-end quietfoot">
+          <BehindTheScenes data={fyiData} wrapped={wrapped} sentence={fyiSentence}
+            rules={inbox && inbox.mode !== "off" ? (
               <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
                 reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />
-            ) : null}
-            <section className="b-sec">
-              {resolved.length ? (
-                <details>
-                  <summary><span>Resolved since {made}</span><span className="n">{resolved.length}</span></summary>
-                  <ul>{resolved.map((c) => (
-                    <li key={c.id}><a href={c.source_url ?? "#"} target="_blank" rel="noreferrer">{c.title}</a>
-                      <small>{closedByKevin(c.closed_reason) ? `You closed it · ${c.closed_reason}` : (c.source === "claude" || c.source === "codex") && c.did ? `${c.source === "codex" ? "Codex" : "Claude"} finished: ${c.did}` : `Wrapped up without you · ${c.closed_reason ?? ""}`}</small></li>
-                  ))}</ul>
-                </details>
-              ) : null}
-              {sent.length ? (
-                <details>
-                  <summary><span>You sent from Brief Me</span><span className="n">{sent.length}</span></summary>
-                  <ul>{sent.map((s, i) => <li key={i}>{s.summary.replace(/^Sent your reply to /, "Reply to ").replace(/^Posted your /, "").replace(/\s*<[^>]+>/, "")}<small>{clock(s.created_at)}</small></li>)}</ul>
-                </details>
-              ) : null}
-              {filtered.length ? (
-                <details>
-                  <summary><span>Kept out of your brief</span><span className="n">{keptEmails}</span></summary>
-                  <p className="hint">Low-signal mail I didn&apos;t bring to you. I didn&apos;t move these: they&apos;re still in your inbox. Anything I archived is listed under Inbox above.</p>
-                  <ul>{filtered.map((h, i) => <li key={i}>{h.summary.replace(/\.$/, "")}<small>{clock(h.created_at)}</small></li>)}</ul>
-                </details>
-              ) : null}
-            </section>
-          </details>
-        ) : null}
-      </footer>
+            ) : undefined} />
+        </footer>
+      ) : null}
 
       <ModeDock briefId={brief?.id} triage={triageOffer} suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]
           : moment.key === "monday_morning" ? ["What happened over the weekend?", "What should I focus on this week?", "Which meetings need prep?"]

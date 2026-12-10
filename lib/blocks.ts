@@ -174,7 +174,7 @@ const pt = (ms: number) => Number(new Date(ms).toLocaleString("en-US", { hour: "
  * What to do with today's free stretches: a lunch stretch becomes Away, the rest Focus with the things
  * that fit (the brief's picks first, then the task tool's plan). Ten minutes before a call stays free.
  */
-export async function suggestBlocks(shape: DayShape | null, held: Held[] = []): Promise<Suggestion[]> {
+export async function suggestBlocks(shape: DayShape | null, held: Held[] = [], withPicks = true): Promise<Suggestion[]> {
   if (!shape) return [];
   const taken = (s: number, e: number) => held.some((h) => new Date(h.start).getTime() < e && new Date(h.end).getTime() > s);
   const out: Suggestion[] = [];
@@ -193,7 +193,7 @@ export async function suggestBlocks(shape: DayShape | null, held: Held[] = []): 
       out.push({ start: s, end: Math.min(e, s + 45 * 60_000), mode: "away", title: "Lunch, off your phone", detail: next ? `nothing is due until ${hm(next.start)}` : "nothing is due", options: [] });
       continue;
     }
-    picks ??= await focusPicks(len).catch(() => []);
+    picks ??= withPicks ? await focusPicks(len).catch(() => []) : [];
     const options: Option[] = picks.slice(0, 3).map((p) => ({ key: p.key, title: p.title, sub: [p.why?.split(". ")[0]?.replace(/\.$/, ""), p.project, p.source].filter(Boolean).join(" · ") || null, minutes: p.minutes ?? null, url: p.url }));
     const top = options[0];
     out.push({ start: s, end: e, mode: "focus", title: len >= 90 ? `${Math.round(len / 30) / 2} free hours` : len >= 55 ? "Free hour" : `Free ${len} min`, detail: top ? `good for ${top.title.length > 42 ? "your top pick" : top.title.replace(/^\w/, (c) => c.toLowerCase())}` : "a clear stretch", options });
@@ -224,28 +224,86 @@ const dayAt = (d: Date, plusDays = 0) => {
   return new Date(`${ymd}T00:00:00${off}`);
 };
 
-/** Today's meetings, held blocks and suggested blocks, in time order, plus a line about tomorrow. */
-export async function calendarDay(now = new Date()) {
+/** "2026-12-10" for a moment, in Pacific time. */
+export const ymdOf = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: TZ });
+/** Midnight Pacific at the start of a "YYYY-MM-DD" day, plus `plusDays`. */
+export const dayStart = (ymd: string, plusDays = 0) => dayAt(new Date(`${ymd}T12:00:00Z`), plusDays);
+const offsetOf = (ymd: string) => new Date(`${ymd}T12:00:00Z`).toLocaleString("en-US", { timeZone: TZ, timeZoneName: "longOffset" }).match(/GMT([+-]\d{2}:\d{2})/)?.[1] ?? "-08:00";
+
+/**
+ * One day's meetings, held blocks and suggested blocks, in time order, plus a line about the next day.
+ * Today by default; `ymd` picks another day. Past days show only what happened; future days get suggested
+ * blocks for their open stretches (without task picks, since the task tool's plan is today's).
+ */
+export async function calendarDay(now = new Date(), ymd?: string) {
   const { calendarWhileAway } = await import("./calendar");
-  const from = dayAt(now), to = dayAt(now, 1), after = dayAt(now, 2);
-  const [today, tomorrow, plan] = await Promise.all([
+  const today = ymdOf(now.getTime());
+  const day = ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : today;
+  const isToday = day === today, isPast = day < today;
+  const from = dayStart(day), to = dayStart(day, 1), after = dayStart(day, 2);
+  // For a future day, read its shape as if it were 7 AM there.
+  const anchor = isToday ? now : new Date(`${day}T07:00:00${offsetOf(day)}`);
+  const [evs, nextDay, plan] = await Promise.all([
     calendarWhileAway(from, to).catch(() => ({ events: [], source: "none" as const })),
     calendarWhileAway(to, after).catch(() => ({ events: [], source: "none" as const })),
-    dayPlan(now),
+    isPast ? Promise.resolve(null) : isToday ? dayPlan(now) : (async () => {
+      const [shape, held] = await Promise.all([dayShape(anchor).catch(() => null), heldToday(anchor)]);
+      return { shape, held, suggestions: await suggestBlocks(shape, held, false), canWrite: !!(await calendarWriter()) };
+    })(),
   ]);
   const t = now.getTime();
-  const isHeld = (start: number, title: string) => plan.held.some((h) => Math.abs(new Date(h.start).getTime() - start) < 60_000) || /^(Focus(:|$)|Away(,|:))/.test(title);
+  const held = plan?.held ?? [];
+  const isHeld = (start: number, title: string) => held.some((h) => Math.abs(new Date(h.start).getTime() - start) < 60_000) || /^(Focus(:|$)|Away(,|:))/.test(title);
   const rows: DayRow[] = [];
-  for (const e of today.events) {
+  for (const e of evs.events) {
     if (e.allDay || e.kind === "ooo" || e.kind === "place" || !e.end) continue;
     const s = e.start.getTime(), en = e.end.getTime();
     if (isHeld(s, e.title)) continue;
     rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t });
   }
-  for (const h of plan.held) rows.push({ kind: "block", start: new Date(h.start).getTime(), end: new Date(h.end).getTime(), held: h, past: false });
-  for (const s of plan.suggestions) rows.push({ kind: "suggest", start: s.start, end: s.end, s, past: false });
+  for (const h of held) rows.push({ kind: "block", start: new Date(h.start).getTime(), end: new Date(h.end).getTime(), held: h, past: false });
+  for (const s of plan?.suggestions ?? []) rows.push({ kind: "suggest", start: s.start, end: s.end, s, past: false });
   rows.sort((a, b) => a.start - b.start);
-  const tm = tomorrow.events.filter((e) => !e.allDay && e.kind === "meeting" && e.end).sort((a, b) => a.start.getTime() - b.start.getTime());
-  const tomorrowLine = tm.length ? `Tomorrow: ${tm.length} ${tm.length === 1 ? "meeting" : "meetings"}, first at ${hmFull(tm[0].start.getTime())} (${tm[0].title})` : tomorrow.source === "google" ? "Tomorrow: nothing on your calendar yet." : null;
-  return { rows, tomorrowLine, connected: today.source === "google", canWrite: plan.canWrite, shape: plan.shape };
+  const tm = nextDay.events.filter((e) => !e.allDay && e.kind === "meeting" && e.end).sort((a, b) => a.start.getTime() - b.start.getTime());
+  const label = isToday ? "Tomorrow" : "Next day";
+  const tomorrowLine = isPast ? null : tm.length ? `${label}: ${tm.length} ${tm.length === 1 ? "meeting" : "meetings"}, first at ${hmFull(tm[0].start.getTime())} (${tm[0].title})` : nextDay.source === "google" ? `${label}: nothing on your calendar yet.` : null;
+  return { rows, tomorrowLine, connected: evs.source === "google", canWrite: plan?.canWrite ?? false, shape: plan?.shape ?? null, day, isToday, isPast };
+}
+
+export type WeekDay = { ymd: string; meetings: { start: number; end: number; title: string; people: string[]; past: boolean }[]; held: Held[]; openMin: number };
+
+/** Monday to Sunday around `ymd`: meetings and held blocks per day, plus open time in the workday (8–6). */
+export async function calendarWeek(now = new Date(), ymd?: string) {
+  const { calendarWhileAway } = await import("./calendar");
+  const day = ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : ymdOf(now.getTime());
+  const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
+  const monday = ymdOf(dayStart(day, -((dow + 6) % 7)).getTime() + 12 * 3600_000);
+  const from = dayStart(monday), to = dayStart(monday, 7);
+  const [evs, heldRows] = await Promise.all([
+    calendarWhileAway(from, to).catch(() => ({ events: [], source: "none" as const })),
+    sql()<BlockRow[]>`
+      select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks
+      where user_id = ${USER_ID} and cancelled_at is null and ends_at > ${from} and starts_at < ${to}
+      order by starts_at limit 60`.catch(() => []),
+  ]);
+  const t = now.getTime();
+  const held = heldRows.map(toHeld);
+  const days: WeekDay[] = [];
+  for (let i = 0; i < 7; i++) {
+    const d = ymdOf(dayStart(monday, i).getTime() + 12 * 3600_000);
+    const mine = held.filter((h) => ymdOf(new Date(h.start).getTime()) === d);
+    const meetings = evs.events
+      .filter((e) => !e.allDay && e.kind !== "ooo" && e.kind !== "place" && e.end && ymdOf(e.start.getTime()) === d)
+      .filter((e) => !mine.some((h) => Math.abs(new Date(h.start).getTime() - e.start.getTime()) < 60_000) && !/^(Focus(:|$)|Away(,|:))/.test(e.title))
+      .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t }))
+      .sort((a, b) => a.start - b.start);
+    const ws = new Date(`${d}T08:00:00${offsetOf(d)}`).getTime(), we = new Date(`${d}T18:00:00${offsetOf(d)}`).getTime();
+    const busy = [...meetings.map((m) => [m.start, m.end]), ...mine.map((h) => [new Date(h.start).getTime(), new Date(h.end).getTime()])]
+      .map(([s, e]) => [Math.max(s, ws), Math.min(e, we)]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
+    let cur = ws, open = 0;
+    for (const [s, e] of busy) { if (s > cur) open += s - cur; cur = Math.max(cur, e); }
+    if (we > cur) open += we - cur;
+    days.push({ ymd: d, meetings, held: mine, openMin: Math.round(open / 60_000) });
+  }
+  return { monday, days, connected: evs.source === "google" };
 }

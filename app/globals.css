@@ -1879,7 +1879,7 @@ button.ho-x:hover{color:var(--ink)}
 
 /* rail + list pages (home-nav) — Paper "Simpler home + left nav" (Dec 10) */
 :root{--pill-o:#C2410C;--pill-obg:rgba(248,116,21,.13);--pill-y:#A16207;--pill-ybg:rgba(250,204,20,.18);--pill-t:#0F766E;--pill-tbg:rgba(45,212,191,.14);--pill-g:rgba(0,0,0,.5);--pill-gbg:rgba(0,0,0,.05);--railbg:#F8F9FA}
-html[data-theme=dark]{--pill-o:#F87415;--pill-obg:rgba(248,116,21,.15);--pill-y:#FACC14;--pill-ybg:rgba(250,204,20,.15);--pill-t:#2DD4BF;--pill-tbg:rgba(45,212,191,.12);--pill-g:rgba(255,255,255,.5);--pill-gbg:rgba(255,255,255,.06);--railbg:#121719}
+html[data-theme=dark]{--pill-o:#F87415;--pill-obg:rgba(248,116,21,.15);--pill-y:#FACC14;--pill-ybg:rgba(250,204,20,.15);--pill-t:#2DD4BF;--pill-tbg:rgba(45,212,191,.12);--pill-g:rgba(255,255,255,.5);--pill-gbg:rgba(255,255,255,.06);--railbg:#0B0F11}
 
 /* Rail: 60px of icons, opens on hover, pin keeps it open; a sliver in modes. */
 .rail{position:fixed;top:0;left:0;bottom:0;width:60px;z-index:40;display:flex;flex-direction:column;gap:2px;padding:14px 10px;background:var(--railbg);border-right:1px solid var(--line);overflow:hidden;transition:width .16s ease,box-shadow .16s ease}
@@ -1897,7 +1897,8 @@ html[data-theme=dark]{--pill-o:#F87415;--pill-obg:rgba(248,116,21,.15);--pill-y:
 .rl-i{position:relative;display:flex;align-items:center;gap:12px;height:36px;padding:0 10px;border-radius:9px;color:var(--mute);text-decoration:none;font-size:14px;font-weight:500;white-space:nowrap}
 .rl-i svg{flex:none}
 .rl-i:hover{background:var(--mint2);color:var(--ink)}
-.rl-i.on{background:var(--mint);color:var(--ink)}
+.rl-i.on{background:rgba(0,0,0,.05);color:var(--ink);font-weight:600}
+html[data-theme=dark] .rl-i.on{background:rgba(255,255,255,.07)}
 .rl-l{opacity:0;transition:opacity .12s}
 .rail:hover .rl-l,.rail.pinned .rl-l,.rl-sheet .rl-l{opacity:1}
 .rl-n{margin-left:auto;font:600 11px/18px var(--mono);color:var(--faint);opacity:0}

@@ -14,6 +14,8 @@ export type Original = {
   html: string | null;
   /** Earlier messages in the thread: how many, and the one just before, in one line. */
   earlier: { count: number; from: string | null; date: string | null; snippet: string } | null;
+  /** Kevin sent this message himself. */
+  mine?: boolean;
 };
 
 type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] };
@@ -89,23 +91,24 @@ function safeHtml(html: string) {
 
 const nameOf = (v: string | null) => (v ?? "").replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "") || null;
 
-export async function loadOriginal(loopId: string): Promise<Original | null> {
+export async function loadOriginal(loopId: string, mine = false): Promise<Original | null> {
   const [row] = await sql()<{ dedupe_key: string | null; context: Record<string, unknown> | null }[]>`
     select dedupe_key, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
   const thread = row?.dedupe_key?.startsWith("gmail:") ? row.dedupe_key.slice(6) : null;
   if (!thread) return null;
-  return loadThread(thread, (row.context?.account as string | undefined) ?? null);
+  return loadThread(thread, (row.context?.account as string | undefined) ?? null, null, mine);
 }
 
 /**
  * One Gmail thread, read-only. msgId picks that message; otherwise the latest one someone else sent
  * (else the latest). Used by item rows (via loadOriginal) and by kept-out mail that has no loop.
  */
-export async function loadThread(threadId: string, account: string | null, msgId?: string | null): Promise<Original | null> {
+export async function loadThread(threadId: string, account: string | null, msgId?: string | null, mine = false): Promise<Original | null> {
   const acct = await acctFor(account);
   const t = await gmail<{ messages?: GMsg[] }>(acct, `threads/${threadId}?format=full`);
   const msgs = (t.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
   const latest = (msgId ? msgs.find((m) => m.id === msgId) : null)
+    ?? (mine ? [...msgs].reverse().find((m) => m.labelIds?.includes("SENT")) : null)
     ?? [...msgs].reverse().find((m) => !m.labelIds?.includes("SENT")) ?? msgs[msgs.length - 1];
   if (!latest) return null;
   const hdr = (m: GMsg, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? null;
@@ -139,6 +142,6 @@ export async function loadThread(threadId: string, account: string | null, msgId
   const date = latest.internalDate ? new Date(Number(latest.internalDate)).toISOString() : null;
   return {
     from: nameOf(head("from")) ?? "Unknown sender", to: head("to"), cc: head("cc"), date, subject: head("subject"),
-    text, actions, html: safeHtml(html), earlier,
+    text, actions, html: safeHtml(html), earlier, mine: !!latest.labelIds?.includes("SENT"),
   };
 }

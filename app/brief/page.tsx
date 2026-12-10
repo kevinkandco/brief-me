@@ -21,6 +21,8 @@ import { QuickChecks } from "../quickcheck";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
 import { BehindTheScenes, type Wrapped } from "./fyi";
+import { GoalsProposal, goalTone } from "../goals";
+import { activeGoals, goalMatcher, listGoals } from "@/lib/goals";
 import { loadFyi } from "@/lib/fyi";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
@@ -104,6 +106,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
   const since = brief ? new Date(brief.created_at) : null;
   const canSend = !!(await gmailConnected().catch(() => null));
+  // Goals (Paper Pa16 C): every row carries the goal it feeds, with a ring when it's a guess.
+  const goalList = await listGoals().catch(() => []);
+  const goalOf = goalMatcher(goalList);
+  const goalOpts = activeGoals(goalList).map((g) => ({ id: g.id, name: g.name, tone: goalTone(g) }));
   const decorate = (list: typeof items) => list.map((it) => {
     const ch = changeOf(it.first, it.last, since);
     const days = it.first ? Math.max(1, Math.round((Date.now() - new Date(it.first).getTime()) / 86_400_000)) : 1;
@@ -112,7 +118,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     const change = ch === "updated" ? (noteFresh ? c!.change! : (it.source === "claude" || it.source === "codex") && c?.did ? `Since last brief: ${c.did}` : `New activity ${ago(new Date(it.last!))}`) : null;
     const newLinked = since ? (it.linked ?? []).filter((l) => l.first && new Date(l.first) > since).length : 0;
     const badge = ch === "new" ? "new" as const : ch === "updated" ? "updated" as const : since && days >= 1 && it.first && new Date(it.first) < since ? "rolled" as const : undefined;
-    return { ...it, ch, badge, days, change, newLinked,
+    return { ...it, ch, badge, days, change, newLinked, goal: goalOf(it as never),
       note: ch === "new" ? `new ${ago(new Date(it.first!))}` : ch === "updated" ? `updated ${ago(new Date(it.last!))}` : it.first ? `open since ${day_(it.first)}` : it.age };
   });
   // Who's who: everything open with each person, for the person chips' hover cards.
@@ -206,7 +212,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const todayLabel = evening ? (tmrFirst ? `Before ${hmFull(tmrFirst.start)} tomorrow` : "Tomorrow") : laterWindow ? `In your ${hmFull(laterWindow.start)} window` : "Later today";
   const laterLabel = evening ? "Later this week" : "Can wait till tomorrow";
   const needsN = nowRows.length + prepRows.length + todayRows.length + laterRows.length;
-  const rowsProps = { brief: true, triageable: false, canWrite: canWriteNow(), canSend, later: profile.later_defaults } as const;
+  const rowsProps = { brief: true, triageable: false, canWrite: canWriteNow(), canSend, later: profile.later_defaults, goals: goalOpts } as const;
   const [lead, ...nowRest] = nowRows;
 
   // Triage from the dock: just the ones that can't wait, or everything.
@@ -277,6 +283,9 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           </details>
         ) : null}
       </header>
+
+      {/* Paper Pa16 A: Brief Me proposes goals from your tools; one tap each. Gone once answered. */}
+      <GoalsProposal />
 
       {checks !== undefined && t.blind ? <QuickChecks first={t.blind} max={checks === "more" ? 10 : 3} /> : null}
 

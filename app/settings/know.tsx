@@ -1,6 +1,7 @@
 import { addKnown, confirmAllKnown, decideKnown, findSuggestions, forgetKnownAction, importAnswer, saveAbout, saveKnown } from "../actions";
 import { chatgptUrl, claudeUrl, getAbout, IMPORT_PROMPT, knowledgeReady, listKnowledge, SOURCE_LABEL, type Known } from "@/lib/knowledge";
 import { CopyText } from "./copy";
+import { GoalsSection } from "../goals";
 
 const PT = "America/Los_Angeles";
 const day = (d: Date | string) => new Date(d).toLocaleDateString("en-US", { timeZone: PT, month: "short", day: "numeric" });
@@ -105,6 +106,8 @@ export async function WhoMatters() {
           </span>
         </form>
       ) : null}
+
+      <GoalsSection />
 
       {rows.length ? (
         <div className="rgroup">

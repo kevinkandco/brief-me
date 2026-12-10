@@ -7,6 +7,7 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { foldAway, isLeaving } from "./motion";
+import { setItemGoal } from "./actions";
 import { answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg } from "@/lib/original";
@@ -25,6 +26,8 @@ export type RowItem = {
   newLinked?: number;
   /** Everything else open with the same person, for the person chip's hover card. */
   person?: { email?: string; open: string[]; waiting: string[]; last?: string };
+  /** Which goal this feeds (Paper Pa16 C): set by the user, the check-in, or a person or topic the goal always counts. */
+  goal?: { id: string; name: string; sure: boolean; tone?: string } | null;
   /** What the user told Brief Me about this person (Who and what matters). */
   known?: { note: string | null; priority: "always" | "normal" | "keep_out" } | null;
   context: {
@@ -491,8 +494,44 @@ function WhoForm({ name, email, known, guess }: { name: string; email: string | 
   );
 }
 
+/** The goal tag (Paper Pa16 C). Hover or tap: which goal does this feed? One fix can teach the person for good. */
+export type GoalOpt = { id: string; name: string; tone: string };
+function GoalTag({ it, goals }: { it: RowItem; goals: GoalOpt[] }) {
+  const g = it.goal!;
+  const [cur, setCur] = useState<string | null>(g.id);
+  const [always, setAlways] = useState(true);
+  const [done, setDone] = useState<string | null>(null);
+  const [, start] = useTransition();
+  const router = useRouter();
+  const who = (it.counterparty ?? "").replace(/^(Claude|Codex): /, "").replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim();
+  const pick = (id: string | null) => {
+    setCur(id);
+    start(async () => {
+      const r = await setItemGoal(it.id, id, always && !!id && !!who);
+      setDone(r.ok ? (id ? `Counted toward ${r.goal}${always && who ? `, and ${who.split(" ")[0]} from now on` : ""}.` : "Not tied to a goal.") : "Couldn't save that.");
+      router.refresh();
+    });
+  };
+  const tone = goals.find((x) => x.id === g.id)?.tone ?? "even";
+  return (
+    <Chip cls={`goal ${tone}${g.sure ? "" : " guess"}`} icon="" label={`${g.name}${g.sure ? "" : " \u00b7 my guess"}`}>
+      <span className="gmenu">
+        <H t="Which goal does this feed?" />
+        {goals.map((o) => (
+          <button key={o.id} type="button" className={`gopt${cur === o.id ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); pick(o.id); }}>
+            <i className={`gl-sw ${o.tone}`} aria-hidden="true" />{o.name}{o.id === g.id && !g.sure ? <small>my guess</small> : cur === o.id ? <small>✓</small> : null}
+          </button>
+        ))}
+        <button type="button" className={`gopt${cur === null ? " on" : ""}`} onClick={(e) => { e.stopPropagation(); pick(null); }}><i className="gl-sw open" aria-hidden="true" />None, it&apos;s upkeep</button>
+        {who ? <label className="galways" onClick={(e) => e.stopPropagation()}><input type="checkbox" checked={always} onChange={(e) => setAlways(e.target.checked)} />Always count {who.split(" ")[0]} toward the goal I pick</label> : null}
+        {done ? <span className="hc-foot">{done}</span> : null}
+      </span>
+    </Chip>
+  );
+}
+
 /** Entity chips, Lovable-style: a person, a meeting, a doc or thread. Hover (or tap) for who they are and what's on their mind. */
-function Chips({ it }: { it: RowItem }) {
+function Chips({ it, goals = [] }: { it: RowItem; goals?: GoalOpt[] }) {
   const raw = it.counterparty?.replace(/^(Claude|Codex): /, "") ?? "";
   const c = it.context;
   const who = c?.who?.name ?? raw.replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim();
@@ -540,6 +579,7 @@ function Chips({ it }: { it: RowItem }) {
           {(it.linked ?? []).filter((l) => l.source_url).map((l) => <a key={l.id} className="hc-open" href={l.source_url!} target="_blank" rel="noreferrer">↗ Also in {SRC[l.source ?? ""] ?? l.source}</a>)}
         </Chip>
       ) : null}
+      {it.goal && goals.length ? <GoalTag it={it} goals={goals} /> : null}
       {it.newLinked ? <em className="badge new">+{it.newLinked} new</em> : null}
       <span className="mv">{it.badge === "rolled" ? `Rolled over ${it.days ?? 1}d` : it.note ?? it.age}</span>
     </div>
@@ -755,7 +795,7 @@ function PanelEmail({ it }: { it: RowItem }) {
   );
 }
 
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals }: { items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
@@ -1068,7 +1108,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <BackNow it={it} />
               <AgentWork it={it} onOpen={() => setHandoff(it.id)} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
               {brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
-              {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}
+              {brief ? <Chips it={it} goals={goals} /> : <div className="prov">{prov(it)}</div>}
               {chipFor(it) ? <span className="chip" data-delivering={delivering(it) || undefined}>{chipFor(it)}</span> : null}
               {pend?.id === it.id ? <p className="pend" role="status">Sending {it.source === "claude" ? `"${short(it.draft_text ?? "")}" to Claude` : pend.to.includes("@") ? `to ${pend.to}` : pend.to} in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></p> : null}
             </div>

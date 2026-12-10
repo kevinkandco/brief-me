@@ -34,9 +34,11 @@ async function pastBriefs(): Promise<PastBrief[]> {
   // The newest one is the brief you're looking at; the rest are earlier.
   return out.slice(1);
 }
+import { Rail, type RailCounts, type RailTab } from "./rail";
 
 const LABEL: Record<string, string> = { focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" };
-type Tab = "today" | "away" | "settings";
+type Tab = "today" | "away" | "settings" | "needs" | "waiting" | "calendar" | "brief";
+const RAIL: Record<Tab, RailTab> = { today: "home", away: null, settings: "settings", needs: "needs", waiting: "waiting", calendar: "calendar", brief: null };
 
 export function Logo() {
   return (
@@ -53,11 +55,14 @@ const Sliders = () => (
 );
 
 /** The signal-bar chip opens the track record panel on every page. Pass `score` when the page already has it. */
-export async function Nav({ on, profile, score }: { on: Tab; profile: Profile; score?: Score | null }) {
+/** `counts` fills the left nav's numbers; pages that already load the day pass them, others show none. */
+export async function Nav({ on, profile, score, counts }: { on: Tab; profile: Profile; score?: Score | null; counts?: RailCounts }) {
   const s = score === undefined ? await scorecard(7).catch(() => null) : score;
-  const theme = (await cookies()).get("bm_theme")?.value;
+  const jar = await cookies();
+  const theme = jar.get("bm_theme")?.value;
   const beat = heartbeat(profile);
   const briefs = activeMode(profile) ? [] : await pastBriefs();
+  const railPinned = jar.get("bm_rail")?.value === "pinned";
   // Cycle: system, then dark, then light, then back to system.
   const nextTheme = theme === "dark" ? "light" : theme === "light" ? "" : "dark";
   const themeLabel = theme === "dark" ? "Dark" : theme === "light" ? "Light" : "Auto";
@@ -73,6 +78,7 @@ export async function Nav({ on, profile, score }: { on: Tab; profile: Profile; s
   return (
     <>
     <nav>
+      <Rail on={RAIL[on]} counts={counts} pinned={railPinned} quiet={!!mode} />
       <Link className="brand" href="/"><Logo />Brief Me</Link>
       <form action={setTheme} style={{ display: "contents" }}>
         <input type="hidden" name="theme" value={nextTheme} />

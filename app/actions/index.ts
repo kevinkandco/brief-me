@@ -144,6 +144,29 @@ export async function saveSchedule(formData: FormData) {
 }
 
 /** The original message behind an item, read-only, with action links pulled out. */
+/** What the Waiting panel shows (Paper PaZ B): what Kevin sent, when, to whom, and when it comes back. Read-only. */
+export async function waitInfo(loopId: string) {
+  try {
+    const [r] = await sql()<{ source: string | null; summary: string | null; why: string | null; draft_text: string | null; snooze_until: string | null; first_seen_at: string; context: Record<string, unknown> | null }[]>`
+      select source, summary, why, draft_text, snooze_until, first_seen_at, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
+    if (!r) return null;
+    const c = r.context ?? {};
+    const sentByApp = c.draft_save === "sent";
+    const mail = r.source === "gmail" ? await loadOriginal(loopId, true).catch(() => null) : null;
+    const own = mail?.mine ? mail : null;
+    return {
+      source: r.source, summary: r.summary, why: r.why,
+      sentAt: (c.sent_at as string | undefined) ?? own?.date ?? null,
+      sentTo: (c.sent_to as string | undefined) ?? null,
+      sent: sentByApp ? r.draft_text : null,
+      yourPart: (c.your_part as string | undefined) ?? null,
+      back: r.snooze_until,
+      since: r.first_seen_at,
+      mail: own,
+    };
+  } catch (e) { console.error("waitInfo", (e as Error).message); return null; }
+}
+
 export async function original(loopId: string) {
   try { return await loadOriginal(loopId); } catch (e) { console.error("original", (e as Error).message); return null; }
 }

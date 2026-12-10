@@ -1,7 +1,10 @@
+/* Panel surface: neutral, as in Paper (white in light; a quiet near-black in dark, no green cast). */
+:root{--ipbg:#FFFFFF}
+html[data-theme=dark]{--ipbg:#131517}
 /* Shared item panel (Paper PaZ, Dec 10). Desktop: docked right, no scrim. Phone: tall bottom sheet. */
 .ip-root{position:fixed;inset:0;z-index:65;pointer-events:none}
 .ip-scrim{display:none}
-.ip{pointer-events:auto;position:absolute;top:0;right:0;bottom:0;box-sizing:border-box;width:560px;max-width:100%;display:flex;flex-direction:column;background:var(--bg2);border-left:1px solid var(--line2);box-shadow:-16px 0 48px -28px rgba(0,0,0,.35);animation:bmPanelIn .3s cubic-bezier(.16,1,.3,1);text-align:left;color:var(--ink)}
+.ip{pointer-events:auto;position:absolute;top:0;right:0;bottom:0;box-sizing:border-box;width:560px;max-width:100%;display:flex;flex-direction:column;background:var(--ipbg);border-left:1px solid var(--line2);box-shadow:-16px 0 48px -28px rgba(0,0,0,.35);animation:bmPanelIn .3s cubic-bezier(.16,1,.3,1);text-align:left;color:var(--ink)}
 .ip-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 22px 14px 24px;border-bottom:1px solid var(--line)}
 .ip-grab{display:none}
 .ip-nav{display:flex;align-items:center;gap:6px;min-height:32px}
@@ -48,7 +51,7 @@ html[data-theme=dark] .ip-seg button[aria-pressed=true]{background:rgba(255,255,
 .ip-mail-t{white-space:pre-wrap;font-size:14px;line-height:22px;color:#1A1A1A;max-height:none}
 .ip-note{margin:0;font-size:12px;line-height:16px;color:var(--faint)}
 /* Sticky action bar */
-.ip-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 28px 18px;border-top:1px solid var(--line);background:var(--bg2)}
+.ip-foot{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:14px 28px 18px;border-top:1px solid var(--line);background:var(--ipbg)}
 .ip-foot .sp{flex:1}
 .ip-foot .hint{font-size:12px;color:var(--faint)}
 /* The page makes room for the docked panel */
@@ -103,3 +106,20 @@ html[data-theme=dark] .ip-seg button[aria-pressed=true]{background:rgba(255,255,
   .ip-foot .hint:not([role=status]){display:none}
   .ip-foot .hint[role=status]{font-size:11.5px;white-space:nowrap}
 }
+
+/* Waiting panel (Paper PaZ B): a two-step timeline, what you sent, the nudge draft */
+.ip-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.ip-tl li{position:relative;display:flex;gap:14px;padding-bottom:18px}
+.ip-tl li:last-child{padding-bottom:0}
+.ip-tl li>i{position:relative;flex:0 0 10px;display:flex;justify-content:center;padding-top:6px}
+.ip-tl li>i::before{content:"";width:8px;height:8px;border-radius:50%;box-sizing:border-box;border:1.5px solid var(--faint)}
+.ip-tl li.done>i::before{background:var(--green);border-color:var(--green)}
+.ip-tl li:not(:last-child)>i::after{content:"";position:absolute;top:18px;bottom:-4px;left:50%;width:1px;background:var(--line2)}
+.ip-tl p{margin:0;font-size:14px;line-height:20px;color:var(--ink)}
+.ip-tl li:not(.done) p{color:var(--sub)}
+.ip-tl small{display:block;margin-top:3px;font-size:12px;line-height:16px;color:var(--mute)}
+.ip-quote{margin:0;padding:0 0 0 14px;border-left:2px solid var(--line2);font-size:14px;line-height:22px;color:var(--sub);white-space:pre-wrap}
+.ip-quote-p{margin:0;font-size:14px;line-height:22px;color:var(--sub)}
+.ip textarea.ip-draft{display:block;width:100%;min-height:0;box-sizing:border-box;resize:vertical;border:1px solid var(--line2);border-radius:12px;padding:14px 16px;background:var(--bg2);color:var(--ink);font:14px/22px Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
+html[data-theme=dark] .ip textarea.ip-draft{background:rgba(255,255,255,.035)}
+.ip textarea.ip-draft:focus{outline:none;border-color:var(--ring)}

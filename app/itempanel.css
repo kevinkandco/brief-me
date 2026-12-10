@@ -90,7 +90,7 @@ html[data-theme=dark] .ip-seg button[aria-pressed=true]{background:rgba(255,255,
 .ip-foot>button.ghost:hover,.ip-pop>button.ghost:hover,.ip-pop>button.ghost.on{color:var(--ink);background:var(--mint2)}
 .ip-pop{position:relative;display:inline-flex}
 .ip-pop .more-btn{letter-spacing:.08em}
-.ip-pop>.tri-pop{position:absolute;bottom:calc(100% + 8px);left:0;z-index:3;width:max-content;min-width:220px;max-width:300px;margin:0}
+.ip-pop>.tri-pop{animation-name:bmPopUp;transform-origin:bottom left;position:absolute;bottom:calc(100% + 8px);left:0;z-index:3;width:max-content;min-width:220px;max-width:300px;margin:0}
 .ip-foot .hint .link{all:unset;cursor:pointer;color:var(--green);text-decoration:underline}
 .ip .act-link{margin:0}
 .ip .linked{margin:0}

@@ -850,6 +850,21 @@ export function registerTools(server: McpServer) {
   );
 
   server.registerTool(
+    "save_lookback",
+    {
+      title: "Sharpen this week's look-back",
+      description:
+        "The app writes 'Your week, looking back' by itself once the week winds down (last call over and the user quiet on the last workday, or the weekend); there is no schedule and nothing to send. On the first run on Friday afternoon or the weekend, if you can see more than the app (time in meetings, docs, calls tied to goals), call this to sharpen it: hours per confirmed goal this week (by goal name, as in get_state.goals), and optionally a better one-line headline ('Brief Me is ahead. The round is falling behind.') and a two-sentence summary. Plain words, no rituals ('wrap', 'end of week routine'). Never invent hours.",
+      inputSchema: {
+        headline: z.string().max(120).optional(),
+        summary: z.string().max(400).optional(),
+        goals: z.array(z.object({ name: z.string(), hours: z.number().min(0), planned: z.number().min(0).optional(), line: z.string().max(120).optional() })).max(10).optional(),
+      },
+    },
+    async (a) => json(await (await import("./lookback")).saveLookback(a))
+  );
+
+  server.registerTool(
     "propose_dispatch",
     {
       title: "Hand work to an agent",

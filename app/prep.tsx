@@ -40,7 +40,7 @@ function Chip({ s, url }: { s?: string | null; url?: string | null }) {
 }
 
 /** Play the prep. The first press voices it (a few seconds), so the button says so. */
-export function PrepListen({ id, minutes, small = false, onLine }: { id: string; minutes: number; small?: boolean; onLine?: (playing: boolean) => void }) {
+export function PrepListen({ id, minutes, small = false, onLine, src, label = "Listen" }: { id: string; minutes: number; small?: boolean; onLine?: (playing: boolean) => void; src?: string; label?: string }) {
   const ref = useRef<HTMLAudioElement>(null);
   const [state, setState] = useState<"idle" | "loading" | "playing" | "paused" | "error">("idle");
   const [t, setT] = useState(0);
@@ -56,12 +56,12 @@ export function PrepListen({ id, minutes, small = false, onLine }: { id: string;
   };
   return (
     <span className={`pp-listen${small ? " small" : ""}${state !== "idle" ? " on" : ""}`}>
-      <audio ref={ref} src={`/audio/prep/${id}`} preload="none"
+      <audio ref={ref} src={src ?? `/audio/prep/${id}`} preload="none"
         onPlaying={() => setState("playing")} onPause={() => setState((s) => (s === "loading" ? s : "paused"))}
         onEnded={() => { setState("idle"); setT(0); }} onError={() => setState("error")}
         onTimeUpdate={(e) => setT(e.currentTarget.currentTime)} onLoadedMetadata={(e) => setD(e.currentTarget.duration)} />
       {state === "idle" ? (
-        <button type="button" className="pp-pill" onClick={play}><Play /> Listen · {minutes} min</button>
+        <button type="button" className="pp-pill" onClick={play}><Play /> {label} · {minutes} min</button>
       ) : (
         <span className="pp-player">
           <button type="button" className="pp-pp" aria-label={state === "playing" ? "Pause" : "Play"} onClick={play}>{state === "playing" ? <Pause /> : <Play />}</button>

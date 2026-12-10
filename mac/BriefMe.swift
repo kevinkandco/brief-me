@@ -40,6 +40,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         panel.setFrameAutosaveName("BriefMeMain")
         let cfg = WKWebViewConfiguration()
         cfg.websiteDataStore = .default()
+        cfg.applicationNameForUserAgent = "BriefMeMac/1"  // lets the web app know it's inside the Mac app
         web = WKWebView(frame: panel.contentView!.bounds, configuration: cfg)
         web.autoresizingMask = [.width, .height]
         web.navigationDelegate = self

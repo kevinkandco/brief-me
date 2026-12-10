@@ -1,5 +1,5 @@
 import { after } from "next/server";
-import { synthesize } from "@/lib/audio";
+import { synthesize, VOICE_EAGERLY } from "@/lib/audio";
 import { sinceBrief } from "@/lib/compose";
 import { awayState, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
@@ -49,9 +49,10 @@ export async function loadToday() {
   // Claude asked something that can be answered from here: have a draft reply ready, like an email.
   after(() => draftClaudeQuestions().catch(() => 0));
 
-  // Briefs written by the check-in (or the Update button) arrive without audio: voice the newest one in the
-  // background. One try at a time; if ElevenLabs failed, the next look after 4 minutes tries again.
-  if (brief && !brief.has_audio && brief.spoken_text && process.env.ELEVENLABS_API_KEY) {
+  // Scheduled briefs (morning, evening) arrive without audio: voice the newest one in the background.
+  // One try at a time; if ElevenLabs failed, the next look after 4 minutes tries again. Every other brief
+  // is voiced only when someone presses play (/audio/[id] calls ensureAudio), since most are never heard.
+  if (brief && !brief.has_audio && brief.spoken_text && VOICE_EAGERLY.has(brief.kind) && process.env.ELEVENLABS_API_KEY) {
     const id = brief.id, text = brief.spoken_text;
     after(async () => {
       const [claimed] = await db<{ n: number }[]>`

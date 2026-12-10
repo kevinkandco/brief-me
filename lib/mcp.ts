@@ -2,7 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { activeMode, getProfile, RANK, sql, USER_ID, type Loop } from "./db";
 import { pushToPhone } from "./notify";
-import { synthesize, attachAudio } from "./audio";
+import { synthesize, attachAudio, VOICE_EAGERLY } from "./audio";
 import { classifyItems, DECISION_MODEL, BUCKETS } from "./classify";
 import { ACTIONS, addLesson, applyAction, forgetLesson, getLessons, getQueue, getWaiting, gradeCall, learningStats, ungradedCalls } from "./triage";
 import { TRIAGE_UI, triageWidgetHtml } from "./triage-widget";
@@ -351,10 +351,13 @@ export function registerTools(server: McpServer) {
         returning id`;
       let audio = false;
       let audio_error: string | undefined;
+      // With a server voice, briefs that aren't scheduled are voiced on first play, so nobody needs to make audio now.
+      const lazy = !audio_url && !VOICE_EAGERLY.has(kind) && !!process.env.ELEVENLABS_API_KEY;
       try {
         // If the greeting or sign-off was added here, the caller's audio no longer matches: re-voice when we can.
         if (audio_url && !chapters.length && (spoken_text === raw.trim() || !process.env.ELEVENLABS_API_KEY)) audio = (await attachAudio(row.id, { audio_url })).stored !== "nothing";
-        else audio = await synthesize(row.id, spoken_text);
+        // Scheduled briefs are voiced now; the rest the first time they're played (lib/audio.ts ensureAudio).
+        else if (VOICE_EAGERLY.has(kind)) audio = await synthesize(row.id, spoken_text);
       } catch (e) {
         audio_error = (e as Error).message;
       }
@@ -362,8 +365,8 @@ export function registerTools(server: McpServer) {
       if (stats.scanned) await db`insert into events (user_id, type, summary, scanned) values (${USER_ID}, 'run', ${`Brief: scanned ${stats.scanned}`}, ${stats.scanned})`.catch(() => {});
       await db`update profiles set last_run_at = now() where user_id = ${USER_ID}`;
       return json({
-        brief_id: row.id, url: `${base()}/`, audio, audio_error,
-        next: audio ? undefined : "No server-side voice is set up. If you have an ElevenLabs connector, generate speech from spoken_text and call attach_audio with this brief_id.",
+        brief_id: row.id, url: `${base()}/`, audio: audio || (lazy ? "voiced when played" : false), audio_error,
+        next: audio || lazy ? undefined : "No server-side voice is set up. If you have an ElevenLabs connector, generate speech from spoken_text and call attach_audio with this brief_id.",
       });
     }
   );

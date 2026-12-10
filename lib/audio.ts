@@ -1,6 +1,10 @@
 import { sql } from "./db";
 import { speakable } from "./speech";
 
+/** Brief kinds voiced as soon as they're written: the scheduled ones you're told to listen to. Everything
+ * else (welcome-back, refresh, ad hoc) is voiced the first time someone presses play (see ensureAudio). */
+export const VOICE_EAGERLY = new Set(["morning", "evening"]);
+
 type Mark = { key: string; title: string; start: number; frac?: number; at?: number };
 
 /**
@@ -84,4 +88,33 @@ export async function attachAudio(briefId: string, opts: { audio_url?: string; a
     return { stored: "url" };
   }
   return { stored: "nothing" };
+}
+
+/**
+ * Make sure a brief has audio, voicing it now if it doesn't. Used when someone presses play on a brief
+ * that hasn't been voiced yet, so ElevenLabs is only paid for briefs that are heard. Two requests at once
+ * (the browser asks for a byte range, then another) voice it once: the second waits for the first.
+ */
+export async function ensureAudio(briefId: string): Promise<boolean> {
+  const db = sql();
+  const has = async () => {
+    const [b] = await db<{ has: boolean; text: string | null }[]>`
+      select (audio_mp3 is not null or audio_url is not null) as has, spoken_text as text from briefs where id = ${briefId}`;
+    return b;
+  };
+  const b = await has();
+  if (!b) return false;
+  if (b.has) return true;
+  if (!b.text || !process.env.ELEVENLABS_API_KEY) return false;
+  const [claimed] = await db<{ n: number }[]>`
+    insert into events (user_id, type, summary) select 'me', 'run', ${`voicing:${briefId}`}
+    where not exists (select 1 from events where type = 'run' and summary = ${`voicing:${briefId}`}
+                      and created_at > now() - interval '4 minutes')
+    returning 1 as n`;
+  if (claimed) return synthesize(briefId, b.text).catch(() => false);
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 1500));
+    if ((await has())?.has) return true;
+  }
+  return false;
 }

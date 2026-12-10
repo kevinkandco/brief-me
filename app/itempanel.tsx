@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import "./itempanel.css";
 
 /**
@@ -110,18 +110,19 @@ export function PanelFacts({ rows }: { rows: [label: string, value: ReactNode, s
 
 /** An email shown as it was sent (HTML in a locked-down frame: no scripts, links open in a new tab). */
 export function EmailFrame({ html, text }: { html?: string | null; text?: string | null }) {
+  const ref = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    const f = ref.current;
+    if (!f) return;
+    // Size the frame to the email so the panel scrolls, not the frame.
+    const fit = () => {
+      try { const d = f.contentDocument; const h = d?.body ? Math.max(d.body.scrollHeight, d.documentElement.scrollHeight) : 0; if (h) f.style.height = `${Math.min(h + 4, 2400)}px`; } catch { /* keep default height */ }
+    };
+    f.addEventListener("load", fit);
+    const t1 = setTimeout(fit, 60), t2 = setTimeout(fit, 800);
+    return () => { f.removeEventListener("load", fit); clearTimeout(t1); clearTimeout(t2); };
+  }, [html]);
   if (!html) return <div className="ip-mail-t">{text || "(No text in this email.)"}</div>;
   const doc = `<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><style>html,body{margin:0;padding:0;background:#F7F7F5;color:#1A1A1A;font:14px/1.55 -apple-system,BlinkMacSystemFont,Inter,system-ui,sans-serif;overflow-wrap:anywhere}body{padding:2px 0}img{max-width:100%;height:auto}table{max-width:100%!important}a{color:#2F6FB0}blockquote,.gmail_quote{display:none}</style></head><body>${html}</body></html>`;
-  return (
-    <iframe
-      className="ip-mail-f"
-      title="Email"
-      sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
-      srcDoc={doc}
-      onLoad={(e) => {
-        const f = e.currentTarget;
-        try { const h = f.contentDocument?.documentElement.scrollHeight ?? 0; if (h) f.style.height = `${Math.min(h + 4, 1400)}px`; } catch { /* cross-origin: keep default height */ }
-      }}
-    />
-  );
+  return <iframe ref={ref} className="ip-mail-f" title="Email" sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin" srcDoc={doc} />;
 }

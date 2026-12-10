@@ -43,20 +43,16 @@ const changeOf = (first: string | undefined, last: string | undefined, since: Da
 
 /**
  * One living brief. "Now" is always built from the current items, with each item marked new, updated or
- * carried over since the last saved version. Saved versions sit in tabs, read-only.
+ * carried over since the last saved version. Saved versions open from the Live pill, read-only.
  */
 export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string; checks?: string }> }) {
-  const { v, back, log, checks } = await searchParams;
+  const { v, log, checks } = await searchParams;
   const t = await loadToday();
   const { profile, brief, beat, items, waitingRows, newer, filtered, keptEmails, sent, closedAll, versions, agentMoving, ahead, slipping, focus, time, name, away } = t;
   const onLog = log !== undefined || !!v;
 
-  const tabs = (
-    <nav className="b-tabs" aria-label="Brief views">
-      <Link href="/brief" className={!onLog ? "on" : ""}><span className="live sm" style={{ marginLeft: 0, marginRight: 7 }} />Today</Link>
-      <Link href="/brief?log" className={onLog ? "on" : ""}>Briefing log</Link>
-    </nav>
-  );
+  // The brief is always live, so there are no tabs: earlier versions open from the Live pill (app/livepill.tsx).
+  const tabs = <p className="b-back"><Link href="/brief">← Today&apos;s brief</Link></p>;
 
   if (log !== undefined && !v) {
     // One entry per briefing: versions saved within two minutes of each other are the same briefing.
@@ -95,7 +91,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         {tabs}
         {old ? (
           <>
-            <p className="b-meta" style={{ marginTop: 4 }}><Link href="/brief?log">← Briefing log</Link> · {KIND[old.kind] ?? "Brief"} · {day_(old.created_at)} {clock(old.created_at)} · <Link href="/brief">See it now →</Link></p>
+            <p className="b-meta" style={{ marginTop: 4 }}><Link href="/brief?log">All earlier briefs</Link> · {KIND[old.kind] ?? "Brief"} · {day_(old.created_at)} {clock(old.created_at)} · <Link href="/brief">See it now →</Link></p>
             <article className="brief-body archived" dangerouslySetInnerHTML={{ __html: renderMarkdown(old.body_md) }} />
           </>
         ) : <p className="sub">That version is gone.</p>}
@@ -176,6 +172,9 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     && (!away.end || Date.now() - new Date(away.end).getTime() < 3 * 3600_000);
   const cal = away && !away.live ? await calendarWhileAway(new Date(away.session.started_at), away.end).catch(() => null) : null;
   const calLine = cal?.events.length ? `On your calendar while you were out: ${cal.events.slice(0, 4).map((e) => phrase(e)).join("; ")}${cal.events.length > 4 ? `, and ${cal.events.length - 4} more` : ""}.` : "";
+  // Name where you were when the calendar knows: one event in the stretch reads "While you were at Coffee with Steve".
+  const solo = cal?.events.filter((e) => !e.allDay && (e.kind === "meeting" || e.kind === "event")) ?? [];
+  const awayWhere = solo.length === 1 ? `While you were at ${solo[0].title.replace(/[.\s]+$/, "")}` : "While you were away";
   const chapters = ((brief?.stats as unknown as { chapters?: Mark[] } | undefined)?.chapters ?? []).filter((c) => c && c.key);
 
   // ---- Needs you, grouped by when you can get to it (Paper: "Brief, tightened (Dec 8)", E) ----------------
@@ -233,27 +232,24 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   return (
     <main className="shell brief-page">
       <Nav on="today" profile={profile} score={t.score} />
-      {tabs}
-      <header className="b-hero">
-        <div className="b-eyebrow">{[
-          back !== undefined || (away && !away.live) ? "Welcome back" : brief && !isToday(brief.created_at) ? null : new Date().toLocaleDateString("en-US", { weekday: "long", timeZone: TZ }),
-          brief ? `${isToday(brief.created_at) ? made : tabLabel(brief.created_at)} brief` : null,
-        ].filter(Boolean).join(" · ")}</div>
+      {/* Paper "Brief, decluttered top (Dec 9)": greeting, focus line, one Listen + time row, one faint away line.
+          "Up to date" and earlier briefs live in the Live pill. */}
+      <header className="b-hero calm-top">
         <h1>Good {partOfDay()}, {name}</h1>
         {focus ? <p className="b-focus">{focus.line}</p> : <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>}
-        {time ? <TimeLine t={time} /> : null}
-        <div className="b-listen">
+        <div className="b-listen row1">
           {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
-            <Player madeAt={made} src={brief.has_audio || (brief.spoken_text && process.env.ELEVENLABS_API_KEY) ? `/audio/${brief.id}` : null} lazy={!brief.has_audio} chapters={chapters} />
+            <Player madeAt={made} src={brief.has_audio || (brief.spoken_text && process.env.ELEVENLABS_API_KEY) ? `/audio/${brief.id}` : null} lazy={!brief.has_audio} chapters={chapters} pill />
           ) : brief?.spoken_text ? <Listen text={brief.spoken_text} label="Listen" /> : null}
-          <BriefStatus madeAt={made || null} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
-            voicing={!!brief && !brief.has_audio && !!brief.spoken_text && VOICE_EAGERLY.has(brief.kind) && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
+          {time ? <TimeLine t={time} compact /> : null}
         </div>
+        <BriefStatus madeAt={made || null} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)} quiet
+          voicing={!!brief && !brief.has_audio && !!brief.spoken_text && VOICE_EAGERLY.has(brief.kind) && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
         {away && !away.live ? (
           // Open on its own when something happened while away (needs you, an interruption, Claude finished
           // something), and only in the first few hours back. "Nothing came in" stays one line.
           <details className="awayline b-awayline" open={awayWorthOpening || undefined}>
-            <summary>While you were away: {awayBits(away).join(", ")}<span className="more"> · Details</span></summary>
+            <summary>{awayWhere}: {awayBits(away).join(", ")}<span className="more"> · Details</span></summary>
             <AwayBlock r={away} agentDone={t.agentDone} extra={[calLine, since ? movedLine : ""].filter(Boolean)} />
           </details>
         ) : (summary && since) || calLine ? (

@@ -7,14 +7,18 @@ const TZ = "America/Los_Angeles";
 const TONES = ["var(--green)", "color-mix(in srgb, var(--away) 75%, transparent)", "var(--line2)", "color-mix(in srgb, var(--vac) 55%, transparent)", "var(--faint)", "var(--line)"];
 
 /** Where your time went lately: a tiny bar and one faint sentence under the focus line. Tap opens the breakdown in a side panel (bottom sheet on phones). */
-export function TimeLine({ t }: { t: TimeSpent }) {
+export function TimeLine({ t, compact = false }: { t: TimeSpent; compact?: boolean }) {
   const since = t.since ? new Date(t.since) : null;
   const sinceLabel = since && Number.isFinite(since.getTime()) ? `since ${since.toLocaleDateString("en-US", { weekday: "short", timeZone: TZ })}` : "lately";
   const total = t.buckets.reduce((a, b) => a + b.hours, 0);
   let tone = 0;
   const segs = t.buckets.map((b) => ({ ...b, color: b.unseen ? "var(--line)" : b.hours === 0 ? "var(--hi)" : TONES[Math.min(tone++, TONES.length - 1)] }));
   return (
-    <TrPanel wrap="b-time" title={`Where your time went ${sinceLabel}`} label={`Where your time went ${sinceLabel}`} line={<>
+    <TrPanel wrap={compact ? "b-time mini" : "b-time"} title={`Where your time went ${sinceLabel}`} label={`Where your time went ${sinceLabel}`} line={compact ? <>
+      <span className="txt">Your time {sinceLabel}</span>
+      {total > 0 ? <span className="bar" aria-hidden>{segs.map((b, i) => <i key={i} style={b.hours === 0 ? { flex: "0 0 3px", background: b.color } : { flex: b.hours, background: b.color }} />)}</span> : null}
+      <span className="chev" aria-hidden>›</span>
+    </> : <>
       {total > 0 ? (
         <span className="bar" aria-hidden>
           {segs.map((b, i) => <i key={i} style={b.hours === 0 ? { flex: "0 0 3px", background: b.color } : { flex: b.hours, background: b.color }} />)}

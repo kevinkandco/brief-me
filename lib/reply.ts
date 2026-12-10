@@ -6,6 +6,7 @@ import { getItem } from "./triage";
 import { gmailConnected, replyRecipient, sendDraft, upsertReplyDraft } from "./gmail";
 import { commentTarget, isTool, postComment, TOOL_NAME, toolReady, type Tool } from "./comments";
 import { answerMac, macAskLive, type MacAsk } from "./claudeanswer";
+import { postSlackReply } from "./slackpost";
 
 /**
  * Replies for any item, drafted on demand. Brief Me never sends: a saved reply is flagged
@@ -172,7 +173,9 @@ export async function sendTarget(loopId: string): Promise<Target> {
     return { ok: true, channel: "claude", later: true, to: `a reply to Claude in "${name}"` };
   }
   if (row.source === "slack" && row.dedupe_key?.startsWith("slack:")) {
-    return { ok: true, channel: "slack", later: true, to: `a reply in the Slack thread${row.counterparty ? ` with ${row.counterparty}` : ""}` };
+    const dm = row.dedupe_key.split(":")[1]?.startsWith("D");
+    const to = dm ? `a reply in your Slack DM${row.counterparty ? ` with ${row.counterparty.replace(/\s*\((DM|mention)\)$/, "")}` : ""}` : `a reply in the Slack thread${row.counterparty ? ` with ${row.counterparty.replace(/\s*\((DM|mention)\)$/, "")}` : ""}`;
+    return { ok: true, channel: "slack", later: !process.env.SLACK_USER_TOKEN, to };
   }
   if (isTool(row.source)) {
     const tool = row.source;
@@ -230,7 +233,7 @@ async function movedToWaiting(loopId: string, title: string, note: string, perso
            values (${USER_ID}, ${loopId}, 'waiting', 'app', ${note}, ${db.json({ title })})`.catch(() => null);
 }
 
-export async function sendReply(loopId: string, text: string, confirmedTo: string, all = true): Promise<{ ok: boolean; later?: boolean; error?: string }> {
+export async function sendReply(loopId: string, text: string, confirmedTo: string, all = true): Promise<{ ok: boolean; later?: boolean; error?: string; url?: string }> {
   const body = text.trim();
   if (!body) return { ok: false, error: "Nothing to send" };
   const db = sql();
@@ -238,11 +241,31 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
     select dedupe_key, source, title, counterparty, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
   if (row && isTool(row.source)) return postToTool(row.source, loopId, body);
   if (row?.source === "slack" && row.dedupe_key?.startsWith("slack:")) {
-    // Kevin confirmed; the check-in posts exactly this text in that Slack thread with his Slack connector.
+    // Post it now as Kevin with the app's Slack token. Only a ts back from Slack counts as posted.
+    const hash = createHash("sha1").update(body).digest("hex").slice(0, 16);
+    const [claim] = await db<{ id: string }[]>`
+      update loops set context = coalesce(context, '{}'::jsonb) || ${db.json({ send_claim: hash, send_claim_at: new Date().toISOString() })}
+      where id = ${loopId} and user_id = ${USER_ID}
+        and not (coalesce(context->>'send_claim', '') = ${hash} and (context->>'send_claim_at')::timestamptz > now() - interval '10 minutes')
+      returning id`;
+    if (!claim) return { ok: false, error: "Already trying to post this one. Give it a moment." };
+    const p = await postSlackReply(row.dedupe_key, body);
+    if (p.ok) {
+      await db`update loops set draft_text = ${body},
+        context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post' - 'slack_post_error' - 'send_claim' - 'send_claim_at')
+          || ${db.json({ draft_save: "sent", slack_ts: p.ts, ...(p.permalink ? { slack_permalink: p.permalink } : {}) })}
+        where id = ${loopId} and user_id = ${USER_ID}`;
+      await movedToWaiting(loopId, row.title, "Posted your reply in Slack", row.counterparty);
+      await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`Posted your Slack reply: ${row.title}`}, ${loopId}, 'slack')`;
+      return { ok: true, url: p.permalink ?? undefined };
+    }
+    await db`update loops set context = context - 'send_claim' - 'send_claim_at' where id = ${loopId} and user_id = ${USER_ID}`.catch(() => null);
+    if (!p.handOff) return { ok: false, error: `Not posted. ${p.error}.` };
+    // The app couldn't post it; the check-in tries with Kevin's Slack connector. It stays in Needs you,
+    // marked "not posted yet", until the check-in says it's really in Slack.
     await db`update loops set draft_text = ${body},
-      context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post_error') || ${db.json({ slack_post: "pending", slack_post_confirmed_at: new Date().toISOString() })}
+      context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post_error') || ${db.json({ slack_post: "pending", slack_post_confirmed_at: new Date().toISOString(), slack_direct_error: p.error })}
       where id = ${loopId} and user_id = ${USER_ID}`;
-    await movedToWaiting(loopId, row.title, "Posted your reply in Slack", row.counterparty);
     return { ok: true, later: true };
   }
   if (row?.source === "claude" && row.dedupe_key?.startsWith("claude-local:")) {
@@ -255,9 +278,9 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
   if (row?.source === "claude" && row.dedupe_key?.startsWith("claude:")) {
     // Kevin confirmed; the check-in delivers exactly this text to that Claude session as his message.
     await db`update loops set draft_text = ${body},
-      context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ session_reply: "pending", session_reply_confirmed_at: new Date().toISOString() })}
+      context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'session_reply_error') || ${db.json({ session_reply: "pending", session_reply_confirmed_at: new Date().toISOString() })}
       where id = ${loopId} and user_id = ${USER_ID}`;
-    await movedToWaiting(loopId, row.title, "Sent your reply to Claude");
+    // Not "sent" yet: the check-in delivers it and only then moves the item to waiting.
     return { ok: true, later: true };
   }
   if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };

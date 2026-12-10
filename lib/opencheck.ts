@@ -67,13 +67,38 @@ export async function checkOnOpen(): Promise<{ state: "fresh" | "checking" | "of
 
 /**
  * Kevin just confirmed something that only the check-in can deliver (a reply to a Claude thread, a Slack
- * post, a comment). Fire the check-in now instead of waiting. One fire per two minutes.
+ * post, a comment). Fire the check-in now instead of waiting. Skip only when a run fired in the last two
+ * minutes and hasn't finished yet; a run that already finished (or was past its delivery step) can't
+ * pick this up, which is how a Claude reply sat undelivered on Dec 10. The gate catches the rest
+ * (missedDeliveries).
  */
 export async function fireNow(): Promise<boolean> {
   if (!canFire()) return false;
   const [recent] = await sql()<{ created_at: Date }[]>`
     select created_at from events where user_id = ${USER_ID} and type = 'run' and summary in ('send-now', 'open-check', 'gate')
-    and created_at > now() - interval '2 minutes' limit 1`;
-  if (recent) return true;
+    and created_at > now() - interval '2 minutes' order by created_at desc limit 1`;
+  const last = await lastRun();
+  if (recent && !(last && last > new Date(recent.created_at))) return true;
   return fireCheckin("send-now");
+}
+
+/**
+ * Confirmed replies the check-in still has to deliver that no run has had a chance at: confirmed after the
+ * newest fire, and that fire's run has already finished. Anything with a delivery error is left alone
+ * (Kevin sees "Not posted" and can retry or copy it), so an unreachable Slack workspace can't keep firing runs.
+ */
+export async function missedDeliveries(): Promise<number> {
+  const db = sql();
+  const [f] = await db<{ at: Date | null }[]>`
+    select max(created_at) as at from events where user_id = ${USER_ID} and type = 'run' and summary in ('send-now', 'open-check', 'gate')`;
+  const last = await lastRun();
+  const fired = f?.at ? new Date(f.at) : null;
+  if (fired && !(last && last > fired)) return 0; // a run is in flight; let it finish
+  const since = (fired ?? new Date(0)).toISOString();
+  const [n] = await db<{ n: number }[]>`
+    select count(*)::int as n from loops where user_id = ${USER_ID} and (
+      (context->>'session_reply' = 'pending' and context->>'session_reply_error' is null and (context->>'session_reply_confirmed_at')::timestamptz > ${since}::timestamptz)
+      or (context->>'slack_post' = 'pending' and context->>'slack_post_error' is null and (context->>'slack_post_confirmed_at')::timestamptz > ${since}::timestamptz)
+      or (context->>'comment_post' = 'pending' and context->>'comment_post_error' is null and (context->>'comment_confirmed_at')::timestamptz > ${since}::timestamptz))`;
+  return n?.n ?? 0;
 }

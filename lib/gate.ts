@@ -1,5 +1,5 @@
 import { sql, USER_ID, getProfile, activeMode } from "./db";
-import { canFire, fireCheckin, lastRun } from "./opencheck";
+import { canFire, fireCheckin, lastRun, missedDeliveries } from "./opencheck";
 import { pipeline } from "./pipeline";
 
 /**
@@ -84,6 +84,9 @@ export async function shouldRun(): Promise<Why> {
     const ranSince = last && Date.now() - last.getTime() < 10 * 60_000;
     if (!f?.flight && !ranSince && (f?.tries ?? 0) < 2) return { fire: true, why: `${due} brief due` };
   }
+  // A reply Kevin confirmed after the last run started would otherwise wait up to an hour.
+  const missed = await missedDeliveries().catch(() => 0);
+  if (missed) return { fire: true, why: `${missed} confirmed repl${missed === 1 ? "y" : "ies"} to deliver` };
   if (recent?.n) return { fire: false, why: "fired recently" };
   if (last && Date.now() - last.getTime() < GAP_MIN * 60_000) return { fire: false, why: "ran recently" };
   const { minutes } = ptNow();
@@ -101,7 +104,9 @@ export async function shouldRun(): Promise<Why> {
         and source in ('gmail','slack') and dedupe_key not like 'otp:%' and first_seen_at > ${since}) as urgent,
       (select count(*)::int from loops where user_id = ${USER_ID} and status in ('open','snoozed','waiting')
         and (context->'captured'->>'pending' = 'true' or context->>'draft_request' = 'pending' or context->>'draft_save' = 'pending'
-             or context->>'comment_post' = 'pending' or context->>'session_reply' = 'pending' or context->>'slack_post' = 'pending')) as pending,
+             or (context->>'comment_post' = 'pending' and context->>'comment_post_error' is null)
+             or (context->>'session_reply' = 'pending' and context->>'session_reply_error' is null)
+             or (context->>'slack_post' = 'pending' and context->>'slack_post_error' is null))) as pending,
       (select count(*)::int from dispatches where user_id = ${USER_ID} and status = 'queued') as queued`.catch(async () =>
     // dispatches may not exist on an older database
     db<{ urgent: number; pending: number; queued: number }[]>`select 0 as urgent, 0 as pending, 0 as queued`);

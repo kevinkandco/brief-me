@@ -32,7 +32,7 @@ export type RowItem = {
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
-    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; slack_post?: string; slack_post_error?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise" | "knock_on" | "quiet" | "drift" | "said";
+    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; session_reply_error?: string; slack_post?: string; slack_post_error?: string; slack_permalink?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise" | "knock_on" | "quiet" | "drift" | "said";
     /** Looking around corners: what Brief Me inferred, and from what. */
     inferred?: { corner?: string; evidence?: string; norm_days?: number; silent_days?: number; rolled_days?: number; because?: string };
     /** Something Kevin said (widget, Claude, the Ask box, email to himself), and where Brief Me filed it. */
@@ -232,11 +232,12 @@ const sendLabel = (it: RowItem) =>
 const replyable = (it: RowItem) => ["gmail", "slack", "claude", "codex"].includes(it.source ?? "") || isTool(it.source);
 const where = (it: RowItem) => (it.source === "slack" || it.source === "gmail" || isTool(it.source) ? SRC[it.source!] : null);
 const chipFor = (it: RowItem) =>
-  it.context?.comment_post_error ? `Couldn't post to ${where(it)}: ${it.context.comment_post_error}`
-  : it.context?.comment_post === "pending" ? `Sent · posting to ${where(it)} now`
-  : it.context?.session_reply === "pending" ? "Sent to Claude · on its way"
-  : it.context?.slack_post_error ? `Couldn't post to Slack: ${it.context.slack_post_error}`
-  : it.context?.slack_post === "pending" ? "Sent · posting to Slack now"
+  it.context?.comment_post_error ? `Not posted to ${where(it)}: ${it.context.comment_post_error}`
+  : it.context?.comment_post === "pending" ? `Not posted yet · posting to ${where(it)}`
+  : it.context?.session_reply_error ? `Not delivered to Claude: ${it.context.session_reply_error}`
+  : it.context?.session_reply === "pending" ? "Not delivered yet · sending to Claude"
+  : it.context?.slack_post_error ? `Not posted to Slack: ${it.context.slack_post_error}`
+  : it.context?.slack_post === "pending" ? "Not posted yet · posting to Slack"
   : it.context?.draft_request === "pending" ? "Claude is writing a reply"
   : it.context?.draft_save === "pending" ? `Reply saved · goes to ${where(it) ?? "drafts"} next check-in`
   : it.draft_text ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
@@ -256,6 +257,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   const verb = isTool(it.source) || it.source === "slack" ? "Post" : "Send";
   const [later, setLater] = useState(false);
   const [nowGo, setNowGo] = useState(false);
+  const [postedUrl, setPostedUrl] = useState<string | null>(null);
   const isMail = it.source === "gmail" && sendable;
   const [rcpt, setRcpt] = useState<{ to: string; toAll: string; cc: string[] } | null>(null);
   const [all, setAll] = useState(true);
@@ -278,7 +280,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     setState("sending");
     start(async () => {
       const r = await sendNow(it.id, text, to, isMail ? all && !!rcpt?.cc.length : true);
-      if (r.ok) { setLater(!!("later" in r && r.later)); setNowGo(!!("now" in r && r.now)); setState("sent"); } else { setErr(r.error ?? "Didn't send"); setState("error"); }
+      if (r.ok) { setLater(!!("later" in r && r.later)); setNowGo(!!("now" in r && r.now)); setPostedUrl(("url" in r && r.url) || null); setState("sent"); } else { setErr(r.error ?? "Didn't send"); setState("error"); }
     });
   };
   const [err, setErr] = useState<string | null>(null);
@@ -313,8 +315,8 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     : state === "copied" ? "Copied. Paste it in and send it yourself."
     : state === "sending" ? (verb === "Post" ? "Posting…" : "Sending…")
     : state === "sent" && !later && it.source === "claude" ? "Sent. Claude Code on your Mac has it now."
-    : state === "sent" && later && it.source === "claude" ? (nowGo ? "Sent to Claude. On its way now." : "Sent. It reaches that Claude session within the hour.")
-    : state === "sent" && later ? (nowGo ? "Posted as you. On its way now." : "Confirmed. It posts as you within the hour.")
+    : state === "sent" && later && it.source === "claude" ? (nowGo ? "Not delivered yet. Brief Me is taking it to that Claude thread now." : "Not delivered yet. It goes to that Claude thread at the next check-in.")
+    : state === "sent" && later ? (nowGo ? `Not posted yet. Brief Me is posting it to ${where(it) ?? "there"} as you now.` : `Not posted yet. It posts to ${where(it) ?? "there"} as you at the next check-in.`)
     : state === "sent" ? (verb === "Post" ? `Posted in ${where(it)}. Moved to waiting on them.` : `Sent to ${to}. Moved to waiting on them.`)
     : state === "error" ? err : null;
 
@@ -322,7 +324,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     return (
       <div className="reply reply-sent" role="status">
         <span className="ok" aria-hidden>✓</span>
-        <div><b>{note}</b><q>{text.trim().length > 90 ? text.trim().slice(0, 90) + "…" : text.trim()}</q><small>Moved to Waiting on others. I&apos;ll tell you when they answer.</small></div>
+        <div><b>{note}</b><q>{text.trim().length > 90 ? text.trim().slice(0, 90) + "…" : text.trim()}</q><small>{later ? "It stays here, marked “not posted yet”, until it's really there. If it can't get through, you'll see why and can try again or copy it." : <>Moved to Waiting on others. I&apos;ll tell you when they answer.{postedUrl ? <> <a href={postedUrl} target="_blank" rel="noopener noreferrer">See it in {where(it) ?? "Slack"}</a></> : null}</>}</small></div>
       </div>
     );
   }

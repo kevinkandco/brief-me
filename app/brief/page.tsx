@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { VOICE_EAGERLY } from "@/lib/audio";
 import { Nav } from "../nav";
 import { Player, type Mark } from "../player";
 import { momentNow, waitsForMonday } from "@/lib/week";
@@ -243,10 +244,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         {time ? <TimeLine t={time} /> : null}
         <div className="b-listen">
           {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
-            <Player madeAt={made} src={brief.has_audio ? `/audio/${brief.id}` : null} chapters={chapters} />
+            <Player madeAt={made} src={brief.has_audio || (brief.spoken_text && process.env.ELEVENLABS_API_KEY) ? `/audio/${brief.id}` : null} lazy={!brief.has_audio} chapters={chapters} />
           ) : brief?.spoken_text ? <Listen text={brief.spoken_text} label="Listen" /> : null}
           <BriefStatus madeAt={made || null} last={beat.last ? fmtTime(beat.last) : null} next={fmtTime(beat.next)}
-            voicing={!!brief && !brief.has_audio && !!brief.spoken_text && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
+            voicing={!!brief && !brief.has_audio && !!brief.spoken_text && VOICE_EAGERLY.has(brief.kind) && !!process.env.ELEVENLABS_API_KEY} newer={newer.length} />
         </div>
         {away && !away.live ? (
           // Open on its own when something happened while away (needs you, an interruption, Claude finished

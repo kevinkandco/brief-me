@@ -1,5 +1,8 @@
 import { sql, USER_ID } from "@/lib/db";
 import { parseRange } from "@/lib/range";
+import { ensureAudio } from "@/lib/audio";
+
+export const maxDuration = 60;
 
 /**
  * The brief's MP3. Audio is behind the same cookie gate as the app (see proxy.ts).
@@ -8,13 +11,17 @@ import { parseRange } from "@/lib/range";
  * for "bytes=0-1" first, then for pieces as they play. This route used to ignore Range and send the whole
  * file with a 200 every time, which WebKit can't stitch together reliably, so playback stopped partway
  * through. Now each range gets a proper 206 with only those bytes, read straight from the database.
+ * A brief that hasn't been voiced yet is voiced here on the first request (a few seconds' wait).
  */
 async function serve(req: Request, ctx: { params: Promise<{ id: string }> }, head: boolean) {
   const { id } = await ctx.params;
   if (!/^[0-9a-f-]{36}$/.test(id)) return new Response("Not found", { status: 404 });
   const db = sql();
-  const [meta] = await db<{ size: number | null; audio_url: string | null; tag: string | null }[]>`
+  const read = () => db<{ size: number | null; audio_url: string | null; tag: string | null }[]>`
     select octet_length(audio_mp3) as size, audio_url, md5(audio_mp3) as tag from briefs where id = ${id} and user_id = ${USER_ID}`;
+  let [meta] = await read();
+  // Voiced on first play: most briefs are never played, so they're only sent to ElevenLabs when one is.
+  if (meta && !meta.size && !meta.audio_url && (await ensureAudio(id))) [meta] = await read();
   if (!meta?.size && meta?.audio_url) return Response.redirect(meta.audio_url, 302);
   if (!meta?.size) return new Response("Not found", { status: 404 });
 

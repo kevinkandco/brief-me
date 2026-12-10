@@ -17,7 +17,7 @@ export type Mark = { key: string; title: string; frac?: number; at?: number };
  * split into chapter segments, previous/next skip between chapters (also from the lock screen and
  * headphones, via Media Session), and a chapter list lets you start from any one.
  */
-export function Player(props: { madeAt: string; src: string | null; chapters?: Mark[] }) {
+export function Player(props: { madeAt: string; src: string | null; chapters?: Mark[]; lazy?: boolean }) {
   // The recording you started is the one you hear to the end. If the brief is rewritten while you
   // listen (you came back, a check-in landed), the page updates but the audio doesn't jump to the new
   // version and start over: that's what made Monday's brief sound like it repeated itself.
@@ -133,7 +133,8 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
 
   return (
     <div className="player">
-      {src ? <audio ref={a} src={src} preload="metadata" /> : null}
+      {/* Not voiced yet: don't fetch on load, or every page view would voice it. Play voices it (a few seconds). */}
+      {src ? <audio ref={a} src={src} preload={props.lazy && src === props.src ? "none" : "metadata"} /> : null}
       {src ? (
         started ? (
           <div className="strip on">

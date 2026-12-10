@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
 import { pollAll } from "@/lib/gmail";
 import { handleIncoming } from "@/lib/realtime";
+import { gate } from "@/lib/gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -23,5 +24,7 @@ export async function POST(req: NextRequest) {
     const r = await handleIncoming(it).catch((e) => { console.error("live", (e as Error).message); return null; });
     if (r) handled++;
   }
-  return NextResponse.json({ ok: true, seen: items.length, handled });
+  // Fire the check-in only when there's a reason (lib/gate.ts). Never let it break the poll.
+  const checkin = await gate().catch((e) => ({ fire: false, why: `gate error: ${(e as Error).message.slice(0, 120)}` }));
+  return NextResponse.json({ ok: true, seen: items.length, handled, checkin });
 }

@@ -1,4 +1,6 @@
 import { busyRun, dur, hm, hmFull, type DayShape } from "@/lib/day";
+import { BlockMenu } from "../blockmenu";
+import type { calendarDay } from "@/lib/blocks";
 
 /**
  * Your day (Paper: "Brief, tightened (Dec 8)", E): one thin strip of meetings vs open windows, so the
@@ -33,6 +35,45 @@ export function DayStrip({ d, tomorrow = false }: { d: DayShape; tomorrow?: bool
       {tomorrow ? null : <div className="dayx-labels">
         {shown.map((l, i) => <span key={i} style={{ left: pct(l.at - d.from) }}>{l.text}</span>)}
       </div>}
+    </section>
+  );
+}
+
+
+type Day = Awaited<ReturnType<typeof calendarDay>>;
+const len = (s: number, e: number) => dur(Math.round((e - s) / 60_000));
+
+/**
+ * Your day, as words (Kevin, Dec 10, on the strip: "this tells me nothing"). What's left today, one line each:
+ * the time, what it is, how long. Open stretches say what fits and can be blocked in one tap.
+ */
+export function DayList({ day }: { day: Day }) {
+  const now = Date.now();
+  const rows = day.rows.filter((r) => r.end > now);
+  if (!rows.length) return day.tomorrowLine ? <section className="lb dayl" id="ch-day"><div className="b-label">Tomorrow</div><p className="h2-tom">{day.tomorrowLine}</p></section> : null;
+  const meetings = rows.filter((r) => r.kind === "meeting").length;
+  const free = day.shape?.freeMin ?? 0;
+  return (
+    <section className="lb dayl h2-rest" id="ch-day">
+      <div className="b-label">Rest of today <span className="n">{[meetings ? `${meetings} ${meetings === 1 ? "meeting" : "meetings"}` : "no meetings", free >= 30 ? `${dur(free)} open` : null].filter(Boolean).join(" · ")}</span></div>
+      <ul>
+        {rows.map((r) => {
+          const start = Math.max(r.start, r.kind === "meeting" ? r.start : now);
+          return (
+            <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}`}>
+              <span className="tm">{r.start <= now ? "Now" : hmFull(start)}</span>
+              {r.kind === "meeting" ? (
+                <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}</span>
+              ) : r.kind === "block" ? (
+                <span className="tx"><b>{r.held.mode === "focus" ? `Focus${r.held.title ? `: ${r.held.title}` : ""}` : "Away, off your phone"}</b><span className="n"> — until {hmFull(r.end)}, starts by itself</span></span>
+              ) : (
+                <span className="tx"><b>{r.s.title}{r.start <= now ? ` until ${hmFull(r.end)}` : ""}</b><span className="n"> — {r.s.detail}</span></span>
+              )}
+              {r.kind === "suggest" ? <BlockMenu compact slot={{ start: Math.max(r.start, Math.ceil(now / 300_000) * 300_000), end: r.end, mode: r.s.mode, options: r.s.options }} canWrite={day.canWrite} /> : <span className="dur">{len(start, r.end)}</span>}
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

@@ -12,7 +12,7 @@ import { BlockMenu } from "./blockmenu";
 import { ModeDock } from "./dock";
 import { briefName as briefNameOf, listenLength } from "@/lib/briefname";
 import { calendarDay, startDueBlock, type DayRow } from "@/lib/blocks";
-import { hm, hmFull } from "@/lib/day";
+import { clock as listTime, hm, hmFull } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayLine, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
@@ -127,14 +127,14 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     : prepSoon
     ? { eyebrow: `Next · ${clock(prepSoon.context!.meeting!.start!)}`, title: `Prep for ${prepSoon.context?.meeting?.title ?? prepSoon.title}`, detail: prepSoon.context?.meeting?.prep ?? prepSoon.why ?? "A few minutes now saves the call.", href: `/triage?item=${prepSoon.id}`, cta: "Open prep" }
     : fresh && (!back || newer.length > 0)
-      ? { eyebrow: `${briefName} · ${clock(brief!.created_at)}`, title: n ? `Start with your ${briefName.toLowerCase()}` : `Your ${briefName.toLowerCase()} is ready`, detail: n ? `${plural(n, "thing needs", "things need")} you. ${listen ?? ""}`.trim() : `Nothing urgent. ${listen ?? ""}`.trim(), href: "/brief", cta: "Listen" }
+      ? { eyebrow: `${briefName} · ${clock(brief!.created_at)}`, title: n ? `${plural(n, "thing needs", "things need")} you` : "Nothing urgent came in", detail: n ? `Start here. ${listen ?? ""}`.trim() : `The rest is handled. ${listen ?? ""}`.trim(), href: "/brief", cta: "Listen" }
       : top
         ? { eyebrow: focusRank(top.context) !== null ? "Where to focus" : top.urgency === "now" ? "Needs you now" : "Next up", title: top.title, detail: (top.context?.focus?.why ?? top.why ?? "").split(/(?<=[.!?])\s/)[0] || `${plural(n, "thing")} in Needs you.`, href: `/triage?item=${top.id}`, cta: "Open it" }
         : null;
 
   return (
     <main className="shell home2">
-      <Nav on="today" profile={profile} score={score} counts={{ needs: n, waiting: waitingRows.length, next: nextMeeting ? hm(nextMeeting.start) : null }} />
+      <Nav on="today" profile={profile} score={score} counts={{ needs: n, waiting: waitingRows.length, next: nextMeeting ? listTime(nextMeeting.start) : null }} />
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
@@ -180,7 +180,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
             <ul>
               {rest.map((r) => (
                 <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}`}>
-                  <span className="tm">{hm(r.start)}</span>
+                  <span className="tm">{listTime(r.start)}</span>
                   {r.kind === "meeting" ? (
                     <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new ? <Link className="h2-prep" href={`/?prep=${pp.id}`} scroll={false}> · Prep ready</Link> : null; })()}</span>
                   ) : r.kind === "block" ? (

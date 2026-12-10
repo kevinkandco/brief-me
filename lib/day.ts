@@ -27,6 +27,8 @@ const offset = (d: Date) => {
 };
 const at = (d: Date, hhmm: string) => new Date(`${ptDate(d)}T${hhmm}:00${offset(d)}`).getTime();
 export const hm = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(":00", "").replace(/ (AM|PM)$/, "");
+/** A list time column, as in Paper: "1:00", "10:30", no AM/PM (the section or "Rest of today" says which). */
+export const clock = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(/ (AM|PM)$/, "");
 export const hmFull = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(":00", "");
 
 /** Today's shape, or null when there's no calendar or nothing worth drawing (evenings, empty days). */

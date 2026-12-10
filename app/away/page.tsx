@@ -30,12 +30,10 @@ export default async function Away() {
         <ModePicker {...sheet!} />
       )}
 
-      <div className="label">How well I know you</div>
-      <div className="stats">
-        <div className="stat"><b>{pct(s.interrupt_accuracy)}</b><span>interrupts you agreed with</span></div>
-        <div className="stat"><b>{pct(s.surfaced_agreement)}</b><span>of what I surfaced mattered</span></div>
-        <div className="stat"><b>{s.lessons}</b><span>things I&apos;ve learned</span></div>
-      </div>
+      {/* Trust stats stay quiet: one muted line, never a row of big cards. */}
+      <p className="aw-know">
+        How well I know you: <b>{pct(s.interrupt_accuracy)}</b> of interrupts you agreed with · <b>{pct(s.surfaced_agreement)}</b> of what I surfaced mattered · <b>{s.lessons}</b> {s.lessons === 1 ? "thing" : "things"} learned
+      </p>
 
       <div className="label">Did I miss something?</div>
       <form action={reportMissed} style={{ display: "flex", gap: 8 }}>

@@ -53,10 +53,12 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
       {intr ? <InterruptCard ev={intr} mode={live?.mode ?? null} untilLabel={live?.planned_until ? fmtTime(live.planned_until) : null} /> : null}
       <div className="b-eyebrow">Triage</div>
       <h1 className="h-page">{queue.length ? `${plural(queue.length, urgentOnly ? "urgent thing" : "thing needs", urgentOnly ? "urgent things" : "things need")}${urgentOnly ? "" : " you"}` : "Nothing needs you"}</h1>
-      <p className="sub">Reply, mark it done, push it to later, or dismiss it. <Link className="teach" href="/learn#how">Each choice teaches me ›</Link></p>
+      {queue.length
+        ? <p className="sub">Reply, mark it done, push it to later, or dismiss it. <Link className="teach" href="/learn#how">Each choice teaches me ›</Link></p>
+        : <p className="sub">Go do something else. I&apos;ll hold anything that can wait.</p>}
 
       <div style={{ marginTop: 18 }}>
-        <Rows items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />
+        {queue.length ? <Rows items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} /> : null}
         <Calls calls={rowCalls} />
       </div>
 

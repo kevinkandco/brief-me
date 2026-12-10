@@ -1,4 +1,4 @@
-import { busyRun, dur, hm, hmFull, type DayShape } from "@/lib/day";
+import { busyRun, clock, dur, hm, hmFull, type DayShape } from "@/lib/day";
 import { BlockMenu } from "../blockmenu";
 import type { calendarDay } from "@/lib/blocks";
 
@@ -61,7 +61,7 @@ export function DayList({ day }: { day: Day }) {
           const start = Math.max(r.start, r.kind === "meeting" ? r.start : now);
           return (
             <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}`}>
-              <span className="tm">{r.start <= now ? "Now" : hmFull(start)}</span>
+              <span className="tm">{r.start <= now ? "Now" : clock(start)}</span>
               {r.kind === "meeting" ? (
                 <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}</span>
               ) : r.kind === "block" ? (

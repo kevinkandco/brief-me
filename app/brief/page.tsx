@@ -10,7 +10,8 @@ import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { ModeDock } from "../dock";
 import { TimeLine } from "./time";
-import { DayStrip } from "./day";
+import { DayList } from "./day";
+import { calendarDay } from "@/lib/blocks";
 import { WaitingList, SlipList, type WaitRow, type SlipRow } from "./lists";
 import { busyRun, dayShape, hmFull, tomorrowShape } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
@@ -185,6 +186,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const hourPT = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
   const evening = !day && hourPT >= 17;
   const tmr = evening ? await tomorrowShape().catch(() => null) : null;
+  const dayList = await calendarDay().catch(() => null);
   const tmrFirst = tmr?.blocks.find((b) => b.kind === "busy") ?? null;
   const run = day ? busyRun(day) : null;
   const leadsNow = (i: (typeof marked)[number]) => focusRank(i.context) !== null || i.urgency === "now";
@@ -278,7 +280,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {checks !== undefined && t.blind ? <QuickChecks first={t.blind} max={checks === "more" ? 10 : 3} /> : null}
 
-      {day ? <DayStrip d={day} /> : tmr ? <DayStrip d={tmr} tomorrow /> : null}
+      {dayList ? <DayList day={dayList} /> : null}
 
       <section className="lb needs" id="ch-needs">
         <div className="b-label">Needs you <span className="n">{needsN}</span>{needsN > 3 && !light ? <span className="hint-r">sorted by when you can get to it</span> : null}</div>

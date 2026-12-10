@@ -42,6 +42,8 @@ const dayLabel = (d: Date) => {
  */
 export async function GET() {
   const db = sql();
+  // A block Kevin held from home or Calendar starts here too: the Mac app and phone widget poll this.
+  await import("@/lib/blocks").then((m) => m.startDueBlock()).catch(() => null);
   const [ev] = await db<{ id: string; summary: string; reason: string | null; loop_id: string | null; created_at: Date }[]>`
     select id, summary, reason, loop_id, created_at from events
     where user_id = ${USER_ID} and type = 'notified' and created_at > now() - interval '24 hours'

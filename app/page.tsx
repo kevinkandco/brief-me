@@ -4,11 +4,13 @@ import { redirect } from "next/navigation";
 import { Nav } from "./nav";
 import { setMode } from "./actions";
 import { Alerts } from "./alerts";
-import { Ask } from "./ask";
 import { Guard } from "./guard";
-import { Rows } from "./rows";
-import { canWriteNow } from "@/lib/reply";
-import { gmailConnected } from "@/lib/gmail";
+import { Icon } from "./icons";
+import { BlockMenu } from "./blockmenu";
+import { ModeDock } from "./dock";
+import { briefName as briefNameOf, listenLength } from "@/lib/briefname";
+import { calendarDay, startDueBlock, type DayRow } from "@/lib/blocks";
+import { hm, hmFull } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayLine, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
@@ -16,6 +18,8 @@ import { fmtTime } from "@/lib/away";
 import { callAfter, focusPicks, todayRest, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
+
+const dur = (s: number, e: number) => { const m = Math.round((e - s) / 60_000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
 import { sql, USER_ID } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -23,23 +27,28 @@ export const dynamic = "force-dynamic";
 // Only what the peek needs, as plain strings for the client.
 const row = (r: { id: string; title: string; source: string | null; why: string | null; at: Date }) => ({ id: r.id, title: r.title, source: r.source, why: r.why, at: new Date(r.at).toISOString() });
 
-const KIND: Record<string, string> = { morning: "Morning brief", back_from_away: "Welcome-back brief", evening: "Evening brief" };
 
-/** Calm: the resting state. One next step, a quiet ask bar, and the latest brief one tap away. */
+/**
+ * Home (Paper "Simpler home + left nav", Dec 10): where you come for direction. Greeting, one status line, the
+ * brief as a Listen pill, ONE contextual next step, then the rest of today with free stretches you can block.
+ * No Needs you list here: that lives in the left nav. Step away · Ask · Triage sit in the dock.
+ */
 export default async function Calm({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string; peek?: string; back?: string }> }) {
   const sp = await searchParams;
   // Old links (interrupt alerts, "triage" in Claude) land on the triage screen.
   if (sp.item || sp.triage !== undefined) redirect(`/triage${sp.item ? `?item=${sp.item}` : "?one"}`);
 
   const t = await loadToday();
-  const { profile, brief, beat, away, items, name, upNext, newer, timebox, score, agentDone } = t;
+  const { profile, brief, beat, away, items, name, upNext, newer, timebox, score, agentDone, waitingRows } = t;
   const jar = await cookies();
   const seen = jar.get("bm_seen")?.value;
   const seenAt = Number(jar.get("bm_seen_at")?.value ?? 0);
   const fresh = !!brief && seen !== brief.id && Date.now() - new Date(brief.created_at).getTime() < 12 * 3600_000;
   const vapidKey = await vapidPublicKey();
   const n = items.length;
-  const briefName = brief ? KIND[brief.kind] ?? "Latest brief" : "";
+  const briefName = brief ? briefNameOf(brief.kind, brief.created_at) : "";
+  const listen = brief ? listenLength(brief.spoken_text?.length, (brief.stats as unknown as { chapters?: unknown } | null)?.chapters) : null;
+  const urgentN = items.filter((i) => i.urgency === "now").length;
 
   if (away?.live) {
     const until = away.session.planned_until;
@@ -89,71 +98,97 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   // Opening it marks it read, so the next visit to home is calm again.
   if (back && brief) redirect("/brief?back");
   const newNeeds = back ? away.needs.length : 0;
-  // The one recommendation: listen to a brief you haven't heard, else triage, else protect the time.
-  // Right after a return, only push the brief if it actually changed while away.
-  const rec = fresh && (!back || newer.length > 0)
-    ? { href: "/brief", icon: "▶", label: `Listen to your ${briefName.toLowerCase()}`, detail: `${clock(brief!.created_at)} · ${n ? plural(n, "thing needs", "things need") + " you" : "nothing urgent"}` }
-    : n
-      ? { href: "/triage?one", icon: "☰", label: n === 1 ? "Take care of it" : `Go through all ${n}, one by one`, detail: back && !newNeeds ? `All from before you left · about ${Math.max(2, Math.round(n * 0.7))} min` : `About ${Math.max(2, Math.round(n * 0.7))} min` }
-      : null;
 
-  // What needs you, right here: the most pressing few, handled in place. No separate list page.
+  // Turn on a block that has just started (home refreshes every minute while open).
+  await startDueBlock().catch(() => null);
+  const day = await calendarDay().catch(() => null);
+  const now = Date.now();
+  const rest = (day?.rows ?? []).filter((r) => r.end > now);
+  const nextMeeting = rest.find((r) => r.kind === "meeting" && r.start > now);
+
+  // The one next step, chosen for right now (Kevin: "this should be contextual"): prep for a call that's
+  // close, a brief you haven't heard, the top thing to focus on, the rest of what needs you, or protect time.
   const rank = (i: (typeof items)[number]) => (focusRank(i.context) ?? 9) * 10 + (i.urgency === "now" ? 0 : i.urgency === "today" ? 1 : 2);
-  const needs = [...items].sort((a, b) => rank(a) - rank(b)).slice(0, 5);
-  const canSend = n ? !!(await gmailConnected().catch(() => null)) : false;
+  const top = [...items].sort((a, b) => rank(a) - rank(b))[0];
+  const prepSoon = upNext?.context?.meeting?.start && new Date(upNext.context.meeting.start).getTime() - now < 90 * 60_000 ? upNext : null;
+  const free = day?.shape?.current ?? null;
+  const nowSuggest = rest.find((r): r is Extract<DayRow, { kind: "suggest" }> => r.kind === "suggest" && r.start <= now + 600_000);
+  type Next = { eyebrow: string; title: string; detail: string; href: string; cta: string };
+  const next: Next | null = prepSoon
+    ? { eyebrow: `Next · ${clock(prepSoon.context!.meeting!.start!)}`, title: `Prep for ${prepSoon.context?.meeting?.title ?? prepSoon.title}`, detail: prepSoon.context?.meeting?.prep ?? prepSoon.why ?? "A few minutes now saves the call.", href: `/triage?item=${prepSoon.id}`, cta: "Open prep" }
+    : fresh && (!back || newer.length > 0)
+      ? { eyebrow: `${briefName} · ${clock(brief!.created_at)}`, title: n ? `Start with your ${briefName.toLowerCase()}` : `Your ${briefName.toLowerCase()} is ready`, detail: n ? `${plural(n, "thing needs", "things need")} you. ${listen ?? ""}`.trim() : `Nothing urgent. ${listen ?? ""}`.trim(), href: "/brief", cta: "Listen" }
+      : top
+        ? { eyebrow: focusRank(top.context) !== null ? "Where to focus" : top.urgency === "now" ? "Needs you now" : "Next up", title: top.title, detail: (top.context?.focus?.why ?? top.why ?? "").split(/(?<=[.!?])\s/)[0] || `${plural(n, "thing")} in Needs you.`, href: `/triage?item=${top.id}`, cta: "Open it" }
+        : null;
 
   return (
-    <main className="shell">
-      <Nav on="today" profile={profile} score={score} />
+    <main className="shell home2">
+      <Nav on="today" profile={profile} score={score} counts={{ needs: n, waiting: waitingRows.length, next: nextMeeting ? hm(nextMeeting.start) : null }} />
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : fresh ? "Your brief is ready." : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}</p>
-        {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : timebox ? (
-          <p className="meta">Holding {n ? plural(n, "thing") : "everything"} for your next brief{items.some((i) => i.urgency === "now") ? "" : ", none urgent"} · Only something critical breaks through · From {timebox.source[0].toUpperCase() + timebox.source.slice(1)}</p>
+        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}</p>
+        {brief ? (
+          <div className="h2-meta">
+            <Link className="h2-listen" href="/brief"><span className="pl"><Icon name="play" size={11} /></span>{briefName}{listen ? <span className="m"> · {listen}</span> : null}</Link>
+            <span className="h2-live">Live · next sweep {fmtTime(beat.next)}</span>
+          </div>
         ) : null}
+        {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : null}
 
-        {/* The one next step: the only filled button on the page. */}
-        {rec ? (
-          <Link className="rec primary" href={rec.href}>
-            <span className="ic">{rec.icon}</span>
-            <span className="txt"><span className="t">{rec.label}</span><span className="s">{rec.detail}</span></span>
-            <span className="arr">→</span>
+        {/* The one next step: the only dark card on the page. */}
+        {next ? (
+          <Link className="h2-next" href={next.href}>
+            <span className="e">{next.eyebrow}</span>
+            <span className="t">{next.title}</span>
+            {next.detail ? <span className="d">{next.detail}</span> : null}
+            <span className="cta">{next.cta} →</span>
           </Link>
+        ) : free && free.end - now >= 30 * 60_000 ? (
+          <div className="h2-next">
+            <span className="e">Open until {hm(free.end)}</span>
+            <span className="t">Nothing needs you. Protect this stretch?</span>
+            <span className="d">I&apos;ll hold everything that can wait.</span>
+            <BlockMenu slot={{ start: Math.ceil(now / 300_000) * 300_000, end: free.end, mode: "focus", options: nowSuggest?.s.options ?? [] }} canWrite={!!day?.canWrite} label="Block it" />
+          </div>
         ) : (
           <form action={setMode} className="rec-form">
             <input type="hidden" name="mode" value="focus" /><input type="hidden" name="minutes" value="60" />
-            <button type="submit" className="rec primary">
-              <span className="ic">◎</span>
-              <span className="txt"><span className="t">Focus until {fmtTime(new Date(Date.now() + 3600_000))}</span><span className="s">Clear window ahead. I&apos;ll hold everything that can wait.</span></span>
-              <span className="arr">→</span>
+            <button type="submit" className="h2-next">
+              <span className="e">Clear ahead</span>
+              <span className="t">Focus until {fmtTime(new Date(now + 3600_000))}</span>
+              <span className="d">I&apos;ll hold everything that can wait.</span>
+              <span className="cta">Start →</span>
             </button>
           </form>
         )}
 
-        {needs.length ? (
-          <section className="home-needs" aria-label="Needs you">
-            <div className="b-label">Needs you <span className="n">{n}</span>{n > needs.length ? <Link className="hint-r" href="/brief#ch-needs">All {n} in your brief ›</Link> : null}</div>
-            <Rows items={needs} brief triageable={false} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} />
+        {rest.length ? (
+          <section className="h2-rest" aria-label="Rest of today">
+            <div className="lg-h"><span>Rest of today</span><Link className="lg-r" href="/calendar">Calendar ›</Link></div>
+            <ul>
+              {rest.map((r) => (
+                <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}`}>
+                  <span className="tm">{hm(r.start)}</span>
+                  {r.kind === "meeting" ? (
+                    <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}</span>
+                  ) : r.kind === "block" ? (
+                    <span className="tx"><b>{r.held.mode === "focus" ? `Focus${r.held.title ? `: ${r.held.title}` : ""}` : "Away, off your phone"}</b><span className="n"> — until {hm(r.end)}, starts by itself</span></span>
+                  ) : (
+                    <span className="tx"><b>{r.s.title}</b><span className="n"> — {r.s.detail}</span></span>
+                  )}
+                  {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} canWrite={!!day?.canWrite} /> : <span className="dur">{dur(r.start, r.end)}</span>}
+                </li>
+              ))}
+            </ul>
+            {day?.tomorrowLine && !day.shape ? <p className="h2-tom">{day.tomorrowLine}</p> : null}
           </section>
-        ) : null}
-
-        <Ask placeholder="Ask, or tell me something to remember…" suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]} />
-
-        {/* Everything else is one tap away, in a faint footer. */}
-        <div className="calmfoot">
-          {upNext ? (
-            <Link href="/brief">Up next: {upNext.context?.meeting?.title ?? upNext.title} · {clock(upNext.context!.meeting!.start!)}{upNext.context?.meeting?.prep ? ` · Prep: ${upNext.context.meeting.prep}` : ""}</Link>
-          ) : null}
-          {brief ? (
-            <Link className="reopen" href="/brief">
-              <span>{briefName} · {clock(brief.created_at)}</span><b>{fresh ? "Open" : "Reopen"}</b>
-            </Link>
-          ) : null}
-          <span>Watching your email live · Full sweep at {fmtTime(beat.next)}</span>
-        </div>
+        ) : day?.tomorrowLine ? <p className="h2-tom">{day.tomorrowLine}</p> : null}
       </div>
-      {vapidKey ? <div style={{ marginTop: 16 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
+      <ModeDock placeholder="Ask, or tell me something to remember…" suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]}
+        triage={n ? { total: n, urgent: urgentN, urgentLabel: nextMeeting ? `The ${urgentN} before ${hmFull(nextMeeting.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null} />
+      {vapidKey ? <div style={{ marginTop: 16, marginBottom: 96 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
     </main>
   );
 }

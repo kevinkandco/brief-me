@@ -47,7 +47,9 @@ export const GOOGLE_REDIRECT = `${GOOGLE_BASE}/api/google/callback`;
 const MODIFY = "https://www.googleapis.com/auth/gmail.modify";
 // Calendar (read only) lets the welcome-back brief say where you were and what you had while away.
 export const CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly";
-export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", MODIFY, CALENDAR].join(" ");
+// Calendar events (write) lets "Block it" put a busy Focus or Away event on the calendar, like a timebox.
+export const CALENDAR_WRITE = "https://www.googleapis.com/auth/calendar.events";
+export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", MODIFY, CALENDAR, CALENDAR_WRITE].join(" ");
 
 export function googleAuthUrl(state: string) {
   const p = new URLSearchParams({

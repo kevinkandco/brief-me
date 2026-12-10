@@ -1,0 +1,228 @@
+import { sql, USER_ID, getProfile, activeMode } from "./db";
+import { accessToken } from "./gmail";
+import { dayShape, hm, hmFull, type DayShape } from "./day";
+import { focusPicks, type Pick } from "./modes";
+
+/**
+ * Blocked time (Paper "Simpler home + left nav", Dec 10). Kevin picks "Block it" on a free stretch and
+ * Brief Me puts a busy event on his Google Calendar (like a Sunsama timebox), so nobody books over it.
+ * When the block starts, Focus or Away turns on by itself. Deleting the event cancels it.
+ *
+ * Every block is also kept in the blocks table, so starting it never needs a calendar read on every
+ * page load. Without calendar write access the block still holds here and the mode still starts.
+ */
+
+const TZ = "America/Los_Angeles";
+export const CAL_WRITE = "https://www.googleapis.com/auth/calendar.events";
+export type BlockMode = "focus" | "away";
+export type Held = { id: string; mode: BlockMode; start: string; end: string; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null };
+
+/** The first Google account that lets Brief Me write calendar events, if any. */
+export async function calendarWriter(): Promise<string | null> {
+  const rows = await sql()<{ provider: string; scope: string | null }[]>`
+    select provider, data->>'scope' as scope from integrations where user_id = ${USER_ID} and (provider = 'google' or provider like 'google:%')
+    order by (provider <> 'google'), provider`.catch(() => []);
+  const hit = rows.find((r) => (r.scope ?? "").split(" ").includes(CAL_WRITE));
+  return hit?.provider ?? null;
+}
+
+const label = (mode: BlockMode, title: string | null) => (mode === "focus" ? `Focus${title ? `: ${title}` : ""}` : title ? `Away: ${title}` : "Away, off your phone");
+
+/** Put a block on the calendar (when allowed) and remember it, so the mode starts on time. */
+export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; title?: string | null; task_key?: string | null; task_url?: string | null }) {
+  if (!(b.end.getTime() > b.start.getTime())) return { ok: false as const, error: "That time has no length" };
+  if (b.end.getTime() < Date.now()) return { ok: false as const, error: "That time has passed" };
+  const title = b.title?.trim().slice(0, 140) || null;
+  const acct = await calendarWriter();
+  let event_id: string | null = null;
+  let calendarError: string | null = null;
+  if (acct) {
+    try {
+      const res = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${await accessToken(acct)}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          summary: label(b.mode, title),
+          description: `Held by Brief Me. ${b.mode === "focus" ? "Focus" : "Away"} turns on at the start and holds pings that can wait. Delete this event to cancel.`,
+          start: { dateTime: b.start.toISOString(), timeZone: TZ }, end: { dateTime: b.end.toISOString(), timeZone: TZ },
+          transparency: "opaque", reminders: { useDefault: false },
+          extendedProperties: { private: { briefme: "block", briefme_mode: b.mode } },
+        }),
+      });
+      if (res.ok) event_id = ((await res.json()) as { id?: string }).id ?? null;
+      else calendarError = `calendar ${res.status}`;
+    } catch (e) { calendarError = (e as Error).message.slice(0, 120); }
+  }
+  const [row] = await sql()<{ id: string }[]>`
+    insert into blocks (user_id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct)
+    values (${USER_ID}, ${b.mode}, ${b.start}, ${b.end}, ${title}, ${b.task_key ?? null}, ${b.task_url ?? null}, ${event_id}, ${event_id ? acct : null})
+    returning id`;
+  return { ok: true as const, id: row.id, onCalendar: !!event_id, calendarError, needsAccess: !acct };
+}
+
+type BlockRow = { id: string; mode: BlockMode; starts_at: Date; ends_at: Date; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null };
+const toHeld = (r: BlockRow): Held => ({ id: r.id, mode: r.mode, start: new Date(r.starts_at).toISOString(), end: new Date(r.ends_at).toISOString(), title: r.title, task_key: r.task_key, task_url: r.task_url, event_id: r.event_id, acct: r.acct });
+
+/** Blocks held for today that haven't ended. */
+export async function heldToday(now = new Date()): Promise<Held[]> {
+  const rows = await sql()<BlockRow[]>`
+    select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks
+    where user_id = ${USER_ID} and cancelled_at is null and ends_at > ${now} and starts_at < ${new Date(now.getTime() + 24 * 3600_000)}
+    order by starts_at limit 20`.catch(() => []);
+  const today = now.toLocaleDateString("en-CA", { timeZone: TZ });
+  return rows.map(toHeld).filter((h) => new Date(h.start).toLocaleDateString("en-CA", { timeZone: TZ }) === today || new Date(h.start).getTime() <= now.getTime());
+}
+
+async function eventStillThere(h: Held): Promise<boolean> {
+  if (!h.event_id || !h.acct) return true;
+  try {
+    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(h.event_id)}`, {
+      headers: { Authorization: `Bearer ${await accessToken(h.acct)}` }, signal: AbortSignal.timeout(3000),
+    });
+    if (res.status === 404 || res.status === 410) return false;
+    if (!res.ok) return true;
+    const e = (await res.json()) as { status?: string };
+    return e.status !== "cancelled";
+  } catch { return true; }
+}
+
+/**
+ * Turn on the mode for a block that has started, once. Called from home, the brief and /api/pulse (the
+ * Mac app and phone widget poll it), so a block starts within about a minute of its time without a cron.
+ */
+export async function startDueBlock(now = new Date()): Promise<Held | null> {
+  const held = await heldToday(now);
+  const due = held.find((h) => new Date(h.start).getTime() <= now.getTime() + 30_000 && new Date(h.end).getTime() > now.getTime());
+  if (!due) return null;
+  const db = sql();
+  // Claim it: only one caller starts a block.
+  const [claimed] = await db<{ id: string }[]>`
+    update blocks set started_at = now() where id = ${due.id} and user_id = ${USER_ID} and started_at is null and cancelled_at is null
+    returning id`.catch(() => []);
+  if (!claimed) return null;
+  if (!(await eventStillThere(due))) {
+    await db`update blocks set cancelled_at = now() where id = ${due.id}`.catch(() => null);
+    return null;
+  }
+  const profile = await getProfile();
+  if (activeMode(profile)) return null; // already in a mode: don't stack one on top
+  const until = new Date(due.end);
+  await db`update profiles set mode = ${due.mode}, mode_until = ${until} where user_id = ${USER_ID}`;
+  const { startAway } = await import("./away");
+  await startAway(due.mode, until);
+  if (due.mode === "focus" && due.title) {
+    const { setWorking } = await import("./modes");
+    await setWorking({ title: due.title, key: due.task_key, source: null, url: due.task_url }).catch(() => null);
+  }
+  await import("./slackstatus").then((m) => m.slackGoQuiet(due.mode, until)).catch(() => null);
+  return due;
+}
+
+/** Cancel a held block (and its calendar event). */
+export async function cancelBlock(id: string) {
+  const [r] = await sql()<BlockRow[]>`select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks where id = ${id} and user_id = ${USER_ID}`;
+  if (!r) return { ok: false };
+  if (r.event_id && r.acct) {
+    await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(r.event_id)}`, {
+      method: "DELETE", headers: { Authorization: `Bearer ${await accessToken(r.acct)}` },
+    }).catch(() => null);
+  }
+  await sql()`update blocks set cancelled_at = now() where id = ${id}`;
+  return { ok: true };
+}
+
+// ---- Suggestions ------------------------------------------------------------------------------------
+
+export type Option = { key: string; title: string; sub: string | null; minutes: number | null; url: string | null };
+export type Suggestion = {
+  start: number; end: number; mode: BlockMode;
+  /** "Free hour", "Lunch, off your phone" */
+  title: string;
+  /** "good for the capital plan", "nothing is due until 1:00" */
+  detail: string;
+  /** Things that fit, best first (focus only). */
+  options: Option[];
+};
+
+const mins = (a: number, b: number) => Math.round((b - a) / 60_000);
+const pt = (ms: number) => Number(new Date(ms).toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
+
+/**
+ * What to do with today's free stretches: a lunch stretch becomes Away, the rest Focus with the things
+ * that fit (the brief's picks first, then the task tool's plan). Ten minutes before a call stays free.
+ */
+export async function suggestBlocks(shape: DayShape | null, held: Held[] = []): Promise<Suggestion[]> {
+  if (!shape) return [];
+  const taken = (s: number, e: number) => held.some((h) => new Date(h.start).getTime() < e && new Date(h.end).getTime() > s);
+  const out: Suggestion[] = [];
+  let picks: Pick[] | null = null;
+  for (const w of shape.windows) {
+    const start = Math.max(w.start, shape.now);
+    // Round the start up to the next 5 minutes, and stop 10 minutes before whatever comes next.
+    const s = Math.ceil(start / 300_000) * 300_000;
+    const nextIsMeeting = shape.blocks.some((b) => b.start === w.end && b.kind === "busy");
+    const e = w.end - (nextIsMeeting ? 10 * 60_000 : 0);
+    const len = mins(s, e);
+    if (len < 30 || taken(s, e)) continue;
+    const h = pt(s);
+    if (h >= 11 && h < 14 && len <= 75 && !out.some((o) => o.mode === "away")) {
+      const next = shape.blocks.find((b) => b.start >= e);
+      out.push({ start: s, end: Math.min(e, s + 45 * 60_000), mode: "away", title: "Lunch, off your phone", detail: next ? `nothing is due until ${hm(next.start)}` : "nothing is due", options: [] });
+      continue;
+    }
+    picks ??= await focusPicks(len).catch(() => []);
+    const options: Option[] = picks.slice(0, 3).map((p) => ({ key: p.key, title: p.title, sub: [p.why?.split(". ")[0]?.replace(/\.$/, ""), p.source].filter(Boolean).join(" · ") || null, minutes: p.minutes ?? null, url: p.url }));
+    const top = options[0];
+    out.push({ start: s, end: e, mode: "focus", title: len >= 90 ? `${Math.round(len / 30) / 2} free hours` : len >= 55 ? "Free hour" : `Free ${len} min`, detail: top ? `good for ${top.title.length > 42 ? "your top pick" : top.title.replace(/^\w/, (c) => c.toLowerCase())}` : "a clear stretch", options });
+  }
+  return out.slice(0, 4);
+}
+
+/** Today's shape plus blocks and suggestions, for home and the Calendar page. */
+export async function dayPlan(now = new Date()) {
+  const [shape, held] = await Promise.all([dayShape(now).catch(() => null), heldToday(now)]);
+  const suggestions = await suggestBlocks(shape, held);
+  const canWrite = !!(await calendarWriter());
+  return { shape, held, suggestions, canWrite };
+}
+
+export const fmtRange = (s: number, e: number) => `${hm(s)}–${hm(e)}`;
+
+// ---- One day as rows (home's "Rest of today" and the Calendar page) ------------------------------------
+
+export type DayRow =
+  | { kind: "meeting"; start: number; end: number; title: string; people: string[]; past: boolean }
+  | { kind: "block"; start: number; end: number; held: Held; past: boolean }
+  | { kind: "suggest"; start: number; end: number; s: Suggestion; past: false };
+
+const dayAt = (d: Date, plusDays = 0) => {
+  const ymd = new Date(d.getTime() + plusDays * 86_400_000).toLocaleDateString("en-CA", { timeZone: TZ });
+  const off = new Date(`${ymd}T12:00:00Z`).toLocaleString("en-US", { timeZone: TZ, timeZoneName: "longOffset" }).match(/GMT([+-]\d{2}:\d{2})/)?.[1] ?? "-08:00";
+  return new Date(`${ymd}T00:00:00${off}`);
+};
+
+/** Today's meetings, held blocks and suggested blocks, in time order, plus a line about tomorrow. */
+export async function calendarDay(now = new Date()) {
+  const { calendarWhileAway } = await import("./calendar");
+  const from = dayAt(now), to = dayAt(now, 1), after = dayAt(now, 2);
+  const [today, tomorrow, plan] = await Promise.all([
+    calendarWhileAway(from, to).catch(() => ({ events: [], source: "none" as const })),
+    calendarWhileAway(to, after).catch(() => ({ events: [], source: "none" as const })),
+    dayPlan(now),
+  ]);
+  const t = now.getTime();
+  const isHeld = (start: number, title: string) => plan.held.some((h) => Math.abs(new Date(h.start).getTime() - start) < 60_000) || /^(Focus(:|$)|Away(,|:))/.test(title);
+  const rows: DayRow[] = [];
+  for (const e of today.events) {
+    if (e.allDay || e.kind === "ooo" || e.kind === "place" || !e.end) continue;
+    const s = e.start.getTime(), en = e.end.getTime();
+    if (isHeld(s, e.title)) continue;
+    rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t });
+  }
+  for (const h of plan.held) rows.push({ kind: "block", start: new Date(h.start).getTime(), end: new Date(h.end).getTime(), held: h, past: false });
+  for (const s of plan.suggestions) rows.push({ kind: "suggest", start: s.start, end: s.end, s, past: false });
+  rows.sort((a, b) => a.start - b.start);
+  const tm = tomorrow.events.filter((e) => !e.allDay && e.kind === "meeting" && e.end).sort((a, b) => a.start.getTime() - b.start.getTime());
+  const tomorrowLine = tm.length ? `Tomorrow: ${tm.length} ${tm.length === 1 ? "meeting" : "meetings"}, first at ${hmFull(tm[0].start.getTime())} (${tm[0].title})` : tomorrow.source === "google" ? "Tomorrow: nothing on your calendar yet." : null;
+  return { rows, tomorrowLine, connected: today.source === "google", canWrite: plan.canWrite, shape: plan.shape };
+}

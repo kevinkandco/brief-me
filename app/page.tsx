@@ -121,11 +121,18 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const prepSoon = upNext?.context?.meeting?.start && new Date(upNext.context.meeting.start).getTime() - now < 90 * 60_000 ? upNext : null;
   const free = day?.shape?.current ?? null;
   const nowSuggest = rest.find((r): r is Extract<DayRow, { kind: "suggest" }> => r.kind === "suggest" && r.start <= now + 600_000);
+  // Your week, looking back (Pa14 B): ready once Brief Me notices the week winding down. No schedule, no ping.
+  const { ensureLookback, latestLookback, listenMinutes } = await import("@/lib/lookback");
+  await ensureLookback().catch(() => null);
+  const lookback = await latestLookback().catch(() => null);
+  const lookCard = lookback && !lookback.seen_at && lookback.created_at && now - new Date(lookback.created_at).getTime() < 3 * 86_400_000 ? lookback : null;
   type Next = { eyebrow: string; title: string; detail: string; href: string; cta: string };
   const next: Next | null = prepCard
     ? { eyebrow: `Next · ${clock(prepCard.start_at)}`, title: `Prep for ${prepCard.title}`, detail: (prepCard.brief.about ?? "").split(/(?<=[.!?])\s/)[0] || "Prep is ready.", href: `/?prep=${prepCard.id}`, cta: "Open prep" }
     : prepSoon
     ? { eyebrow: `Next · ${clock(prepSoon.context!.meeting!.start!)}`, title: `Prep for ${prepSoon.context?.meeting?.title ?? prepSoon.title}`, detail: prepSoon.context?.meeting?.prep ?? prepSoon.why ?? "A few minutes now saves the call.", href: `/triage?item=${prepSoon.id}`, cta: "Open prep" }
+    : lookCard
+    ? { eyebrow: `Your week · ${lookCard.data.range}`, title: lookCard.headline, detail: `Your week, looking back. Listen · ${listenMinutes(lookCard.spoken_text)} min, or read it.`, href: "/week", cta: "Look back" }
     : fresh && (!back || newer.length > 0)
       ? { eyebrow: `${briefName} · ${clock(brief!.created_at)}`, title: n ? `${plural(n, "thing needs", "things need")} you` : "Nothing urgent came in", detail: n ? `Start here. ${listen ?? ""}`.trim() : `The rest is handled. ${listen ?? ""}`.trim(), href: "/brief", cta: "Listen" }
       : top

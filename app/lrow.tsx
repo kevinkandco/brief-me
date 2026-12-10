@@ -14,7 +14,7 @@ import { Icon, SourceMark, type IconName } from "./icons";
 export type Tone = "orange" | "yellow" | "teal" | "grey";
 export type RowAct =
   | { kind: "link"; href: string; label: string; icon: IconName; external?: boolean }
-  | { kind: "triage"; action: "done" | "snooze" | "waiting"; snooze?: string; label: string; icon: IconName; doneLabel?: string }
+  | { kind: "triage"; action: "done" | "snooze" | "waiting" | "dismiss"; snooze?: string; label: string; icon: IconName; doneLabel?: string }
   | { kind: "nudge"; label: string; icon: IconName };
 
 export type LRowProps = {

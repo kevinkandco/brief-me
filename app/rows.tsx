@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { HandoffPanel } from "./handoff";
+import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { answerClaudeCode, chooseCard, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg } from "@/lib/original";
@@ -673,6 +674,45 @@ function Original({ it }: { it: RowItem }) {
   );
 }
 
+/** The email inside the panel, as it was sent (HTML in a sandboxed frame), with earlier messages folded. */
+function PanelEmail({ it }: { it: RowItem }) {
+  const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
+  useEffect(() => {
+    if (it.source !== "gmail") return;
+    let on = true;
+    setO(undefined);
+    original(it.id).then((r) => { if (on) setO(r); }).catch(() => { if (on) setO(null); });
+    return () => { on = false; };
+  }, [it.id, it.source]);
+  if (it.source !== "gmail") return null;
+  if (o === undefined) return <PanelSection label="The email" rule><p className="ip-note" aria-busy="true">Loading the email…</p></PanelSection>;
+  if (!o) return null;
+  const date = o.date ? new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+  const cc = o.cc ? o.cc.split(/,\s*/).map((c) => c.replace(/\s*<[^>]+>$/, "").replace(/"/g, "").trim()).filter(Boolean) : [];
+  return (
+    <PanelSection label="The email" rule>
+      {o.actions.map((a) => (
+        <a key={a.url} className="act-link" href={a.url} target="_blank" rel="noreferrer noopener">
+          <span><b>{a.label}</b><small>From the email · {a.host}</small></span>
+          <i>Open ↗</i>
+        </a>
+      ))}
+      <div className="ip-mail">
+        {o.earlier ? (
+          <div className="ip-mail-earlier">
+            <span>{o.earlier.from ?? "Earlier"}{o.earlier.snippet ? ` · "${o.earlier.snippet}"` : ""}</span>
+            {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">{o.earlier.count > 1 ? `+${o.earlier.count - 1} earlier` : "Thread"} ↗</a> : null}
+          </div>
+        ) : null}
+        <div className="ip-mail-in">
+          <div className="ip-mail-h"><span><b>{o.from}</b>{cc.length ? ` · cc ${cc.join(", ")}` : ""}</span><span>{date}</span></div>
+          <EmailFrame html={o.html} text={o.text} />
+        </div>
+      </div>
+    </PanelSection>
+  );
+}
+
 export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs }: { items: RowItem[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
@@ -693,7 +733,14 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
 
   const act = (it: RowItem, action: string, snooze?: string, lesson?: string, label?: string) => {
     setGone((g) => ({ ...g, [it.id]: action }));
-    setOpen(null); setMenu(null); setReplying(null);
+    // In the panel, acting on an item moves on to the next one (Paper PaZ); the panel closes after the last.
+    setOpen((o) => {
+      if (o !== it.id) return null;
+      const rest = items.filter((i) => !gone[i.id] && i.id !== it.id);
+      const at = items.findIndex((i) => i.id === it.id);
+      return (rest.find((i) => items.indexOf(i) > at) ?? null)?.id ?? null;
+    });
+    setMenu(null); setReplying(null);
     const msg = action === "not_important" ? "Saved. I'll show you fewer like this."
       : action === "not_mine" ? "Got it. Not yours."
       : action === "dismiss" ? "Cleared"
@@ -706,11 +753,14 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   // The countdown only counts. Sending happens once, outside any state updater: React can replay an
   // updater while it re-renders, and on Dec 9 that replay sent one reply to Ashutosh 18 times.
   const sentOnce = useRef<Set<string>>(new Set());
-  const fire = (it: RowItem, to: string) => {
+  // Reply or Reply all, per item (email only). Plain Reply unless Kevin picks Reply all.
+  const [replyAll, setReplyAll] = useState<Record<string, boolean>>({});
+  const [target, setTarget] = useState<{ id: string; to?: string; toAll?: string; cc?: string[] } | null>(null);
+  const fire = (it: RowItem, to: string, all: boolean) => {
     if (sentOnce.current.has(it.id)) return;
     sentOnce.current.add(it.id);
     start(async () => {
-      const s2 = await sendNow(it.id, it.draft_text!, to, true);
+      const s2 = await sendNow(it.id, it.draft_text!, to, all);
       if (s2.ok) {
         setGone((g) => ({ ...g, [it.id]: "sent" }));
         setToast(it.source === "claude" ? `Sent "${short(it.draft_text!)}" to Claude` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
@@ -723,7 +773,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     start(async () => {
       const r = await prepareSend(it.id);
       if (!r.ok || !r.to) { setToast(r.error ?? "Can't send this one from here"); setTimeout(() => setToast(null), 2600); setReplying(it.id); return; }
-      const to = r.to;
+      const all = !!replyAll[it.id] && it.source === "gmail";
+      const to = all && "toAll" in r && r.toAll ? (r.toAll as string) : r.to;
       let left = 10;
       setPend({ id: it.id, to, left });
       if (pendTimer.current) clearInterval(pendTimer.current);
@@ -733,7 +784,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         if (pendTimer.current) clearInterval(pendTimer.current);
         pendTimer.current = null;
         setPend(null);
-        fire(it, to);
+        fire(it, to, all);
       }, 1000);
     });
   };
@@ -849,6 +900,104 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     );
   }
 
+  // The item panel (Paper PaZ): rows stay one line; the open one shows here, docked right on desktop.
+  const panelIt = open ? live.find((i) => i.id === open) ?? null : null;
+  const pIdx = panelIt ? live.indexOf(panelIt) : -1;
+  const closePanel = () => { setOpen(null); setMenu(null); setReplying(null); };
+  const pPrev = pIdx > 0 ? () => { setOpen(live[pIdx - 1].id); setMenu(null); setReplying(null); } : undefined;
+  const pNext = pIdx >= 0 && pIdx < live.length - 1 ? () => { setOpen(live[pIdx + 1].id); setMenu(null); setReplying(null); } : undefined;
+  useEffect(() => {
+    // Know who a reply goes to (and whether Reply all adds anyone) before Kevin taps Send.
+    if (!panelIt || panelIt.source !== "gmail" || !panelIt.draft_text || target?.id === panelIt.id) return;
+    let on = true;
+    prepareSend(panelIt.id).then((r) => { if (on && r.ok) setTarget({ id: panelIt.id, to: r.to, toAll: "toAll" in r ? r.toAll : undefined, cc: "cc" in r ? r.cc : undefined }); }).catch(() => null);
+    return () => { on = false; };
+  }, [panelIt, target?.id]);
+
+  const renderPanel = (it: RowItem) => {
+    const prim = primaryFor(it, canSend);
+    const t = target?.id === it.id ? target : null;
+    const extra = t?.cc?.length ? t.cc : t?.toAll && t.to ? t.toAll.split(/,\s*/).filter((a) => a && !t.to!.includes(a)) : [];
+    const canAll = it.source === "gmail" && extra.length > 0;
+    const all = !!replyAll[it.id] && canAll;
+    const facts: [string, React.ReactNode, boolean?][] = [
+      ["You did", it.context?.did], ["Decided", it.context?.decided], ["Needs you", it.context?.needs, true], ["Then", it.context?.next],
+    ];
+    const hasFacts = !!(it.context?.did || it.context?.needs);
+    const lede = it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
+    const eyebrow = [it.kind === "waiting" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
+    const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
+    return (
+      <ItemPanel
+        onClose={closePanel}
+        label={it.title}
+        eyebrow={eyebrow}
+        tone={it.urgency === "now" || it.due ? "now" : undefined}
+        title={it.title}
+        lede={lede}
+        nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
+        openHref={it.source_url}
+        openLabel={openLabel(it)}
+        footer={replying === it.id ? null : (
+          <>
+            {prim === "send" ? <button type="button" className="primary" onClick={() => quickSend(it)} disabled={pend?.id === it.id}>{all ? "Send to all" : sendLabel(it)}</button>
+              : prim === "mac" ? null
+              : <button type="button" className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
+            {prim === "send" ? <button type="button" onClick={() => act(it, "done")}>Done</button> : null}
+            {!macOnly(it) && it.context?.mac_ask?.kind !== "permission" && (it.draft_text || replyable(it)) ? <button type="button" className="ghost" onClick={() => setReplying(it.id)}>{it.draft_text ? "Edit" : "Reply"}</button> : null}
+            <span className="ip-pop">
+              <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
+              {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
+            </span>
+            <span className="ip-pop">
+              <button type="button" className={`ghost more-btn${moreOpen ? " on" : ""}`} aria-label="More" onClick={() => toggle(it.id, "more")}>···</button>
+              {menu?.id === it.id && menu.kind === "more" ? (
+                <div className="tri-pop more-pop" role="menu" aria-label="More">
+                  <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button>
+                  <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
+                  {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
+                    <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
+                  ) : null}
+                  {/* delegate: "Hand to a person…" goes here */}
+                  {it.source_url ? <a role="menuitem" className="pop-a" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
+                </div>
+              ) : null}
+              {menu?.id === it.id && menu.kind === "dismiss" ? <DismissMenu it={it} onClose={() => setMenu(null)} onPick={(a, lesson) => act(it, a, undefined, lesson)} /> : null}
+            </span>
+            <span className="sp" />
+            {pend?.id === it.id ? <span className="hint" role="status">Sending in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></span>
+              : prim === "send" && it.source === "gmail" ? <span className="hint">10s to undo</span> : null}
+          </>
+        )}
+      >
+        <BackNow it={it} />
+        {hasFacts ? <PanelFacts rows={facts} /> : (it.why && it.summary ? null : <Quote it={it} />)}
+        <Card it={it} />
+        <MacAsk it={it} />
+        {macOnly(it) ? <p className="ip-note">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
+        {replying === it.id ? (
+          <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
+        ) : it.draft_text ? (
+          <PanelSection
+            label="My draft"
+            aside={canAll ? (
+              <span className="ip-seg" role="group" aria-label="Who gets it">
+                <button type="button" aria-pressed={!all} onClick={() => setReplyAll((r) => ({ ...r, [it.id]: false }))}>Reply{firstName(it.counterparty) ? ` to ${firstName(it.counterparty)}` : ""}</button>
+                <button type="button" aria-pressed={all} onClick={() => setReplyAll((r) => ({ ...r, [it.id]: true }))}>Reply all (+{extra.length})</button>
+              </span>
+            ) : where(it) ? where(it) : undefined}
+          >
+            <button type="button" className="draft" onClick={() => setReplying(it.id)}><pre>{it.draft_text}</pre></button>
+            <p className="ip-note">{t?.to ? `Goes to ${all && t.toAll ? t.toAll : t.to} · tap to edit` : "Tap to edit"}</p>
+          </PanelSection>
+        ) : null}
+        {chipFor(it) && !it.draft_text ? <p className="ip-note">{chipFor(it)}</p> : null}
+        <PanelEmail it={it} />
+        <Linked it={it} />
+      </ItemPanel>
+    );
+  };
+
   if (!live.length) {
     return <p className="sub" style={{ marginTop: 8 }}>{items.length ? `All clear. ${Object.keys(gone).length} done.` : "Nothing needs you. Go do something else."}</p>;
   }
@@ -860,10 +1009,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       {live.map((it) => {
         const isOpen = open === it.id;
         return (
-          <li key={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "open" : ""}`}>
+          <li key={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "sel" : ""}`}>
             <button className="cbx" aria-label={`Mark "${it.title}" done`} title="Mark done" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")} />
             <div className="body">
-              <button className="head" onClick={() => setOpen(isOpen ? null : it.id)} aria-expanded={isOpen}>
+              <button className="head" onClick={() => { setOpen(isOpen ? null : it.id); setMenu(null); setReplying(null); }} aria-haspopup="dialog" aria-expanded={isOpen}>
                 <span className="t">{it.badge === "new" || it.badge === "updated" ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
                 <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>
               </button>
@@ -871,67 +1020,18 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               {brief && it.change ? <p className="chg">{it.change}</p> : null}
               <BackNow it={it} />
               <AgentWork it={it} onOpen={() => setHandoff(it.id)} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
-              {brief && !isOpen && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
+              {brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}
-              {!isOpen && chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
+              {chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
               {pend?.id === it.id ? <p className="pend" role="status">Sending {it.source === "claude" ? `"${short(it.draft_text ?? "")}" to Claude` : pend.to.includes("@") ? `to ${pend.to}` : pend.to} in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></p> : null}
-              {isOpen ? (
-                <div className="more">
-                  {it.context && (it.context.did || it.context.needs) ? (
-                    <dl className="stands">
-                      {it.context.did ? <><dt>Did</dt><dd>{it.context.did}</dd></> : null}
-                      {it.context.decided ? <><dt>Decided</dt><dd>{it.context.decided}</dd></> : null}
-                      {it.context.needs ? <><dt>Needs you</dt><dd>{it.context.needs}</dd></> : null}
-                      {it.context.next ? <><dt>Next</dt><dd>{it.context.next}</dd></> : null}
-                    </dl>
-                  ) : (
-                    <>
-                      <Quote it={it} />{it.summary ? <p>{it.summary}</p> : null}
-                      {it.why ? <p className="why">{it.why}</p> : null}
-                    </>
-                  )}
-                  <Original it={it} />
-                  <Card it={it} />
-                  <MacAsk it={it} />
-                  <Linked it={it} />
-                  {macOnly(it) ? <p className="why">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
-                  {replying === it.id ? (
-                    <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
-                  ) : it.draft_text ? (
-                    <button type="button" className="draft" onClick={() => setReplying(it.id)}><div className="h">Draft{where(it) ? ` · ${where(it)}` : ""} · tap to edit</div><pre>{it.draft_text}</pre></button>
-                  ) : null}
-                  {replying === it.id ? null : <div className="btns acts1">
-                    {primaryFor(it, canSend) === "send" ? (
-                      <button className="primary" onClick={() => quickSend(it)}>{sendLabel(it)}</button>
-                    ) : primaryFor(it, canSend) === "mac" ? null : (
-                      <button className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>
-                    )}
-                    {primaryFor(it, canSend) === "send" ? <button onClick={() => act(it, "done")}>Done</button> : null}
-                    {it.draft_text && replying !== it.id && !macOnly(it) ? <button className="ghost" onClick={() => setReplying(it.id)}>{primaryFor(it, canSend) === "send" ? "Edit" : "Reply"}</button>
-                      : !it.draft_text && replying !== it.id && !macOnly(it) && it.context?.mac_ask?.kind !== "permission" && replyable(it) ? <button className="ghost" onClick={() => setReplying(it.id)}>Reply</button> : null}
-                    <button className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
-                    <button className={`ghost more-btn${menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss") ? " on" : ""}`} aria-label="More" onClick={() => toggle(it.id, "more")}>···</button>
-                  </div>}
-                  {menu?.id === it.id && menu.kind === "more" ? (
-                    <div className="tri-pop more-pop" role="menu" aria-label="More">
-                      <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button>
-                      <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
-                      {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
-                        <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
-                      ) : null}
-                      {it.source_url ? <a role="menuitem" className="pop-a" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
-                    </div>
-                  ) : null}
-                  {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
-                  {menu?.id === it.id && menu.kind === "dismiss" ? <DismissMenu it={it} onClose={() => setMenu(null)} onPick={(a, lesson) => act(it, a, undefined, lesson)} /> : null}
-                </div>
-              ) : null}
             </div>
           </li>
         );
       })}
       {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
     </ul>
+    {panelIt ? renderPanel(panelIt) : null}
+    {handoff ? createPortal(<HandoffPanel loopId={handoff} onClose={() => setHandoff(null)} onStarted={(m) => { setToast(m); setTimeout(() => setToast(null), 3200); router.refresh(); }} />, document.body) : null}
     </>
   );
 }

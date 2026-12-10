@@ -44,7 +44,7 @@ html[data-theme=dark] .ip-seg button[aria-pressed=true]{background:rgba(255,255,
 .ip-mail-in{background:#F7F7F5;color:#1A1A1A;padding:14px 16px 12px;display:flex;flex-direction:column;gap:10px}
 .ip-mail-h{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:13px;color:#6B6B6B}
 .ip-mail-h b{color:#1A1A1A;font-weight:600}
-.ip-mail-f{display:block;width:100%;height:260px;border:0;background:#F7F7F5}
+.ip-mail-f{display:block;width:100%;height:120px;border:0;background:#F7F7F5}
 .ip-mail-t{white-space:pre-wrap;font-size:14px;line-height:22px;color:#1A1A1A;max-height:none}
 .ip-note{margin:0;font-size:12px;line-height:16px;color:var(--faint)}
 /* Sticky action bar */
@@ -70,3 +70,29 @@ html[data-theme=dark] .ip-seg button[aria-pressed=true]{background:rgba(255,255,
   .ip-open{display:none}
 }
 @media (prefers-reduced-motion:reduce){.ip,.ip-scrim{animation:none}body.has-ipanel{transition:none}}
+
+/* Rows that open in the panel (app/rows.tsx) */
+.need.sel{background:var(--mint);box-shadow:inset 2px 0 0 var(--green)}
+.need.sel .head .t{color:var(--ink);font-weight:600}
+.need.sel .cbx{opacity:1}
+.ip button.draft{display:block;width:100%;box-sizing:border-box;text-align:left;cursor:text;border:1px solid var(--line2);border-radius:12px;padding:14px 16px;background:var(--mint2);font:inherit}
+.ip button.draft:hover{border-color:var(--ring)}
+.ip button.draft pre{margin:0;white-space:pre-wrap;font:14px/22px Inter,sans-serif;color:var(--sub)}
+.ip-foot>button,.ip-pop>button{padding:8px 14px;font-size:14px;border-radius:999px}
+.ip-foot>button.ghost,.ip-pop>button.ghost{border-color:transparent;background:none;color:var(--mute);box-shadow:none;padding:8px 10px}
+.ip-foot>button.ghost:hover,.ip-pop>button.ghost:hover,.ip-pop>button.ghost.on{color:var(--ink);background:var(--mint2)}
+.ip-pop{position:relative;display:inline-flex}
+.ip-pop .more-btn{letter-spacing:.08em}
+.ip-pop>.tri-pop{position:absolute;bottom:calc(100% + 8px);left:0;z-index:3;width:max-content;min-width:220px;max-width:300px;margin:0}
+.ip-foot .hint .link{all:unset;cursor:pointer;color:var(--green);text-decoration:underline}
+.ip .act-link{margin:0}
+.ip .linked{margin:0}
+.ip .quote,.ip .card-ask{margin:0}
+@media (max-width:900px){.ip-pop>.tri-pop{left:auto;right:0}}
+@media (max-width:900px){
+  .ip-foot{flex-wrap:nowrap;gap:4px}
+  .ip-foot>button,.ip-pop>button{white-space:nowrap;padding:9px 12px}
+  .ip-foot>button.ghost,.ip-pop>button.ghost{padding:9px 8px}
+  .ip-foot .hint:not([role=status]){display:none}
+  .ip-foot .hint[role=status]{font-size:11.5px;white-space:nowrap}
+}

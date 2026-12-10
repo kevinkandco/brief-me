@@ -74,6 +74,8 @@ export type Profile = {
   last_run_at: Date | null;
   brief_schedule?: BriefSchedule | null;
   later_defaults?: Partial<import("./later").LaterDefaults> | null;
+  /** Minutes before a call with prep that Focus switches to the prep view; null = off (migration 0019). */
+  prep_lead_min?: number | null;
 };
 export type BriefSchedule = { mode: "set" | "calendar"; morning: string; evening: string | null; weekends: boolean };
 

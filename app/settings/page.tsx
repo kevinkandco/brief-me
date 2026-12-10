@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
-import { editLesson, forget, saveCleanupMode, saveLater, saveProfile, saveSchedule, teach, testAlert } from "../actions";
+import { editLesson, forget, saveCleanupMode, saveLater, saveProfile, savePrepLead, saveSchedule, teach, testAlert } from "../actions";
 import { laterDefaults } from "@/lib/later";
 import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
@@ -71,6 +71,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const music = await getMusic().catch(() => null);
   const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => []), slackStatusCheck().catch(() => "no_token" as const)]);
   const profile = await getProfile();
+  const prepLead = profile.prep_lead_min === undefined ? 10 : profile.prep_lead_min;
   const [devices, vapidKey] = await Promise.all([subscriptionCount(), vapidPublicKey()]);
   const lessons = (await getLessons()).filter((l) => l.source !== "knowledge");
   const [hook] = await sql()<{ token: string | null; last: Date | null; n: number }[]>`
@@ -282,6 +283,14 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <form action={saveProfile} className="sched">
                   <div className="row"><label><input type="checkbox" name="shadow_mode" defaultChecked={profile.shadow_mode} /> Shadow mode: log what I would have sent, but don&apos;t buzz</label></div>
                   <div className="row"><label>At most one alert every <input type="number" name="cooldown_minutes" defaultValue={profile.cooldown_minutes} min={5} style={{ width: 72 }} /> minutes</label></div>
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
+
+              <Row label="Meeting prep" value={prepLead == null ? "Off" : `Switch ${prepLead} min before`} id="prep">
+                <p className="fine">Before each meeting with other people, I put together a prep from your mail, chat, docs and past meeting notes. In Focus, I can switch you to it before the call.</p>
+                <form action={savePrepLead} className="sched">
+                  <div className="row"><label><input type="checkbox" name="prep_on" defaultChecked={prepLead != null} /> Switch Focus to prep <input type="number" name="prep_lead" defaultValue={prepLead ?? 10} min={2} max={30} style={{ width: 64 }} /> minutes before a call with prep</label></div>
                   <button className="primary" type="submit">Save</button>
                 </form>
               </Row>

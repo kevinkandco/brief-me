@@ -23,7 +23,7 @@ This server holds their state: the judgment profile, open loops, briefs, and the
 Start every run with get_state. Read sources through the user's own connectors (Gmail, Slack, Calendar, task tools).
 Never send messages for the user. Drafts only. While shadow_mode is true, never notify: log a would_interrupt event.
 Follow the user's lessons (in get_state) over your own defaults: they are corrections the user made.
-When the user asks to triage, asks "what needs me?", or wants to clear their list, call triage_queue. It shows an interactive card where they can act on each item; in text-only clients, walk them through items one at a time and call triage_item for each answer. If they correct you ("that's never important"), call teach. When they tell you who someone is or that a person or project always matters, call remember with confirm=true.
+When the user asks to triage, asks "what needs me?", or wants to clear their list, call triage_queue. It shows an interactive card where they can act on each item; in text-only clients, walk them through items one at a time and call triage_item for each answer. If they correct you ("that's never important"), call teach. When they tell you who someone is or that a person or project always matters, call remember with confirm=true. When they state a goal ("my goal is…", "I want to raise by Feb"), call remember with goals and confirm=true.
 get_state.who_and_what_matters holds the user's role, the people and projects they confirmed, and what to keep out: judge every item against it. When the user says "tell Brief Me about me" (or similar), gather what you know about them from your memory and past chats and call remember with confirm=false, so they confirm each suggestion with one tap in the app.
 Brief Me is an attention firewall: agents can work all day; the user gets meals (briefs at times they choose), a snack (interrupt) only when something truly can't wait, and protected space in between. For every new item make a timing call (interrupt, dispatch, next_meal, right_moment, kept_out) with a visible reason, and record it with log_shadow_calls. During a timebox from the user's task tool (get_state.timebox), only critical things interrupt.
 When get_state.task_tool_writes.pending lists tasks, the user checked them off in Brief Me: mark each one complete (or reopen it) in its task tool through the user's connector, change nothing else, and report each with task_written.
@@ -78,6 +78,16 @@ export function registerTools(server: McpServer) {
         brief_moment: (({ key, weekday, part, label, guide }) => ({ key, weekday, part, label, guide }))((await import("./week")).momentNow()),
         lessons: lessons.filter((l) => l.source !== "knowledge").map((l) => ({ rule: l.rule, kind: l.kind, learned: l.created_at })),
         who_and_what_matters: (await knowledgeText().catch(() => "")) || "Nothing confirmed yet. Suggest people and projects with remember (confirm=false).",
+        goals: await (async () => {
+          const { listGoals } = await import("./goals");
+          const all = await listGoals().catch(() => []);
+          return {
+            note: "Long-term goals. Confirmed ones rank where to focus (push first, most of all when behind; untied work drops unless someone waits). Propose missing ones with remember(goals, confirm=false) when a meeting, objective or doc shows one; never re-propose one listed here.",
+            confirmed: all.filter((x) => x.status === "confirmed" && !x.letGoAt).map((x) => ({ name: x.name, by: x.by, push: x.push, state: x.state, moving: x.moving, always_counts: x.aliases })),
+            waiting_for_a_tap: all.filter((x) => x.status === "suggested").map((x) => x.name),
+            let_go: all.filter((x) => x.letGoAt).map((x) => x.name),
+          };
+        })(),
         learning,
         profile: {
           name: p.display_name,
@@ -605,7 +615,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Tell Brief Me who and what matters",
       description:
-        "Save what you know about the user so Brief Me can judge incoming items: their role and work (about), people (who they are to the user, and whether they always matter), and projects or channels. Use confirm=true only for things the user just told you in their own words ('Sarah is my cofounder, always tell me'). For 'tell Brief Me about me', gather what you know from your memory of the user and their past chats (search them if you can), be specific, never invent emails, and use confirm=false: each becomes a suggestion the user confirms with one tap in the app. Priority: always (always tell me), normal (context only), keep_out (noise).",
+        "Save what you know about the user so Brief Me can judge incoming items: their role and work (about), their long-term goals (goals), people (who they are to the user, and whether they always matter), and projects or channels. Use confirm=true only for things the user just told you in their own words ('Sarah is my cofounder, always tell me'). For 'tell Brief Me about me', gather what you know from your memory of the user and their past chats (search them if you can), be specific, never invent emails, and use confirm=false: each becomes a suggestion the user confirms with one tap in the app. Priority: always (always tell me), normal (context only), keep_out (noise).",
       inputSchema: {
         about: z.string().max(1200).optional().describe("2-4 sentences in second person: their role, companies, responsibilities, and what matters most right now"),
         people: z.array(z.object({
@@ -620,18 +630,31 @@ export function registerTools(server: McpServer) {
           priority: z.enum(["always", "normal", "keep_out"]).default("always"),
           channel: z.boolean().optional().describe("True for a Slack channel or similar"),
         })).max(40).optional(),
+        goals: z.array(z.object({
+          name: z.string().min(2).max(80).describe("The goal as the user would say it: \"Raise the round\", \"Brief Me to 10 real users\", \"December as a reset\""),
+          by: z.string().max(40).optional().describe("When it's due, as they'd say it: \"Feb 28\", \"end of Jan\", \"ongoing\". Omit if unknown."),
+          push: z.enum(["push", "guard", "light"]).default("guard").describe("push = actively growing it; guard = keep it steady (upkeep, a client, health); light = only what's due"),
+          evidence: z.string().max(200).describe("One line on where you saw it, naming the source: \"You and Ankur talked through the capital path on Nov 30 (Granola). Fundraising objectives five weeks running.\""),
+          moving: z.string().max(160).optional().describe("What would show it moving: \"Investor calls held, a term sheet\""),
+          ties: z.array(z.string().max(80)).max(8).optional().describe("What feeds it: task-tool channels or projects, docs, repos, recurring meetings"),
+          people: z.array(z.string()).max(12).optional().describe("Emails, names or domains whose work always counts toward it"),
+        })).max(8).optional().describe("Long-term goals the user is working toward. Propose them from what their tools show (meeting notes, task-tool objectives and channels, goal tools, docs, where their hours go). Never invent one without evidence."),
         source: z.enum(["claude", "chatgpt", "checkin", "user"]).default("claude").describe("Where this came from: your memory (claude/chatgpt), the check-in reading connected apps (checkin), or the user's own words (user)"),
         confirm: z.boolean().default(false),
       },
     },
-    async ({ about, people, projects, source, confirm }) => {
+    async ({ about, people, projects, goals, source, confirm }) => {
+      if (goals?.length) {
+        const { suggestGoals } = await import("./goals");
+        await suggestGoals(goals.map((g) => ({ name: g.name, by: g.by ?? null, push: g.push, evidence: g.evidence, moving: g.moving ?? null, ties: g.ties ?? [], aliases: g.people ?? [] })), source, confirm).catch((e) => console.error("goals", e));
+      }
       const label = { claude: "Claude", chatgpt: "ChatGPT", checkin: "your apps", user: "you" }[source];
       const list: Suggestion[] = [
         ...(about ? [{ kind: "about" as const, name: "About you", note: about, evidence: `From ${label}` }] : []),
         ...(people ?? []).map((x) => ({ kind: "person" as const, name: x.name, emails: x.emails, note: x.note ?? null, priority: x.priority, evidence: `From ${label}${x.note ? `: ${x.note}` : ""}`, score: 5 })),
         ...(projects ?? []).map((x) => ({ kind: (x.channel ? "channel" : "project") as "channel" | "project", name: x.name, note: x.note ?? null, priority: x.priority, evidence: `From ${label}${x.note ? `: ${x.note}` : ""}`, score: 5 })),
       ];
-      const r = await suggest(list, source, confirm);
+      const r = list.length ? await suggest(list, source, confirm) : { added: goals?.length ?? 0, updated: 0 };
       const pending = (await listKnowledge()).filter((k) => k.status === "suggested").length;
       return json({ ok: true, ...r, confirmed: confirm, waiting_for_a_tap: pending, review: `${base()}/settings`, tell_user: confirm ? "Saved." : `Sent ${list.length} suggestions to Brief Me. Confirm them with one tap each on What I know: ${base()}/settings` });
     }
@@ -726,7 +749,7 @@ export function registerTools(server: McpServer) {
       inputSchema: {
         line: z.string().min(1).max(220).describe("The focus call, shown under the greeting and said first: \"Today's about the Sound raise. It's been slipping for a week.\" Plain, direct, no em dashes."),
         spoken: z.string().max(400).optional().describe("One or two extra sentences for the audio only, e.g. what the time picture shows."),
-        items: z.array(z.object({ loop_id: z.string().uuid(), rank: z.number().int().min(1).max(3), why: z.string().min(1).max(160) })).max(3),
+        items: z.array(z.object({ loop_id: z.string().uuid(), rank: z.number().int().min(1).max(3), why: z.string().min(1).max(160), goal: z.string().optional().describe("The goal it feeds, by name from get_state.goals (omit if none)") })).max(3),
         slipping: z.array(z.object({ loop_id: z.string().uuid(), why: z.string().min(1).max(160).describe("How it's going stale: \"Nothing sent in 2 weeks.\""), days: z.number().int().optional() })).max(8).optional(),
         time: z.object({
           summary: z.string().min(1).max(200).describe("One sentence: \"Brief Me 9h, personal 2h. The Sound got none, and you marked fundraising Always.\" Count Kevin's time, not Claude's: include get_state.mac_claude_time (Claude Code on his Mac), finished tasks (estimate if untimed), meetings and sent messages; a long-running Claude thread is not his time. Never say none for a project you couldn't see; use hours null. Brief Me also folds in the Mac hours itself and rewrites this line if they change the picture."),
@@ -735,7 +758,28 @@ export function registerTools(server: McpServer) {
         }).optional(),
       },
     },
-    async (input) => json(await saveFocus(input))
+    async (input) => {
+      const tagged = input.items.filter((i) => i.goal);
+      if (tagged.length) await (await import("./goals")).tieLoops(tagged.map((i) => ({ loop_id: i.loop_id, goal: i.goal!, sure: true }))).catch(() => 0);
+      return json(await saveFocus(input));
+    }
+  );
+
+  server.registerTool(
+    "goals",
+    {
+      title: "Tie work to the user's goals",
+      description:
+        "Every check-in, after reading everything: (1) state: for each confirmed goal in get_state.goals, say whether it's ahead, on_track, behind or quiet, with one plain line why, from where the hours went and what moved; (2) tie: for open items you judged, say which goal each feeds (by goal name) or null for none, with sure=false when you're guessing. The brief shows a small goal tag on each row; a ring marks guesses for the user to check. Never overwrite a tie the user set themselves.",
+      inputSchema: {
+        states: z.array(z.object({ name: z.string(), state: z.enum(["ahead", "on_track", "behind", "quiet"]), line: z.string().max(160).describe("\"Planned 18h, got 11. Behind for the third week.\"") })).max(12).optional(),
+        ties: z.array(z.object({ loop_id: z.string().uuid(), goal: z.string().nullable(), sure: z.boolean().default(true) })).max(80).optional(),
+      },
+    },
+    async ({ states, ties }) => {
+      const g = await import("./goals");
+      return json({ states: states?.length ? await g.setGoalStates(states) : 0, tied: ties?.length ? await g.tieLoops(ties) : 0 });
+    }
   );
 
   server.registerTool(

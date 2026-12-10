@@ -885,3 +885,48 @@ export async function undoReply(loopId: string) {
     return { ok: false, error: (e as Error).message.slice(0, 160) };
   }
 }
+
+// ---- Goals (Paper Pa16) ------------------------------------------------------------------------
+const asPush = (v: FormDataEntryValue | null) => (v === "push" || v === "guard" || v === "light" ? v : undefined);
+
+/** Yes / ✕ on a goal Brief Me proposed, with an optional edit of its name and by-when. */
+export async function decideGoalAction(formData: FormData) {
+  const { decideGoal } = await import("@/lib/goals");
+  const id = String(formData.get("id") ?? "");
+  const name = formData.get("name"), by = formData.get("by");
+  if (id) await decideGoal(id, formData.get("d") === "dismiss" ? "dismiss" : "confirm", { name: name === null ? undefined : String(name), by: by === null ? undefined : String(by) });
+  revalidatePath("/brief"); revalidatePath("/settings");
+}
+
+export async function saveGoalAction(formData: FormData) {
+  const { editGoal } = await import("@/lib/goals");
+  const id = String(formData.get("id") ?? "");
+  const get = (k: string) => { const v = formData.get(k); return v === null ? undefined : String(v); };
+  if (id) await editGoal(id, { name: get("name"), by: get("by"), moving: get("moving"), push: asPush(formData.get("push")) });
+  revalidatePath("/settings"); revalidatePath("/brief");
+}
+
+/** "Missing one? Say it how you'd say it to a friend." Saved as the user's own goal. */
+export async function addGoalAction(formData: FormData) {
+  const { suggestGoals } = await import("@/lib/goals");
+  const raw = String(formData.get("text") ?? "").trim();
+  if (raw.length < 3) return;
+  const m = raw.match(/^(.*?)\s+(?:by|before|in)\s+((?:end of |the end of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|spring|summer|fall|autumn|winter|next year|this year|\d{4})[a-z]*\.?(?:\s+\d{1,2})?(?:,?\s+\d{4})?)\s*$/i);
+  await suggestGoals([{ name: (m ? m[1] : raw).replace(/^(my goal is( to)?|i want to)\s+/i, "").replace(/^./, (c) => c.toUpperCase()), by: m ? m[2] : null, push: "push", evidence: "You told me" }], "user", true);
+  revalidatePath("/brief"); revalidatePath("/settings");
+}
+
+export async function letGoGoalAction(formData: FormData) {
+  const { letGo, keepGoal } = await import("@/lib/goals");
+  const id = String(formData.get("id") ?? "");
+  if (id) await (formData.get("undo") ? keepGoal(id) : letGo(id));
+  revalidatePath("/settings"); revalidatePath("/brief");
+}
+
+/** From the goal tag on a row: which goal this feeds (or none), and optionally always for this person. */
+export async function setItemGoal(loopId: string, goalId: string | null, always: boolean) {
+  const { setLoopGoal } = await import("@/lib/goals");
+  const r = await setLoopGoal(loopId, goalId, always);
+  revalidatePath("/brief"); revalidatePath("/needs");
+  return r;
+}

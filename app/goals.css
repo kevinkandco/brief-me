@@ -1,0 +1,79 @@
+/* Goals (Paper Pa16). Swatch colors match the weekly look-back: ahead teal, behind orange, even grey. */
+.gl-sw{width:8px;height:8px;border-radius:2px;flex-shrink:0;background:var(--faint);display:inline-block}
+.gl-sw.ahead{background:var(--green)}
+.gl-sw.behind{background:var(--hi)}
+.gl-sw.light{background:var(--line2)}
+.gl-sw.open{background:none;border:1px solid var(--faint)}
+
+/* A: proposal at the top of the brief */
+.gl-prop{margin:8px 0 26px}
+.gl-prop .b-label{margin-top:8px}
+.gl-h{font:700 24px/30px var(--sans, Inter, system-ui);letter-spacing:-.015em;margin:0 0 8px;color:var(--ink)}
+.gl-sub{color:var(--sub);font-size:15px;line-height:23px;margin:0 0 14px;max-width:620px}
+.gl-list{border-top:1px solid var(--line)}
+.gl-row{display:flex;align-items:center;gap:14px;padding:14px 0;border-bottom:1px solid var(--line)}
+.gl-m{flex:1;min-width:0}
+.gl-m summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.gl-m summary::-webkit-details-marker{display:none}
+.gl-m summary b{font-size:15px;font-weight:600;color:var(--ink)}
+.gl-m summary b::after{content:"Edit";font-weight:400;font-size:11px;color:var(--faint);margin-left:8px;opacity:0;transition:opacity .15s}
+.gl-m summary:hover b::after,.gl-m[open] summary b::after{opacity:1}
+.gl-m[open] summary b::after{content:"Editing"}
+.gl-m code,.gl-g code{font:11px/16px var(--mono);color:var(--mute)}
+.gl-m small{flex-basis:100%;color:var(--mute);font-size:12px;line-height:17px}
+.gl-edit{display:flex;gap:8px;margin-top:8px}
+.gl-edit input{flex:1;min-width:0}
+.gl-edit input[name=by]{flex:0 0 150px}
+.gl-acts{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.gl-add{display:flex;align-items:center;gap:10px;margin-top:14px;padding:10px 14px;border-radius:12px;background:var(--mint2);border:1px solid var(--line)}
+.gl-add span{color:var(--mute)}
+.gl-add input{flex:1;border:0;background:none;padding:2px 0;color:var(--ink);font-size:13px;outline:none}
+.gl-foot{color:var(--faint);font-size:12px;line-height:18px;margin:12px 0 0}
+
+/* B: What I know */
+.gl-sec .gl-list{border-top:0}
+.gl-g{border-bottom:1px solid var(--line)}
+.gl-g summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:12px;padding:12px 2px}
+.gl-g summary::-webkit-details-marker{display:none}
+.gl-g summary b{font-size:14px;font-weight:500;flex:0 1 220px;min-width:0;color:var(--ink)}
+.gl-g summary code{flex:0 0 90px}
+.gl-push{flex:0 0 72px;font-size:12px;color:var(--sub)}
+.gl-state{flex:1;min-width:0;font-style:normal;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gl-state.behind{color:var(--hi)}
+.gl-g[open]{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:6px 16px 12px;margin:8px 0}
+.gl-f{display:grid;grid-template-columns:140px 1fr;gap:10px 16px;align-items:center;padding:8px 0 4px}
+.gl-f label{color:var(--mute);font-size:13px}
+.gl-f p{margin:0;font-size:13px;line-height:19px;color:var(--sub)}
+.gl-help{color:var(--faint);font-size:12px;line-height:17px;margin-top:-4px}
+.gl-seg{display:flex;gap:6px;flex-wrap:wrap}
+.gl-seg label{cursor:pointer}
+.gl-seg input{position:absolute;opacity:0;pointer-events:none}
+.gl-seg span{display:inline-block;padding:4px 11px;border-radius:999px;border:1px solid var(--line2);font-size:12px;color:var(--mute)}
+.gl-seg input:checked+span{background:var(--green2);border-color:var(--green2);color:#fff;font-weight:600}
+.gl-seg input:focus-visible+span{outline:2px solid var(--ring)}
+.gl-fa{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.gl-letgo{padding:2px 0 0}
+.gl-gone{display:flex;gap:10px;align-items:baseline;color:var(--faint);font-size:12px;padding:10px 2px 0}
+
+/* Goal tag on brief rows (C): which goal this feeds; a ring when it's only a guess. */
+.ents .gtag{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:6px;background:var(--mint2);border:1px solid transparent;font-size:11px;line-height:15px;color:var(--sub);cursor:pointer;font-weight:500}
+.ents .gtag.guess{border-color:var(--green)}
+.ents .gtag.behind{background:var(--hibg);color:var(--hi)}
+.ents .gtag.ahead{color:var(--green)}
+.gmenu{display:flex;flex-direction:column;min-width:260px}
+.gmenu .hc-h{padding:2px 2px 6px}
+.gmenu button.gopt{display:flex;align-items:center;gap:10px;padding:8px 8px;border-radius:8px;background:none;border:0;color:var(--sub);font-size:13px;text-align:left;cursor:pointer}
+.gmenu button.gopt:hover,.gmenu button.gopt.on{background:var(--mint);color:var(--ink)}
+.gmenu .gopt small{margin-left:auto;color:var(--faint);font-size:11px}
+.gmenu .galways{display:flex;align-items:center;gap:8px;padding:8px 8px 2px;border-top:1px solid var(--line);margin-top:4px;font-size:12px;color:var(--sub)}
+@media (max-width:640px){
+  .gl-row{flex-wrap:wrap}
+  .gl-acts{margin-left:22px}
+  .gl-f{grid-template-columns:1fr}
+  .gl-g summary code,.gl-push{display:none}
+}
+.ent.goal i{width:6px;height:6px;border-radius:2px;background:var(--faint);display:inline-block;font-size:0}
+.ent.goal.ahead i{background:var(--green)}
+.ent.goal.behind{color:var(--hi)}
+.ent.goal.behind i{background:var(--hi)}
+.ent.goal.guess{box-shadow:inset 0 0 0 1px var(--green)}

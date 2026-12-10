@@ -10,7 +10,7 @@ import { accessToken, gmail, gmailAccounts } from "./gmail";
  * the live classifier, the check-in and Claude (get_state), so a tap changes what reaches the user.
  */
 
-export type KnowKind = "person" | "project" | "channel" | "about";
+export type KnowKind = "person" | "project" | "channel" | "about" | "goal";
 export type Priority = "always" | "normal" | "keep_out";
 export type Known = {
   id: string; kind: KnowKind; name: string; key: string; aliases: string[]; note: string | null;
@@ -40,7 +40,7 @@ export async function knowledgeReady(): Promise<boolean> {
 export async function listKnowledge(): Promise<Known[]> {
   if (!(await knowledgeReady())) return [];
   return sql()<Known[]>`
-    select * from knowledge where user_id = ${USER_ID} and status <> 'dismissed'
+    select * from knowledge where user_id = ${USER_ID} and status <> 'dismissed' and kind <> 'goal'
     order by status = 'suggested' desc, priority = 'always' desc, score desc, updated_at desc limit 300`;
 }
 
@@ -85,7 +85,8 @@ export async function suggest(list: Suggestion[], source: string, confirm = fals
         status = case when ${confirm} then 'confirmed' else knowledge.status end,
         decided_at = case when ${confirm} then now() else knowledge.decided_at end,
         evidence = coalesce(excluded.evidence, knowledge.evidence),
-        signals = knowledge.signals || excluded.signals,
+        -- A goal the user already decided keeps their by-when and push; a re-suggestion only fills gaps.
+        signals = case when knowledge.kind = 'goal' and knowledge.status <> 'suggested' and not ${confirm} then excluded.signals || knowledge.signals else knowledge.signals || excluded.signals end,
         score = greatest(knowledge.score, excluded.score),
         updated_at = now()
       returning (xmax = 0) as inserted`;
@@ -143,12 +144,14 @@ export function matcher(rows: Known[]) {
 
 /** The block every judgment reads: the live classifier, the check-in, and Claude via get_state. */
 export async function knowledgeText(): Promise<string> {
-  const [about, rows] = await Promise.all([getAbout(), listKnowledge().catch(() => [] as Known[])]);
+  const { listGoals, goalsText } = await import("./goals");
+  const [about, rows, goals] = await Promise.all([getAbout(), listKnowledge().catch(() => [] as Known[]), listGoals().catch(() => [])]);
   const conf = rows.filter((r) => r.status === "confirmed");
   const line = (k: Known) => `- ${k.kind === "channel" ? "#" : ""}${k.name}${k.aliases.length ? ` (${k.aliases.slice(0, 4).join(", ")})` : ""}${k.note ? `: ${k.note}` : ""}`;
   const part = (title: string, list: Known[]) => (list.length ? `${title}\n${list.map(line).join("\n")}` : "");
   return [
     about.text ? `ABOUT ME (my role and work; judge items against it)\n${about.text}` : "",
+    goalsText(goals),
     part("ALWAYS TELL ME ABOUT (people) — always in my next brief; still interrupt only if it can't wait", conf.filter((k) => k.kind === "person" && k.priority === "always")),
     part("PROJECTS AND CHANNELS THAT MATTER — anything about these is never noise", conf.filter((k) => k.kind !== "person" && k.priority === "always")),
     part("KEEP OUT — leave out of briefs unless money, legal or security is at risk", conf.filter((k) => k.priority === "keep_out")),

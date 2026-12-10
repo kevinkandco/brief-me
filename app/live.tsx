@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 const POLL_MS = 60_000; // while the app is on screen, look again about once a minute
-const MIN_GAP_MS = 10_000; // focus + visibilitychange often fire together; one refresh is enough
+const MIN_GAP_MS = 10_000;
+const FAST_MS = 6_000; // while a confirmed reply is still on its way // focus + visibilitychange often fire together; one refresh is enough
 const LIVE_PATHS = ["/", "/brief", "/away"]; // triage and settings hold work in progress, so they stay put
 
 /**
@@ -69,6 +70,8 @@ export function LiveData() {
     window.addEventListener("keyup", settle);
     document.addEventListener("focusout", settle);
     const t = setInterval(() => refresh(), POLL_MS);
+    // A reply is on its way to Slack or Claude: look every few seconds so "Sending…" flips as soon as it lands.
+    const fast = setInterval(() => { if (document.querySelector("[data-delivering]")) refresh(true); }, FAST_MS);
     return () => {
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("focus", onFocus);
@@ -77,6 +80,7 @@ export function LiveData() {
       window.removeEventListener("keyup", settle);
       document.removeEventListener("focusout", settle);
       clearInterval(t);
+      clearInterval(fast);
     };
   }, [live, router]);
 

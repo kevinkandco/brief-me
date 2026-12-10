@@ -3,7 +3,7 @@
 import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
 import { sql, USER_ID } from "@/lib/db";
-import { checkOnOpen, fireNow, lastRun } from "@/lib/opencheck";
+import { checkOnOpen, fireNow, lastRun, undoDelivery } from "@/lib/opencheck";
 import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } from "@/lib/reply";
 import { loadOriginal } from "@/lib/original";
@@ -28,7 +28,7 @@ export async function sendNow(loopId: string, text: string, confirmedTo: string,
   try {
     const r = await sendReply(loopId, text, confirmedTo, all);
     // Things only the check-in can deliver go out now, not at the top of the hour.
-    const now = r.ok && r.later ? await fireNow().catch(() => false) : false;
+    const now = r.ok && r.later ? await fireNow(loopId).catch(() => false) : false;
     revalidatePath("/");
     revalidatePath("/brief");
     return { ...r, now };
@@ -144,6 +144,29 @@ export async function saveSchedule(formData: FormData) {
 }
 
 /** The original message behind an item, read-only, with action links pulled out. */
+/** What the Waiting panel shows (Paper PaZ B): what Kevin sent, when, to whom, and when it comes back. Read-only. */
+export async function waitInfo(loopId: string) {
+  try {
+    const [r] = await sql()<{ source: string | null; summary: string | null; why: string | null; draft_text: string | null; snooze_until: string | null; first_seen_at: string; context: Record<string, unknown> | null }[]>`
+      select source, summary, why, draft_text, snooze_until, first_seen_at, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
+    if (!r) return null;
+    const c = r.context ?? {};
+    const sentByApp = c.draft_save === "sent";
+    const mail = r.source === "gmail" ? await loadOriginal(loopId, true).catch(() => null) : null;
+    const own = mail?.mine ? mail : null;
+    return {
+      source: r.source, summary: r.summary, why: r.why,
+      sentAt: (c.sent_at as string | undefined) ?? own?.date ?? null,
+      sentTo: (c.sent_to as string | undefined) ?? null,
+      sent: sentByApp ? r.draft_text : null,
+      yourPart: (c.your_part as string | undefined) ?? null,
+      back: r.snooze_until,
+      since: r.first_seen_at,
+      mail: own,
+    };
+  } catch (e) { console.error("waitInfo", (e as Error).message); return null; }
+}
+
 export async function original(loopId: string) {
   try { return await loadOriginal(loopId); } catch (e) { console.error("original", (e as Error).message); return null; }
 }
@@ -834,4 +857,31 @@ export async function endFocusForPrep() {
 export async function savePrepLead(formData: FormData) {
   const on = formData.get("prep_on") === "on";
   await setPrepLead(on ? Number(formData.get("prep_lead") ?? 10) || 10 : null);
+}
+
+/** Where a confirmed reply is: still on its way, delivered, or stuck (with why). Read-only; the Reply card polls it. */
+export async function deliveryState(loopId: string): Promise<{ state: "pending" | "delivered" | "failed" | "unknown"; error?: string; url?: string; canUndo?: boolean }> {
+  try {
+    const [r] = await sql()<{ c: Record<string, string> | null }[]>`select context as c from loops where id = ${loopId} and user_id = ${USER_ID}`;
+    const c = r?.c ?? {};
+    const err = c.session_reply_error || c.slack_post_error || c.comment_post_error;
+    if (err) return { state: "failed", error: err };
+    if (c.session_reply === "pending" || c.slack_post === "pending" || c.comment_post === "pending") return { state: "pending", canUndo: true };
+    if (c.session_reply === "sending" || c.slack_post === "sending" || c.comment_post === "sending") return { state: "pending", canUndo: false };
+    if (c.draft_save === "sent") return { state: "delivered", url: c.slack_permalink || undefined };
+    return { state: "unknown" };
+  } catch {
+    return { state: "unknown" };
+  }
+}
+
+/** Kevin pressed Undo on a confirmed reply. Works until the run claims it. */
+export async function undoReply(loopId: string) {
+  try {
+    const r = await undoDelivery(loopId);
+    revalidatePath("/");
+    return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message.slice(0, 160) };
+  }
 }

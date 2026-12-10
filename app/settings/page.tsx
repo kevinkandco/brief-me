@@ -1,3 +1,4 @@
+import { remember } from "@/lib/memo";
 import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
@@ -16,6 +17,10 @@ import { slackStatusCheck } from "@/lib/slackstatus";
 import { WhoMatters } from "./know";
 import { getMusic, spotifyReady } from "@/lib/spotify";
 import { MusicSettings } from "./music";
+
+// Live token checks against Notion, GitHub, Slack and the rest: good for five minutes, so Settings opens fast.
+const toolsOnce = remember(5 * 60_000, () => toolStatus());
+const slackOnce = remember(5 * 60_000, () => slackStatusCheck());
 
 export const dynamic = "force-dynamic";
 
@@ -70,7 +75,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const { alert, live } = sp;
   const music = await getMusic().catch(() => null);
-  const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolStatus().catch(() => []), slackStatusCheck().catch(() => "no_token" as const)]);
+  const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolsOnce().catch(() => []), slackOnce().catch(() => "no_token" as const)]);
   const profile = await getProfile();
   const sorting = await pipeline().catch(() => "agent" as const);
   const prepLead = profile.prep_lead_min === undefined ? 10 : profile.prep_lead_min;

@@ -129,3 +129,13 @@ a.h2-next,button.h2-next{transition:translate .2s var(--ease-out),box-shadow .2s
   details::details-content{transition:none!important}
   button:active,.h2-next:active{scale:none!important}
 }
+
+/* ---------- Navigation feedback (app/navprogress.tsx) ---------- */
+/* A thin bar along the top while the next page loads: creeps toward the end, then fills and fades on arrival. */
+.navbar-progress{position:fixed;top:0;left:0;right:0;height:2px;z-index:200;pointer-events:none;transform-origin:0 50%;transform:scaleX(0);opacity:0;background:var(--green)}
+.navbar-progress.going{opacity:1;transform:scaleX(.82);transition:transform 2.4s var(--ease-out),opacity var(--t-fast) linear}
+.navbar-progress.done{opacity:0;transform:scaleX(1);transition:transform var(--t-ui) var(--ease-out),opacity var(--t-ui) var(--ease-in) 120ms}
+/* The left-nav item you tapped lights up at once; the one you're leaving lets go. */
+[data-going] .rl-i.on:not([data-going]){background:transparent;color:var(--mute);font-weight:500}
+.rl-i[data-going]{background:rgba(0,0,0,.05);color:var(--ink);font-weight:600}
+html[data-theme=dark] .rl-i[data-going]{background:rgba(255,255,255,.07)}

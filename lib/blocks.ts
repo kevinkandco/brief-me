@@ -1,5 +1,6 @@
 import { sql, USER_ID, getProfile, activeMode } from "./db";
 import { accessToken } from "./gmail";
+import { forgetCalendar } from "./calendar";
 import { dayShape, hm, hmFull, type DayShape } from "./day";
 import { focusPicks, type Pick } from "./modes";
 
@@ -70,6 +71,7 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
       if (id) made.push({ acct, id }); else calendarError = `calendar ${res.status}`;
     } catch (e) { calendarError = (e as Error).message.slice(0, 120); }
   }));
+  forgetCalendar();
   const event_id = made.length > 1 ? JSON.stringify(made) : made[0]?.id ?? null;
   const acct = made[0]?.acct ?? null;
   const [row] = await sql()<{ id: string }[]>`
@@ -110,6 +112,7 @@ async function eventStillThere(h: Held): Promise<boolean> {
 
 async function deleteEvents(h: { event_id: string | null; acct: string | null }) {
   await Promise.all(eventsOf(h).map(async (e) => fetch(eventUrl(e.id), { method: "DELETE", headers: { Authorization: `Bearer ${await accessToken(e.acct)}` } }).catch(() => null)));
+  forgetCalendar();
 }
 
 /**

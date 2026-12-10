@@ -2,6 +2,7 @@ import Link from "next/link";
 import { setMode } from "./actions";
 import { focusPicks, smartDefault } from "@/lib/modes";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { closeCallsToReview } from "@/lib/fyi";
 import { CloseCallOffer } from "./brief/fyi";
 
@@ -10,15 +11,20 @@ import { CloseCallOffer } from "./brief/fyi";
  * suggestion (usually focus on the top pick until your next call), with stepping away and the brief as the
  * alternatives. Nothing here starts new work for an agent.
  */
+// Triage shows What next twice (after the last card and at the foot): read the calendar, picks and close calls once per request.
+const defaultOnce = cache(() => smartDefault());
+const picksOnce = cache((minutes: number) => focusPicks(minutes));
+const closeOnce = cache(() => closeCallsToReview(null).catch(() => []));
+
 const lc = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 export async function WhatNext({ rest = 0, prep = null }: { rest?: number; prep?: { id: string; title: string } | null } = {}) {
-  const d = await smartDefault();
+  const d = await defaultOnce();
   const minutes = Math.round((d.focus.until.getTime() - Date.now()) / 60000);
-  const [pick] = d.mode === "focus" ? await focusPicks(minutes) : [];
+  const [pick] = d.mode === "focus" ? await picksOnce(minutes) : [];
   const focusLead = d.mode === "focus";
   const skip = (await cookies()).get("bm_cc_skip");
-  const close = skip ? [] : await closeCallsToReview(null).catch(() => []);
+  const close = skip ? [] : await closeOnce();
   return (
     <div className="wn">
       <CloseCallOffer n={close.length} />

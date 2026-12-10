@@ -7,7 +7,7 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { foldAway, isLeaving } from "./motion";
-import { answerClaudeCode, chooseCard, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg } from "@/lib/original";
 
@@ -231,13 +231,18 @@ const sendLabel = (it: RowItem) =>
   : firstName(it.counterparty) ? `Send to ${firstName(it.counterparty)}` : "Send";
 const replyable = (it: RowItem) => ["gmail", "slack", "claude", "codex"].includes(it.source ?? "") || isTool(it.source);
 const where = (it: RowItem) => (it.source === "slack" || it.source === "gmail" || isTool(it.source) ? SRC[it.source!] : null);
+/** A confirmed reply on its way (no error yet): the page looks again every few seconds until it lands. */
+const delivering = (it: RowItem) =>
+  (it.context?.session_reply === "pending" && !it.context?.session_reply_error) ||
+  (it.context?.slack_post === "pending" && !it.context?.slack_post_error) ||
+  (it.context?.comment_post === "pending" && !it.context?.comment_post_error);
 const chipFor = (it: RowItem) =>
   it.context?.comment_post_error ? `Not posted to ${where(it)}: ${it.context.comment_post_error}`
-  : it.context?.comment_post === "pending" ? `Not posted yet · posting to ${where(it)}`
+  : it.context?.comment_post === "pending" ? `Posting to ${where(it)}…`
   : it.context?.session_reply_error ? `Not delivered to Claude: ${it.context.session_reply_error}`
-  : it.context?.session_reply === "pending" ? "Not delivered yet · sending to Claude"
+  : it.context?.session_reply === "pending" ? "Sending to Claude…"
   : it.context?.slack_post_error ? `Not posted to Slack: ${it.context.slack_post_error}`
-  : it.context?.slack_post === "pending" ? "Not posted yet · posting to Slack"
+  : it.context?.slack_post === "pending" ? "Posting to Slack…"
   : it.context?.draft_request === "pending" ? "Claude is writing a reply"
   : it.context?.draft_save === "pending" ? `Reply saved · goes to ${where(it) ?? "drafts"} next check-in`
   : it.draft_text ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
@@ -258,6 +263,35 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   const [later, setLater] = useState(false);
   const [nowGo, setNowGo] = useState(false);
   const [postedUrl, setPostedUrl] = useState<string | null>(null);
+  // After a confirmed reply that the check-in delivers: watch until it lands (usually under a minute).
+  const [landed, setLanded] = useState<"pending" | "delivered" | "failed">("pending");
+  const [landErr, setLandErr] = useState<string | null>(null);
+  const [canUndo, setCanUndo] = useState(true);
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  const undo = () => {
+    start(async () => {
+      const r = await undoReply(it.id);
+      if (r.ok) { setState("idle"); setLater(false); setLanded("pending"); setUndoNote("Undone. Nothing was sent. Edit it and send again, or close it."); }
+      else { setCanUndo(false); setUndoNote(r.error ?? "Too late to undo."); }
+    });
+  };
+  const router = useRouter();
+  useEffect(() => {
+    if (state !== "sent" || !later) return;
+    let stop = false;
+    const started = Date.now();
+    const look = async () => {
+      if (stop) return;
+      const d = await deliveryState(it.id).catch(() => null);
+      if (stop) return;
+      if (d?.state === "delivered") { setLanded("delivered"); if (d.url) setPostedUrl(d.url); router.refresh(); return; }
+      if (d?.state === "failed") { setLanded("failed"); setLandErr(d.error ?? null); router.refresh(); return; }
+      if (d?.state === "pending" && d.canUndo === false) setCanUndo(false);
+      if (Date.now() - started < 10 * 60_000) setTimeout(look, Date.now() - started < 2 * 60_000 ? 4000 : 15000);
+    };
+    const t = setTimeout(look, 3000);
+    return () => { stop = true; clearTimeout(t); };
+  }, [state, later, it.id, router]);
   const isMail = it.source === "gmail" && sendable;
   const [rcpt, setRcpt] = useState<{ to: string; toAll: string; cc: string[] } | null>(null);
   const [all, setAll] = useState(true);
@@ -277,6 +311,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   };
   const confirmSend = () => {
     if (!to) return;
+    setUndoNote(null); setCanUndo(true); setLanded("pending");
     setState("sending");
     start(async () => {
       const r = await sendNow(it.id, text, to, isMail ? all && !!rcpt?.cc.length : true);
@@ -315,16 +350,19 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     : state === "copied" ? "Copied. Paste it in and send it yourself."
     : state === "sending" ? (verb === "Post" ? "Posting…" : "Sending…")
     : state === "sent" && !later && it.source === "claude" ? "Sent. Claude Code on your Mac has it now."
-    : state === "sent" && later && it.source === "claude" ? (nowGo ? "Not delivered yet. Brief Me is taking it to that Claude thread now." : "Not delivered yet. It goes to that Claude thread at the next check-in.")
-    : state === "sent" && later ? (nowGo ? `Not posted yet. Brief Me is posting it to ${where(it) ?? "there"} as you now.` : `Not posted yet. It posts to ${where(it) ?? "there"} as you at the next check-in.`)
+    : state === "sent" && later && landed === "delivered" ? (it.source === "claude" ? "Delivered to that Claude thread." : `Posted in ${where(it) ?? "there"}.`)
+    : state === "sent" && later && landed === "failed" ? (it.source === "claude" ? `Not delivered: ${landErr ?? "it couldn't get through"}.` : `Not posted: ${landErr ?? "it couldn't get through"}.`)
+    : state === "sent" && later && it.source === "claude" ? (nowGo ? "Sending to that Claude thread… usually under a minute." : "Queued. It goes to that Claude thread at the next check-in.")
+    : state === "sent" && later ? (nowGo ? `Posting to ${where(it) ?? "there"} as you… usually under a minute.` : `Queued. It posts to ${where(it) ?? "there"} as you at the next check-in.`)
     : state === "sent" ? (verb === "Post" ? `Posted in ${where(it)}. Moved to waiting on them.` : `Sent to ${to}. Moved to waiting on them.`)
-    : state === "error" ? err : null;
+    : state === "error" ? err
+    : state === "idle" && undoNote ? undoNote : null;
 
   if (state === "sent") {
     return (
       <div className="reply reply-sent" role="status">
-        <span className="ok" aria-hidden>✓</span>
-        <div><b>{note}</b><q>{text.trim().length > 90 ? text.trim().slice(0, 90) + "…" : text.trim()}</q><small>{later ? "It stays here, marked “not posted yet”, until it's really there. If it can't get through, you'll see why and can try again or copy it." : <>Moved to Waiting on others. I&apos;ll tell you when they answer.{postedUrl ? <> <a href={postedUrl} target="_blank" rel="noopener noreferrer">See it in {where(it) ?? "Slack"}</a></> : null}</>}</small></div>
+        <span className={later && landed === "pending" ? "ok wait" : "ok"} aria-hidden>{later && landed === "pending" ? "…" : later && landed === "failed" ? "!" : "✓"}</span>
+        <div><b>{note}</b><q>{text.trim().length > 90 ? text.trim().slice(0, 90) + "…" : text.trim()}</q><small>{later && landed === "pending" ? <>{canUndo ? <><button type="button" className="link undo" onClick={undo}>Undo</button> · </> : <>Going out now · </>}This flips to Delivered once it&apos;s really there.{undoNote ? <> {undoNote}</> : null}</> : later && landed === "failed" ? "Close this and send it again to retry, or copy it and paste it in yourself." : <>Moved to Waiting on others. I&apos;ll tell you when they answer.{postedUrl ? <> <a href={postedUrl} target="_blank" rel="noopener noreferrer">See it in {where(it) ?? "Slack"}</a></> : null}</>}</small></div>
       </div>
     );
   }
@@ -769,7 +807,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       const s2 = await sendNow(it.id, it.draft_text!, to, all);
       if (s2.ok) {
         foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
-        setToast(it.source === "claude" ? `Sent "${short(it.draft_text!)}" to Claude` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
+        setToast(it.source === "claude" ? `Sending "${short(it.draft_text!)}" to Claude…` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
       } else { sentOnce.current.delete(it.id); setToast(s2.error ?? "Didn't send"); }
       setTimeout(() => setToast(null), 2600);
     });
@@ -1000,7 +1038,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             <p className="ip-note">{t?.to ? `Goes to ${all && t.toAll ? t.toAll : t.to} · tap to edit` : "Tap to edit"}</p>
           </PanelSection>
         ) : null}
-        {chipFor(it) && !it.draft_text ? <p className="ip-note">{chipFor(it)}</p> : null}
+        {chipFor(it) && !it.draft_text ? <p className="ip-note" data-delivering={delivering(it) || undefined}>{chipFor(it)}</p> : null}
         <PanelEmail it={it} />
         <Linked it={it} />
       </ItemPanel>
@@ -1031,7 +1069,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <AgentWork it={it} onOpen={() => setHandoff(it.id)} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
               {brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {brief ? <Chips it={it} /> : <div className="prov">{prov(it)}</div>}
-              {chipFor(it) ? <span className="chip">{chipFor(it)}</span> : null}
+              {chipFor(it) ? <span className="chip" data-delivering={delivering(it) || undefined}>{chipFor(it)}</span> : null}
               {pend?.id === it.id ? <p className="pend" role="status">Sending {it.source === "claude" ? `"${short(it.draft_text ?? "")}" to Claude` : pend.to.includes("@") ? `to ${pend.to}` : pend.to} in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></p> : null}
             </div>
           </li>

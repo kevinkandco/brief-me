@@ -1,6 +1,9 @@
 import Link from "next/link";
 import { setMode } from "./actions";
 import { focusPicks, smartDefault } from "@/lib/modes";
+import { cookies } from "next/headers";
+import { closeCallsToReview } from "@/lib/fyi";
+import { CloseCallOffer } from "./brief/fyi";
 
 /**
  * End of triage: what next. Reads the clock and the calendar like the mode picker, and leads with one
@@ -14,8 +17,11 @@ export async function WhatNext({ rest = 0, prep = null }: { rest?: number; prep?
   const minutes = Math.round((d.focus.until.getTime() - Date.now()) / 60000);
   const [pick] = d.mode === "focus" ? await focusPicks(minutes) : [];
   const focusLead = d.mode === "focus";
+  const skip = (await cookies()).get("bm_cc_skip");
+  const close = skip ? [] : await closeCallsToReview(null).catch(() => []);
   return (
     <div className="wn">
+      <CloseCallOffer n={close.length} />
       <div className="wn-label">What next</div>
       {focusLead ? (
         <form action={setMode} className="wn-card">

@@ -17,7 +17,7 @@ export type Mark = { key: string; title: string; frac?: number; at?: number };
  * split into chapter segments, previous/next skip between chapters (also from the lock screen and
  * headphones, via Media Session), and a chapter list lets you start from any one.
  */
-export function Player(props: { madeAt: string; src: string | null; chapters?: Mark[]; lazy?: boolean }) {
+export function Player(props: { madeAt: string; src: string | null; chapters?: Mark[]; lazy?: boolean; pill?: boolean }) {
   // The recording you started is the one you hear to the end. If the brief is rewritten while you
   // listen (you came back, a check-in landed), the page updates but the audio doesn't jump to the new
   // version and start over: that's what made Monday's brief sound like it repeated itself.
@@ -131,8 +131,22 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
     <div className="track" onClick={seek} role="slider" aria-label="Seek" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)}><i style={{ width: `${pct}%` }} /></div>
   );
 
+  const chapList = (
+    <ol className="chaplist">
+      {marks.map((c, i) => (
+        <li key={c.key + i}>
+          <button type="button" className={started && i === ci ? "on" : ""} onClick={() => { playFrom(c.s); setOpen(false); }}>
+            <span className="num">{i + 1}</span>
+            <span className="ttl">{c.title}</span>
+            <span className="at">{fmt(c.s)}</span>
+          </button>
+        </li>
+      ))}
+    </ol>
+  );
+
   return (
-    <div className="player">
+    <div className={props.pill ? "player pilled" : "player"}>
       {/* Not voiced yet: don't fetch on load, or every page view would voice it. Play voices it (a few seconds). */}
       {src ? <audio ref={a} src={src} preload={props.lazy && src === props.src ? "none" : "metadata"} /> : null}
       {src ? (
@@ -146,31 +160,37 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
             <button type="button" className="mono rate" onClick={speed} aria-label="Playback speed">{rate}×</button>
           </div>
         ) : (
+          props.pill ? (
+            // One pill: Listen, the length, and the parts, which open the chapter list (Paper "Brief, decluttered top", A).
+            <div className="lpill" ref={marks.length ? chapRef : undefined}>
+              <button type="button" className="lp-play" onClick={toggle}>
+                <span className="orb solid"><PlayIcon fill="#fff" /></span>
+                <span className="lbl">Listen</span>
+                {len ? <span className="mono">{len}</span> : null}
+              </button>
+              {marks.length ? (
+                <button type="button" className="lp-parts" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+                  {marks.length} parts
+                  <svg className="caret" width="9" height="9" viewBox="0 0 24 24" style={open ? { transform: "rotate(180deg)" } : undefined}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                </button>
+              ) : null}
+              {open && marks.length ? chapList : null}
+            </div>
+          ) : (
           <button type="button" className="strip" onClick={toggle}>
             <span className="orb"><PlayIcon fill="var(--green)" /></span>
             <span className="mono">Play briefing{len ? ` · ${len}` : ""}</span>
           </button>
+          )
         )
       ) : null}
-      {src && marks.length ? (
+      {src && marks.length && (started || !props.pill) ? (
         <div className="chapterbar" ref={chapRef}>
           <button type="button" className="mono chapnow" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
             {started && cur ? <>Chapter {ci + 1} of {marks.length} · <b>{cur.title}</b></> : <>{marks.length} chapters</>}
             <svg className="caret" width="9" height="9" viewBox="0 0 24 24" style={open ? { transform: "rotate(180deg)" } : undefined}><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>
-          {open ? (
-            <ol className="chaplist">
-              {marks.map((c, i) => (
-                <li key={c.key + i}>
-                  <button type="button" className={started && i === ci ? "on" : ""} onClick={() => { playFrom(c.s); setOpen(false); }}>
-                    <span className="num">{i + 1}</span>
-                    <span className="ttl">{c.title}</span>
-                    <span className="at">{fmt(c.s)}</span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          ) : null}
+          {open ? chapList : null}
         </div>
       ) : null}
       {waiting?.src ? (

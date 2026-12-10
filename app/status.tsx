@@ -23,8 +23,10 @@ function UpdateButton() {
  * The brief refreshes itself when you come back, so a manual button only shows when something arrived
  * after the brief and no refresh is already under way.
  */
-export function BriefStatus({ madeAt, last, next, voicing, newer }: {
+export function BriefStatus({ madeAt, last, next, voicing, newer, quiet = false }: {
   madeAt: string | null; last: string | null; next: string; voicing: boolean; newer: number;
+  /** Say nothing when all is well: the Live pill carries "up to date". */
+  quiet?: boolean;
 }) {
   const router = useRouter();
   const [auto, setAuto] = useState<AutoState>("idle");
@@ -58,5 +60,6 @@ export function BriefStatus({ madeAt, last, next, voicing, newer }: {
       </form>
     );
   }
+  if (quiet) return null;
   return <p className="b-status"><span className="dot" aria-hidden /><span>Up to date · next check {next}</span></p>;
 }

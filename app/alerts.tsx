@@ -9,7 +9,7 @@ function b64ToBytes(b64: string) {
   return Uint8Array.from(raw, (c) => c.charCodeAt(0));
 }
 
-type State = "checking" | "unsupported" | "install" | "off" | "on" | "denied" | "working" | "error";
+type State = "checking" | "mac" | "unsupported" | "install" | "off" | "on" | "denied" | "working" | "error";
 
 /** One button: turns on interrupts from the installed Brief Me app. */
 export function Alerts({ compact, vapidKey }: { compact?: boolean; vapidKey: string | null }) {
@@ -17,6 +17,10 @@ export function Alerts({ compact, vapidKey }: { compact?: boolean; vapidKey: str
 
   useEffect(() => {
     (async () => {
+      // The Mac app floats its own interrupt cards, so web push isn't needed there.
+      // New builds say BriefMeMac in the user agent; older builds are a WebKit view with no "Safari/" token.
+      const ua = navigator.userAgent;
+      if (/BriefMeMac/.test(ua) || (/Macintosh/.test(ua) && /AppleWebKit/.test(ua) && !/Safari\//.test(ua))) return setState("mac");
       if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
         const standalone = window.matchMedia("(display-mode: standalone)").matches;
         return setState(/iPhone|iPad/.test(navigator.userAgent) && !standalone ? "install" : "unsupported");
@@ -45,10 +49,11 @@ export function Alerts({ compact, vapidKey }: { compact?: boolean; vapidKey: str
   };
 
   if (state === "checking") return null;
-  if (compact && state === "on") return null;
+  if (compact && (state === "on" || state === "mac")) return null;
   const text: Record<State, string> = {
     checking: "",
-    unsupported: "This browser can't show alerts. Open Brief Me from your home screen.",
+    mac: "Alerts are on for this Mac. When something can't wait, a card slides in at the top right, even when this window is closed.",
+    unsupported: "This browser can't show alerts. Use Chrome or Safari, or the Brief Me app on your phone or Mac.",
     install: "To get alerts on iPhone, tap Share, then Add to Home Screen, and open Brief Me from there.",
     off: "",
     on: "Alerts are on for this device. Only what can't wait will buzz.",

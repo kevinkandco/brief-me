@@ -17,3 +17,4 @@ create table if not exists blocks (
 );
 create index if not exists blocks_user_start on blocks (user_id, starts_at);
 alter table blocks enable row level security;
+grant select, insert, update, delete on blocks to briefme_app;

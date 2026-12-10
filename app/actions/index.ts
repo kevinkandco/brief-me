@@ -858,3 +858,18 @@ export async function savePrepLead(formData: FormData) {
   const on = formData.get("prep_on") === "on";
   await setPrepLead(on ? Number(formData.get("prep_lead") ?? 10) || 10 : null);
 }
+
+/** Where a confirmed reply is: still on its way, delivered, or stuck (with why). Read-only; the Reply card polls it. */
+export async function deliveryState(loopId: string): Promise<{ state: "pending" | "delivered" | "failed" | "unknown"; error?: string; url?: string }> {
+  try {
+    const [r] = await sql()<{ c: Record<string, string> | null }[]>`select context as c from loops where id = ${loopId} and user_id = ${USER_ID}`;
+    const c = r?.c ?? {};
+    const err = c.session_reply_error || c.slack_post_error || c.comment_post_error;
+    if (err) return { state: "failed", error: err };
+    if (c.session_reply === "pending" || c.slack_post === "pending" || c.comment_post === "pending") return { state: "pending" };
+    if (c.draft_save === "sent") return { state: "delivered", url: c.slack_permalink || undefined };
+    return { state: "unknown" };
+  } catch {
+    return { state: "unknown" };
+  }
+}

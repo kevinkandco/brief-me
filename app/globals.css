@@ -1742,6 +1742,8 @@ html:not([data-theme=light]) .ss-chips button.on,html:not([data-theme=light]) .s
 /* ---- Sent: the reply box collapses to one confirmation (Dec 8) ---------------------------------------- */
 .reply.reply-sent{display:flex;gap:12px;align-items:flex-start;padding:14px 16px}
 .reply-sent .ok{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:var(--bg);font-size:12px;font-weight:700}
+.reply-sent .ok.wait{background:transparent;color:var(--sub);border:1.5px solid var(--line);animation:bmPulse 1.4s ease-in-out infinite}
+@keyframes bmPulse{50%{opacity:.45}}
 .reply-sent b{display:block;font-weight:600;font-size:14.5px;line-height:21px;color:var(--ink)}
 .reply-sent q{display:block;margin-top:2px;font-size:14px;line-height:20px;color:var(--sub);quotes:"\201C" "\201D"}
 .reply-sent small{display:block;margin-top:4px;font-size:12.5px;line-height:18px;color:var(--faint)}

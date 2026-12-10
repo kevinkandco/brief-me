@@ -44,7 +44,7 @@ export async function loadToday() {
   const [brief] = await db<Brief[]>`
     select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
     from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
-  const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(8), ungradedCalls(5), awayState(), trustRecord()]);
+  const [queue, waiting, calls, away, trust] = await Promise.all([getQueue(20), getWaiting(12), ungradedCalls(5), awayState(), trustRecord()]);
   const beat = heartbeat(profile);
   // Claude asked something that can be answered from here: have a draft reply ready, like an email.
   after(() => draftClaudeQuestions().catch(() => 0));
@@ -175,7 +175,7 @@ export async function loadToday() {
   // People and AI sessions Kevin is waiting on, in plain words.
   const waitingRows = [
     ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: agentWhat(d), age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
-    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: readableTitle(w.title), age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString() })),
+    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: readableTitle(w.title), age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString(), handoff: handoffOf((w as unknown as { context?: unknown }).context) })),
     ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${readableTitle(m.title)}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];
 
@@ -191,6 +191,12 @@ export async function loadToday() {
     closedAuto: closed.filter((c) => !closedByKevin(c.closed_reason)),
     name: profile.display_name?.split(" ")[0] ?? "Kevin",
   };
+}
+
+/** A hand-off to a person rides on the loop (lib/delegate.ts); lists only need who, state and the last line. */
+function handoffOf(ctx: unknown): { state: string; to: string; signal: string | null } | null {
+  const h = (ctx as { handoff?: { state?: string; to?: string; signal?: string | null } } | null)?.handoff;
+  return h?.state && h.to ? { state: h.state, to: h.to, signal: h.signal ?? null } : null;
 }
 
 // ---- Pull requests that already shipped ------------------------------------------------------------------

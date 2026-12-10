@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { HandoffPanel } from "./handoff";
+import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { answerClaudeCode, chooseCard, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
@@ -727,6 +728,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [replying, setReplying] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<string | null>(null);
+  const [delegate, setDelegate] = useState<string | null>(null);
   const router = useRouter();
   const [, start] = useTransition();
   const defaults = laterDefaults(laterPrefs);
@@ -895,6 +897,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
           </div>
         )}
         {handoff ? createPortal(<HandoffPanel loopId={handoff} onClose={() => setHandoff(null)} onStarted={(m) => { setToast(m); setTimeout(() => setToast(null), 3200); router.refresh(); }} />, document.body) : null}
+        {delegate ? createPortal(<DelegatePanel loopId={delegate} onClose={() => setDelegate(null)} />, document.body) : null}
       {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
       </div>
     );
@@ -958,7 +961,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
                     <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
                   ) : null}
-                  {/* delegate: "Hand to a person…" goes here */}
+                  {it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex" ? (
+                    <button role="menuitem" onClick={() => { setMenu(null); setDelegate(it.id); }}><span>Hand to a person…</span></button>
+                  ) : null}
                   {it.source_url ? <a role="menuitem" className="pop-a" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
                 </div>
               ) : null}
@@ -1030,8 +1035,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       })}
       {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
     </ul>
-    {panelIt ? renderPanel(panelIt) : null}
+    {panelIt && !delegate ? renderPanel(panelIt) : null}
     {handoff ? createPortal(<HandoffPanel loopId={handoff} onClose={() => setHandoff(null)} onStarted={(m) => { setToast(m); setTimeout(() => setToast(null), 3200); router.refresh(); }} />, document.body) : null}
+        {delegate ? createPortal(<DelegatePanel loopId={delegate} onClose={() => setDelegate(null)} />, document.body) : null}
     </>
   );
 }

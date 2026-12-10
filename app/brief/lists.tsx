@@ -2,11 +2,16 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { draftNudge, saveDraft } from "../actions";
+import { useRouter } from "next/navigation";
+import { draftNudge, saveDraft, triage } from "../actions";
+import { ItemPanel, PanelFacts, PanelSection } from "../itempanel";
 import { Rows, type RowItem } from "../rows";
+import { DelegatePanel } from "../delegate";
 import type { ComponentProps } from "react";
 
-export type WaitRow = { id: string; who: string; what: string; age: string; url: string | null; days: number; badge?: string; person: boolean };
+export type WaitRow = { id: string; who: string; what: string; age: string; url: string | null; days: number; badge?: string; person: boolean;
+  /** Handed to a person from Brief Me: their state and the last thing seen (lib/delegate.ts). */
+  handoff?: { state: string; to: string; signal: string | null } };
 
 /** A drafted follow-up, shown in place. Save puts it in drafts; Brief Me never sends it. */
 function Nudge({ id }: { id: string }) {
@@ -33,25 +38,94 @@ function Nudge({ id }: { id: string }) {
   );
 }
 
-/** Waiting on others, compact: the first two, the rest one tap away. Stale people rows get a Nudge. */
-export function WaitingList({ rows, show = 2 }: { rows: WaitRow[]; show?: number }) {
+const HO_LABEL: Record<string, [string, string]> = { looks_done: ["Looks done", "done"], asked: ["Asked you", "asked"], quiet: ["Quiet", "quiet"] };
+const changed = (w: WaitRow) => !!w.handoff && w.handoff.state in HO_LABEL;
+
+/** Waiting on others, compact: the first two, the rest one tap away. Hand-offs that changed (looks done, asked you,
+ *  gone quiet) come first with a state word and open the hand-off panel. Stale people rows get a Nudge. */
+export function WaitingList({ rows: input, show = 2 }: { rows: WaitRow[]; show?: number }) {
   const [all, setAll] = useState(false);
-  const list = all ? rows : rows.slice(0, show);
+  const [open, setOpen] = useState<string | null>(null);
+  const [wait, setWait] = useState<WaitRow | null>(null);
+  const rows = [...input.filter(changed), ...input.filter((w) => !changed(w))];
+  const list = all ? rows : rows.slice(0, Math.max(show, rows.filter(changed).length));
   return (
-    <ul className="cl">
-      {list.map((w) => (
-        <li key={w.id}>
-          <div className="cl-row">
-            {w.url ? <a className="t" href={w.url} target="_blank" rel="noreferrer">{w.badge ? <em className="badge new">{w.badge}</em> : null}{w.who.replace(/\s*<[^>]+>/, "")}: {w.what}</a>
-              : <span className="t">{w.who}: {w.what}</span>}
-            <span className="m">{w.age.replace(" ago", "")}{w.person && w.days >= 2 ? <> · <Nudge id={w.id} /></> : null}</span>
+    <>
+      <ul className="cl">
+        {list.map((w) => {
+          const lab = w.handoff ? HO_LABEL[w.handoff.state] : undefined;
+          return (
+            <li key={w.id}>
+              {w.handoff ? (
+                <button type="button" className="cl-row" title={w.handoff.signal ?? undefined} onClick={() => setOpen(w.id)}>
+                  <span className="t">{lab ? <span className={`wl-state ${lab[1]}`}>{lab[0]}</span> : null}{w.what}</span>
+                  <span className="m">{w.age.replace(" ago", "")}</span>
+                </button>
+              ) : w.person ? (
+                <button type="button" className="cl-row" onClick={() => setWait(w)}>
+                  <span className="t">{w.badge ? <em className="badge new">{w.badge}</em> : null}{w.who.replace(/\s*<[^>]+>/, "")}: {w.what}</span>
+                  <span className="m">{w.age.replace(" ago", "")}{w.days >= 3 ? " · quiet" : ""}</span>
+                </button>
+              ) : (
+                <div className="cl-row">
+                  {w.url ? <a className="t" href={w.url} target="_blank" rel="noreferrer">{w.badge ? <em className="badge new">{w.badge}</em> : null}{w.who.replace(/\s*<[^>]+>/, "")}: {w.what}</a>
+                    : <span className="t">{w.who}: {w.what}</span>}
+                  <span className="m">{w.age.replace(" ago", "")}{w.person && w.days >= 2 ? <> · <Nudge id={w.id} /></> : null}</span>
+                </div>
+              )}
+            </li>
+          );
+        })}
+        {rows.length > list.length || all ? (
+          <li className="more"><button type="button" onClick={() => setAll((a) => !a)}><span>{all ? "Show less" : `${rows.length - list.length} more`}</span><span className="m">{all ? "" : "Show ›"}</span></button></li>
+        ) : null}
+      </ul>
+      {open ? <DelegatePanel loopId={open} onClose={() => setOpen(null)} /> : null}
+      {wait ? <WaitPanel w={wait} onClose={() => setWait(null)} /> : null}
+    </>
+  );
+}
+
+/** A plain waiting row, opened in the item panel (Paper PaZ B): where it stands, a nudge to read first, and Kevin's call. */
+function WaitPanel({ w, onClose }: { w: WaitRow; onClose: () => void }) {
+  const router = useRouter();
+  const [text, setText] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [pending, start] = useTransition();
+  const who = w.who.replace(/\s*<[^>]+>/, "");
+  const name = who.split(/\s+/)[0] || "them";
+  const act = (action: string, snooze?: string) => start(async () => { await triage(w.id, action, snooze); router.refresh(); onClose(); });
+  return (
+    <ItemPanel onClose={onClose} label="Waiting on others" eyebrow={`Waiting on ${name} · ${w.days ? `${w.days} ${w.days === 1 ? "day" : "days"}` : "today"}`}
+      tone={w.days >= 3 ? "now" : undefined} title={w.what} openHref={w.url} openLabel="Open"
+      footer={
+        <>
+          <button type="button" className="primary" disabled={pending} onClick={() => act("done")}>{name} handled it</button>
+          <button type="button" className="ghost" disabled={pending} onClick={() => act("snooze", "tomorrow")}>Give it till tomorrow</button>
+          <button type="button" className="ghost" disabled={pending} onClick={() => act("snooze", "next_week")}>Next week</button>
+        </>
+      }>
+      <PanelFacts rows={[["Since", w.age], ["Reply", "Nothing back yet", true]]} />
+      <PanelSection label="Nudge" aside={text === null ? undefined : <button type="button" onClick={() => setText(null)}>Cancel</button>}>
+        {text === null ? (
+          <div className="btns">
+            <button type="button" className="ghost" disabled={pending} onClick={() => start(async () => {
+              const r = await draftNudge(w.id);
+              if (r.ok && "text" in r && r.text) setText(r.text); else setNote("Couldn't draft one");
+            })}>{pending ? "Writing…" : `Draft a nudge to ${name}`}</button>
           </div>
-        </li>
-      ))}
-      {rows.length > show ? (
-        <li className="more"><button type="button" onClick={() => setAll((a) => !a)}><span>{all ? "Show less" : `${rows.length - show} more`}</span><span className="m">{all ? "" : "Show ›"}</span></button></li>
-      ) : null}
-    </ul>
+        ) : (
+          <>
+            <textarea className="dg-note" rows={4} value={text} onChange={(e) => setText(e.target.value)} />
+            <div className="btns">
+              <button type="button" className="primary" disabled={pending || !text.trim()} onClick={() => start(async () => { const r = await saveDraft(w.id, text); setNote(r.ok ? "Saved to your drafts. Send it from there." : "Couldn't save it"); })}>Save to drafts</button>
+              <button type="button" className="ghost" onClick={() => { navigator.clipboard?.writeText(text).then(() => setNote("Copied")).catch(() => null); }}>Copy</button>
+            </div>
+          </>
+        )}
+        {note ? <p className="ip-note">{note}</p> : null}
+      </PanelSection>
+    </ItemPanel>
   );
 }
 

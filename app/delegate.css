@@ -1,0 +1,19 @@
+/* Hand to a person (app/delegate.tsx), inside the shared ItemPanel */
+.dg-who{display:flex;flex-wrap:wrap;gap:6px}
+.dg-chip{all:unset;box-sizing:border-box;cursor:pointer;padding:6px 12px;border:1px solid var(--line2);border-radius:999px;font-size:13px;line-height:18px;color:var(--sub)}
+.dg-chip:hover{color:var(--ink);background:var(--mint2)}
+.dg-chip.on{border-color:var(--green);color:var(--ink);font-weight:600;background:var(--mint2)}
+.dg-chip:disabled{opacity:.6;cursor:default}
+.dg-other{display:flex;gap:6px;flex-wrap:wrap}
+.dg-other input{flex:1;min-width:140px;padding:7px 10px;border:1px solid var(--line2);border-radius:8px;background:transparent;color:var(--ink);font:inherit;font-size:13px}
+.dg-note{width:100%;box-sizing:border-box;padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:transparent;color:var(--ink);font:inherit;font-size:14.5px;line-height:22px;resize:vertical}
+.dg-note:focus{outline:none;border-color:var(--green)}
+.dg-line{margin:0;font-size:14px;color:var(--sub)}
+.dg-quiet{font-size:12px}
+.dg-q{margin:0;font-size:15px;line-height:22px;color:var(--ink)}
+.dg-sent{margin:0;padding:2px 0 2px 14px;border-left:2px solid var(--line2);white-space:pre-wrap;font-size:14px;line-height:22px;color:var(--sub)}
+.dg-err{margin:0;font-size:13px;color:var(--hi,#C5590F)}
+/* Waiting rows that changed: a small state word before the title */
+.wl-state{font:500 10.5px/14px var(--mono);letter-spacing:.1em;text-transform:uppercase;margin-right:8px;color:var(--mute)}
+.wl-state.done{color:var(--green)}
+.wl-state.asked,.wl-state.quiet{color:var(--hi,#C5590F)}

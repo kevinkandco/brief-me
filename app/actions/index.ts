@@ -687,6 +687,70 @@ export async function stepAwaySheet(): Promise<import("../away/picker").PickerPr
   };
 }
 
+// ---------- Hand to a person (lib/delegate.ts). Nothing goes out until Kevin taps Send. ----------
+
+const delegateDone = () => { revalidatePath("/"); revalidatePath("/brief"); revalidatePath("/waiting"); };
+
+export async function openDelegateAction(loopId: string) {
+  const { openDelegate } = await import("@/lib/delegate");
+  try { return await openDelegate(loopId); } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+}
+
+export async function trackDelegateAction(loopId: string) {
+  const { trackDelegate } = await import("@/lib/delegate");
+  return trackDelegate(loopId);
+}
+
+export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string }) {
+  const { editDelegate } = await import("@/lib/delegate");
+  return editDelegate(id, e);
+}
+
+export async function sendDelegateAction(id: string) {
+  const { sendDelegate } = await import("@/lib/delegate");
+  const r = await sendDelegate(id);
+  delegateDone();
+  return r;
+}
+
+export async function dropDelegateAction(id: string) {
+  const { dropDelegate } = await import("@/lib/delegate");
+  return dropDelegate(id);
+}
+
+export async function closeDelegateAction(id: string) {
+  const { closeDelegate } = await import("@/lib/delegate");
+  const r = await closeDelegate(id);
+  delegateDone();
+  return r;
+}
+
+export async function waitLongerAction(id: string, until?: string) {
+  const { waitLonger } = await import("@/lib/delegate");
+  const r = await waitLonger(id, until);
+  delegateDone();
+  return r;
+}
+
+export async function takeBackAction(id: string) {
+  const { takeBack } = await import("@/lib/delegate");
+  const r = await takeBack(id);
+  delegateDone();
+  return r;
+}
+
+export async function draftNudgeForAction(id: string) {
+  const { draftNudgeFor } = await import("@/lib/delegate");
+  try { return await draftNudgeFor(id); } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+}
+
+export async function followUpAction(id: string, text: string) {
+  const { followUp } = await import("@/lib/delegate");
+  const r = await followUp(id, text);
+  delegateDone();
+  return r;
+}
+
 // ---------- Behind the scenes (FYI): kept-out mail, scored ----------
 
 const fyiSafe = async <T,>(f: () => Promise<T>) => {

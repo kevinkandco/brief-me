@@ -1850,10 +1850,14 @@ button.ho-x:hover{color:var(--ink)}
 .lpill .lp-parts .caret{color:var(--faint)}
 .lpill .chaplist{position:absolute;top:calc(100% + 6px);left:0;z-index:30;min-width:280px;box-shadow:0 12px 32px rgb(0 0 0 / 18%)}
 /* Time since Sunday: a small bar on the Listen row; the sentence and breakdown live in the panel. */
-.b-time.mini{margin:0}
-.b-time.mini .tr-line{display:inline-flex;align-items:center;gap:10px;font-size:13px;color:var(--mute);white-space:nowrap}
+.b-hero .b-time.mini,.b-time.mini{margin:0}
+/* Override the full TimeLine's stacked button (column, full width, ' ›' after the text): one inline row here. */
+.b-time.mini .tr-line{display:inline-flex;flex-direction:row;align-items:center;gap:10px;width:auto;max-width:none;padding:4px 0;font-size:13px;color:var(--mute);white-space:nowrap}
+.b-time.mini .tr-line .txt{font-size:13px;line-height:18px;color:var(--mute)}
+.b-time.mini .tr-line .txt::after{content:none}
+.b-time.mini .tr-line:hover .txt{color:var(--ink)}
 .b-time.mini .tr-line:hover{color:var(--ink)}
-.b-time.mini .tr-line .bar{display:inline-flex;width:84px;height:4px;margin:0;gap:2px}
+.b-time.mini .tr-line .bar{display:inline-flex;flex:none;width:84px;height:4px;margin:0;gap:2px}
 .b-time.mini .tr-line .bar i{min-width:3px;border-radius:2px}
 .b-time.mini .tr-line .chev{color:var(--faint)}
 @media (max-width:520px){.b-time.mini .tr-line .txt{display:none}.b-time.mini .tr-line::before{content:"Time";}}

@@ -7,7 +7,7 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { foldAway, isLeaving } from "./motion";
-import { answerClaudeCode, chooseCard, deliveryState, draftReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg } from "@/lib/original";
 
@@ -266,6 +266,15 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   // After a confirmed reply that the check-in delivers: watch until it lands (usually under a minute).
   const [landed, setLanded] = useState<"pending" | "delivered" | "failed">("pending");
   const [landErr, setLandErr] = useState<string | null>(null);
+  const [canUndo, setCanUndo] = useState(true);
+  const [undoNote, setUndoNote] = useState<string | null>(null);
+  const undo = () => {
+    start(async () => {
+      const r = await undoReply(it.id);
+      if (r.ok) { setState("idle"); setLater(false); setLanded("pending"); setUndoNote("Undone. Nothing was sent. Edit it and send again, or close it."); }
+      else { setCanUndo(false); setUndoNote(r.error ?? "Too late to undo."); }
+    });
+  };
   const router = useRouter();
   useEffect(() => {
     if (state !== "sent" || !later) return;
@@ -277,6 +286,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
       if (stop) return;
       if (d?.state === "delivered") { setLanded("delivered"); if (d.url) setPostedUrl(d.url); router.refresh(); return; }
       if (d?.state === "failed") { setLanded("failed"); setLandErr(d.error ?? null); router.refresh(); return; }
+      if (d?.state === "pending" && d.canUndo === false) setCanUndo(false);
       if (Date.now() - started < 10 * 60_000) setTimeout(look, Date.now() - started < 2 * 60_000 ? 4000 : 15000);
     };
     const t = setTimeout(look, 3000);
@@ -301,6 +311,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
   };
   const confirmSend = () => {
     if (!to) return;
+    setUndoNote(null); setCanUndo(true); setLanded("pending");
     setState("sending");
     start(async () => {
       const r = await sendNow(it.id, text, to, isMail ? all && !!rcpt?.cc.length : true);
@@ -344,13 +355,14 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
     : state === "sent" && later && it.source === "claude" ? (nowGo ? "Sending to that Claude thread… usually under a minute." : "Queued. It goes to that Claude thread at the next check-in.")
     : state === "sent" && later ? (nowGo ? `Posting to ${where(it) ?? "there"} as you… usually under a minute.` : `Queued. It posts to ${where(it) ?? "there"} as you at the next check-in.`)
     : state === "sent" ? (verb === "Post" ? `Posted in ${where(it)}. Moved to waiting on them.` : `Sent to ${to}. Moved to waiting on them.`)
-    : state === "error" ? err : null;
+    : state === "error" ? err
+    : state === "idle" && undoNote ? undoNote : null;
 
   if (state === "sent") {
     return (
       <div className="reply reply-sent" role="status">
         <span className={later && landed === "pending" ? "ok wait" : "ok"} aria-hidden>{later && landed === "pending" ? "…" : later && landed === "failed" ? "!" : "✓"}</span>
-        <div><b>{note}</b><q>{text.trim().length > 90 ? text.trim().slice(0, 90) + "…" : text.trim()}</q><small>{later && landed === "pending" ? "This flips to Delivered once it's really there. If it can't get through, you'll see why and can try again or copy it." : later && landed === "failed" ? "Close this and send it again to retry, or copy it and paste it in yourself." : <>Moved to Waiting on others. I&apos;ll tell you when they answer.{postedUrl ? <> <a href={postedUrl} target="_blank" rel="noopener noreferrer">See it in {where(it) ?? "Slack"}</a></> : null}</>}</small></div>
+        <div><b>{note}</b><q>{text.trim().length > 90 ? text.trim().slice(0, 90) + "…" : text.trim()}</q><small>{later && landed === "pending" ? <>{canUndo ? <><button type="button" className="link undo" onClick={undo}>Undo</button> · </> : <>Going out now · </>}This flips to Delivered once it&apos;s really there.{undoNote ? <> {undoNote}</> : null}</> : later && landed === "failed" ? "Close this and send it again to retry, or copy it and paste it in yourself." : <>Moved to Waiting on others. I&apos;ll tell you when they answer.{postedUrl ? <> <a href={postedUrl} target="_blank" rel="noopener noreferrer">See it in {where(it) ?? "Slack"}</a></> : null}</>}</small></div>
       </div>
     );
   }
@@ -795,7 +807,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       const s2 = await sendNow(it.id, it.draft_text!, to, all);
       if (s2.ok) {
         foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
-        setToast(it.source === "claude" ? `Sent "${short(it.draft_text!)}" to Claude` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
+        setToast(it.source === "claude" ? `Sending "${short(it.draft_text!)}" to Claude…` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
       } else { sentOnce.current.delete(it.id); setToast(s2.error ?? "Didn't send"); }
       setTimeout(() => setToast(null), 2600);
     });

@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { PrepFromQuery } from "./prep";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { Nav } from "./nav";
@@ -60,11 +62,13 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const m = away.session.mode;
     const left = until ? Math.round((new Date(until).getTime() - Date.now()) / 60000) : null;
     const { musicNow } = await import("@/lib/spotify");
-    const [working, picksAll, small, smallOn, running, call, music] = await Promise.all([
+    const { comingUp } = await import("@/lib/prep");
+    const [working, picksAll, small, smallOn, running, call, music, coming] = await Promise.all([
       getWorking(), m === "focus" ? focusPicks(left) : Promise.resolve([]),
       m === "away" || m === "offline" ? smallThings() : Promise.resolve([]), suggestSmallOn(), runningDispatches(),
       m === "focus" && until ? callAfter(new Date(until)) : Promise.resolve(null),
       musicNow(m),
+      comingUp().catch(() => ({ meetings: [], prepNext: null })),
     ]);
     const { lastDone } = await import("@/lib/taskdone");
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
@@ -77,7 +81,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} music={music} rest={rest} owns={working?.owns ?? []} checked={checked} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} owns={working?.owns ?? []} checked={checked} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),
@@ -110,11 +114,17 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   // close, a brief you haven't heard, the top thing to focus on, the rest of what needs you, or protect time.
   const rank = (i: (typeof items)[number]) => (focusRank(i.context) ?? 9) * 10 + (i.urgency === "now" ? 0 : i.urgency === "today" ? 1 : 2);
   const top = [...items].sort((a, b) => rank(a) - rank(b))[0];
+  const { preps: loadPreps, prepAt } = await import("@/lib/prep");
+  const todayPreps = await loadPreps(new Date(now - 2 * 3600_000), new Date(now + 36 * 3600_000));
+  const meetingPrep = (r: DayRow) => (r.kind === "meeting" ? prepAt(todayPreps, r.start, r.title) : null);
+  const prepCard = todayPreps.find((p) => !p.nothing_new && new Date(p.start_at).getTime() > now && new Date(p.start_at).getTime() - now < 90 * 60_000) ?? null;
   const prepSoon = upNext?.context?.meeting?.start && new Date(upNext.context.meeting.start).getTime() - now < 90 * 60_000 ? upNext : null;
   const free = day?.shape?.current ?? null;
   const nowSuggest = rest.find((r): r is Extract<DayRow, { kind: "suggest" }> => r.kind === "suggest" && r.start <= now + 600_000);
   type Next = { eyebrow: string; title: string; detail: string; href: string; cta: string };
-  const next: Next | null = prepSoon
+  const next: Next | null = prepCard
+    ? { eyebrow: `Next · ${clock(prepCard.start_at)}`, title: `Prep for ${prepCard.title}`, detail: (prepCard.brief.about ?? "").split(/(?<=[.!?])\s/)[0] || "Prep is ready.", href: `/?prep=${prepCard.id}`, cta: "Open prep" }
+    : prepSoon
     ? { eyebrow: `Next · ${clock(prepSoon.context!.meeting!.start!)}`, title: `Prep for ${prepSoon.context?.meeting?.title ?? prepSoon.title}`, detail: prepSoon.context?.meeting?.prep ?? prepSoon.why ?? "A few minutes now saves the call.", href: `/triage?item=${prepSoon.id}`, cta: "Open prep" }
     : fresh && (!back || newer.length > 0)
       ? { eyebrow: `${briefName} · ${clock(brief!.created_at)}`, title: n ? `Start with your ${briefName.toLowerCase()}` : `Your ${briefName.toLowerCase()} is ready`, detail: n ? `${plural(n, "thing needs", "things need")} you. ${listen ?? ""}`.trim() : `Nothing urgent. ${listen ?? ""}`.trim(), href: "/brief", cta: "Listen" }
@@ -172,7 +182,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                 <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}`}>
                   <span className="tm">{hm(r.start)}</span>
                   {r.kind === "meeting" ? (
-                    <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}</span>
+                    <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new ? <Link className="h2-prep" href={`/?prep=${pp.id}`} scroll={false}> · Prep ready</Link> : null; })()}</span>
                   ) : r.kind === "block" ? (
                     <span className="tx"><b>{r.held.mode === "focus" ? `Focus${r.held.title ? `: ${r.held.title}` : ""}` : "Away, off your phone"}</b><span className="n"> — until {hm(r.end)}, starts by itself</span></span>
                   ) : (
@@ -189,6 +199,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <ModeDock placeholder="Ask, or tell me something to remember…" suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]}
         triage={n ? { total: n, urgent: urgentN, urgentLabel: nextMeeting ? `The ${urgentN} before ${hmFull(nextMeeting.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null} />
       {vapidKey ? <div style={{ marginTop: 16, marginBottom: 96 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
+      <Suspense fallback={null}><PrepFromQuery preps={todayPreps} /></Suspense>
     </main>
   );
 }

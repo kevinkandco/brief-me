@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { reducedMotion } from "./motion";
 import "./itempanel.css";
 
 /**
@@ -35,25 +36,55 @@ export function ItemPanel({
   /** Accessible name for the dialog. */
   label?: string;
 }) {
+  // Closing plays a short exit (the page widens back in step) before the parent unmounts the panel.
+  const [closing, setClosing] = useState(false);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const close = useCallback(() => {
+    if (reducedMotion()) { closeRef.current(); return; }
+    setClosing(true);
+    document.body.classList.remove("has-ipanel");
+    window.setTimeout(() => closeRef.current(), 200);
+  }, []);
+  // Stepping to another item: the new one slides in from the side you moved toward, scrolled to its top.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLDivElement>(null);
+  const shown = `${nav?.pos ?? ""}|${typeof title === "string" ? title : ""}`;
+  const prev = useRef<{ key: string; pos: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = prev.current;
+    prev.current = { key: shown, pos: nav?.pos ?? 0 };
+    if (!was || was.key === shown) return;
+    const b = bodyRef.current;
+    if (b) b.scrollTop = 0;
+    if (reducedMotion()) return;
+    const dir = (nav?.pos ?? 0) >= was.pos ? 1 : -1;
+    const k = [{ opacity: 0, transform: `translateY(${dir * 12}px)` }, { opacity: 1, transform: "none" }];
+    const o = { duration: 280, easing: "cubic-bezier(.16,1,.3,1)" };
+    b?.animate(k, o);
+    footRef.current?.animate([{ opacity: 0.4 }, { opacity: 1 }], o);
+  }, [shown, nav?.pos]);
+
   useEffect(() => {
+    if (closing) return;
     document.body.classList.add("has-ipanel");
     const typing = () => {
       const a = document.activeElement as HTMLElement | null;
       return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { if (!document.querySelector(".tri-pop")) { e.preventDefault(); onClose(); } return; }
+      if (e.key === "Escape") { if (!document.querySelector(".tri-pop")) { e.preventDefault(); close(); } return; }
       if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
       if ((e.key === "ArrowDown" || e.key === "j") && nav?.next) { e.preventDefault(); nav.next(); }
       else if ((e.key === "ArrowUp" || e.key === "k") && nav?.prev) { e.preventDefault(); nav.prev(); }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); document.body.classList.remove("has-ipanel"); };
-  }, [onClose, nav]);
+  }, [close, nav, closing]);
 
   return (
-    <div className="ip-root">
-      <div className="ip-scrim" onClick={onClose} aria-hidden />
+    <div className={`ip-root${closing ? " closing" : ""}`}>
+      <div className="ip-scrim" onClick={close} aria-hidden />
       <aside className="ip" role="dialog" aria-label={label ?? (typeof title === "string" ? title : "Item")}>
         <div className="ip-bar">
           <span className="ip-grab" aria-hidden />
@@ -68,10 +99,10 @@ export function ItemPanel({
           </div>
           <div className="ip-right">
             {openHref ? <a className="ip-open" href={openHref} target="_blank" rel="noreferrer">{openLabel ?? "Open"} ↗</a> : null}
-            <button type="button" className="ip-ic ip-x" aria-label="Close" onClick={onClose}>✕</button>
+            <button type="button" className="ip-ic ip-x" aria-label="Close" onClick={close}>✕</button>
           </div>
         </div>
-        <div className="ip-body">
+        <div className="ip-body" ref={bodyRef}>
           <header className="ip-head">
             {eyebrow ? <p className={`ip-eye${tone ? ` ${tone}` : ""}`}>{eyebrow}</p> : null}
             <h2 className="ip-title">{title}</h2>
@@ -79,7 +110,7 @@ export function ItemPanel({
           </header>
           {children}
         </div>
-        {footer ? <div className="ip-foot">{footer}</div> : null}
+        {footer ? <div className="ip-foot" ref={footRef}>{footer}</div> : null}
       </aside>
     </div>
   );

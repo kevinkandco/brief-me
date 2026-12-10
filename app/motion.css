@@ -1,0 +1,131 @@
+/*
+ * Motion (Dec 10 polish pass). One small vocabulary, after the Lovable app:
+ *  - things arriving ease out fast and settle (expo-out); things leaving go quicker than they came
+ *  - 120ms for hover/press feedback, 200ms for small UI (menus, toggles), 300ms for surfaces (rail,
+ *    panel, page), 420ms for phone sheets, longer only for the calm full-screen modes
+ *  - motion is short distances (4-24px), never bounces, never loops on content
+ * Everything here turns off under prefers-reduced-motion (bottom of file).
+ */
+:root{
+  --ease-out:cubic-bezier(.16,1,.3,1);      /* arrive: fast, then settle (Lovable CalendarPeek) */
+  --ease-in:cubic-bezier(.4,0,1,1);         /* leave */
+  --ease-io:cubic-bezier(.65,0,.35,1);      /* move between two resting states */
+  --ease-sheet:cubic-bezier(.32,.72,0,1);   /* phone sheets (Lovable drawer / iOS) */
+  --t-fast:120ms;--t-ui:200ms;--t-surface:300ms;--t-sheet:420ms;
+}
+
+/* ---------- Pages: content settles in on navigation (nav + fixed dock stay put) ---------- */
+@keyframes bmPageIn{from{opacity:0}}
+@keyframes bmTitleIn{from{opacity:0;translate:0 6px}}
+/* Opacity only on the blocks (a moving parent would drag any fixed panel/sheet inside it); the title rises. */
+main.shell>:not(nav):not(.dock):not(.triage):not(.ask):not(.toast):not(.ip-root){animation:bmPageIn .36s var(--ease-out) backwards}
+main.shell>:not(nav):not(.dock):nth-child(3){animation-delay:40ms}
+main.shell>:not(nav):not(.dock):nth-child(n+4){animation-delay:80ms}
+main.shell h1{animation:bmTitleIn .42s var(--ease-out) backwards}
+
+/* ---------- Press + hover feedback ---------- */
+button,a,summary{-webkit-tap-highlight-color:transparent}
+button:not(:disabled):active,.h2-next:active,.lr-btn:active,.rl-i:active,.ip-ic:not(:disabled):active{scale:.97}
+button,.lr-btn,.rl-i,.ip-ic,.ip-open,.lr-main,.need,.chaplist button,.tri-pop button,.lp-pop li a,.wn-alt,.h2-next{
+  transition-property:background-color,border-color,color,box-shadow,opacity,scale,filter;
+  transition-duration:var(--t-fast);transition-timing-function:ease-out}
+
+/* ---------- Left rail: open like Lovable's (300ms ease-out), close a bit quicker; hover intent ---------- */
+.rail{transition:width .22s var(--ease-io) .06s,box-shadow .22s ease .06s,padding .22s var(--ease-io) .06s,background-color .2s ease}
+.rail:hover{transition:width .3s var(--ease-out) .08s,box-shadow .3s ease .08s,padding .3s var(--ease-out) .08s,background-color .2s ease}
+.rail.pinned{transition:width .3s var(--ease-out)}
+.rl-l,.rl-n{transition:opacity .12s ease,translate .12s ease}
+.rail:not(.pinned):not(:hover) .rl-l{translate:-4px 0}
+.rail:hover .rl-l,.rail:hover .rl-n,.rail:hover .rl-pin{transition:opacity .22s ease .16s,translate .3s var(--ease-out) .14s}
+.rail.quiet>*{transition:opacity .15s ease}
+.rail.quiet:hover>*{transition:opacity .25s ease .18s}
+.rl-i::after{transition:opacity .2s ease}
+@media (min-width:900px){body.has-rail{transition:padding-left .3s var(--ease-out),padding-right .3s var(--ease-out)}}
+/* Phone menu sheet slides in from the left */
+@keyframes bmFade{from{opacity:0}}
+@keyframes bmSheetL{from{translate:-100% 0}}
+.rl-scrim{animation:bmFade .25s ease-out}
+.rl-sheet{animation:bmSheetL var(--t-sheet) var(--ease-sheet)}
+
+/* ---------- Item panel: glides in with the page making room in sync; leaves faster ---------- */
+@keyframes bmPanelIn{from{opacity:0;translate:32px 0}}
+@keyframes bmPanelOut{to{opacity:0;translate:24px 0}}
+@keyframes bmSheetUp{from{translate:0 100%}}
+@keyframes bmSheetDown{to{translate:0 100%}}
+@keyframes bmFadeOut{to{opacity:0}}
+@media (min-width:901px){body.has-ipanel{transition:padding-right .3s var(--ease-out),padding-left .3s var(--ease-out)}
+  .dock{transition:right .3s var(--ease-out)}}
+/* .ip open/close animations live in itempanel.css (it loads after this file) */
+
+/* ---------- Rows in the brief / Needs you: Done fills the check, then the row folds away (JS in motion.ts) ---------- */
+.need.leaving .cbx{opacity:1;background:var(--green);border-color:var(--green);transition:background .14s ease,border-color .14s ease}
+.need.leaving .cbx::after{content:"";display:block;width:4px;height:8px;margin:1px auto 0;border:solid #fff;border-width:0 2px 2px 0;rotate:45deg}
+.need.leaving.sent{background:var(--mint)}
+.need.leaving .head .t{color:var(--mute)}
+.lr.leaving .lr-main{background:var(--mint2);border-radius:8px}
+/* List pages: the "Done · subject" line that replaces a row eases in */
+@keyframes bmGone{from{opacity:0;translate:-6px 0}}
+.lr.gone{animation:bmGone .3s var(--ease-out)}
+.reply-sent{animation:bmGone .3s var(--ease-out)}
+
+/* ---------- Menus + popovers: scale from where they open, quick ---------- */
+@keyframes bmPopDown{from{opacity:0;scale:.97;translate:0 -4px}}
+@keyframes bmPopUp{from{opacity:0;scale:.97;translate:0 4px}}
+.tri-pop,.lp-pop,.bm-menu,.chaplist,.g-ext{animation:bmPopDown .18s var(--ease-out);transform-origin:top right}
+.mu-pop,.h2-next .bm-menu,.h2-r .bm-menu{animation:bmPopUp .18s var(--ease-out);transform-origin:bottom center}
+.chaplist{transform-origin:top left}
+
+/* ---------- One-by-one triage: each next card slides in from the right ---------- */
+@keyframes bmCardIn{from{opacity:0;translate:18px 0}}
+.tri-card{animation:bmCardIn .34s var(--ease-out)}
+
+/* ---------- Toasts rise in ---------- */
+@keyframes bmToast{from{opacity:0;translate:0 10px;scale:.98}}
+.toast{animation:bmToast .32s var(--ease-out)}
+
+/* ---------- Sheets and modals ---------- */
+@keyframes bmModalIn{from{opacity:0;scale:.97;translate:0 8px}}
+.ss-scrim{animation:bmFade .2s ease-out}
+.ss-scrim .ss{animation:bmModalIn .3s var(--ease-out)}
+.hc-sheet-wrap{animation:bmFade .25s ease-out}
+.hc-card.hc-sheet{animation:bmSheetUp var(--t-sheet) var(--ease-sheet)}
+.tr-scrim{animation:bmFade .25s ease-out}
+.tr-panel{animation:bmPanelIn var(--t-surface) var(--ease-out)}
+.pk-sheet{animation:bmSheetUp var(--t-sheet) var(--ease-sheet)}
+@media (max-width:560px){.ss-scrim .ss{animation:bmSheetUp var(--t-sheet) var(--ease-sheet)}}
+@media (max-width:700px){.tr-panel{animation:bmSheetUp var(--t-sheet) var(--ease-sheet)}}
+
+/* ---------- Folds (<details>): height eases where the browser can; content always fades in ---------- */
+@keyframes bmReveal{from{opacity:0;translate:0 -4px}}
+details[open]>:not(summary){animation:bmReveal .26s var(--ease-out)}
+summary .chev,summary::after,.b-sec summary::after{transition:rotate .2s var(--ease-out),transform .2s var(--ease-out)}
+@supports (interpolate-size:allow-keywords){
+  :root{interpolate-size:allow-keywords}
+  details::details-content{block-size:0;overflow-y:clip;transition:block-size .3s var(--ease-out),content-visibility .3s allow-discrete}
+  details[open]::details-content{block-size:auto}
+}
+
+/* ---------- Focus / Away / Vacation: the scene fades up, then the words settle one after another ---------- */
+@keyframes bmGuardBg{from{opacity:0;scale:1.08}}
+@keyframes bmRise{from{opacity:0;translate:0 10px;filter:blur(2px)}}
+.guard{animation:bmFade .5s ease-out}
+.guard .g-bg{animation:bmGuardBg 1.4s var(--ease-out),drift 40s ease-in-out 1.4s infinite alternate}
+.guard .g-in>*{animation:bmRise .6s var(--ease-out) backwards}
+.guard .g-in>:nth-child(1){animation-delay:.12s}
+.guard .g-in>:nth-child(2){animation-delay:.2s}
+.guard .g-in>:nth-child(3){animation-delay:.28s}
+.guard .g-in>:nth-child(4){animation-delay:.36s}
+.guard .g-in>:nth-child(n+5){animation-delay:.44s}
+/* Leaving a mode: the words fade while the brief loads, so the tap reads as taken */
+.guard.leaving .g-in>:not(.g-acts){opacity:.25;filter:blur(2px);transition:opacity .4s ease,filter .4s ease}
+
+/* ---------- Home: the one next-step card lifts a touch on hover ---------- */
+@media (hover:hover){a.h2-next:hover,button.h2-next:hover{translate:0 -1px;box-shadow:0 10px 30px -18px rgba(0,0,0,.45)}}
+a.h2-next,button.h2-next{transition:translate .2s var(--ease-out),box-shadow .2s var(--ease-out),background-color .12s ease}
+
+/* ---------- Reduced motion: keep the state changes, drop the movement ---------- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:1ms!important;transition-delay:0s!important;scroll-behavior:auto!important}
+  details::details-content{transition:none!important}
+  button:active,.h2-next:active{scale:none!important}
+}

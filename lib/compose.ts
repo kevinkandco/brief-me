@@ -3,6 +3,9 @@ import { sql, USER_ID } from "./db";
 import { briefFrame } from "./framing";
 import { awaySentence, calendarWhileAway, phrase, type Away } from "./calendar";
 import { ptAt, waitsForMonday, type Chapter, type ChapterKey } from "./week";
+import { waitingSpoken } from "./waiting";
+import { keptOut } from "./kept";
+import { isAutoRun, knownProjects, placeOf } from "./where";
 import { focusRank, isSlipping, latestFocus, type FocusMark } from "./focus";
 
 const TZ = "America/Los_Angeles";
@@ -13,6 +16,7 @@ type Ctx = {
   topic?: string; next?: string; did?: string; change?: string; change_at?: string;
   ahead?: string; meeting?: { start?: string }; conflict?: { when?: string }; promise?: { due?: string };
   focus?: FocusMark; slipping?: { why?: string } | boolean; inferred?: { evidence?: string };
+  sent_at?: string; your_part?: string;
 };
 type L = {
   id: string; title: string; why: string | null; counterparty: string | null; source: string | null; kind: string; urgency: string | null;
@@ -33,24 +37,71 @@ const byKevin = (reason: string | null) => !!reason && new RegExp(KEVIN_RE).test
 const item = (l: L) => `${lower(clean(l.title))}${clean(l.why) ? `. ${clean(l.why)}` : ""}`;
 const bullet = (l: L) => `- **${clean(l.title)}**${l.counterparty ? ` (${l.counterparty})` : ""}${l.why ? `. ${clean(l.why)}` : ""}`;
 
+type Fin = { counterparty: string | null; did: string | null; asked: string | null; cwd: string | null; closed_reason: string | null; stuck: string | null; needs: string | null };
+
+/** "I corrected the Albro figure..." -> "corrected the Albro figure...". */
+const didPhrase = (d: string) => {
+  const first = clean(d).replace(/`/g, "").split(/(?<=[.!?])\s+(?=[A-Z])/)[0];
+  const t = first.replace(/^(Kevin,\s*)?I(?:'ve| have)?\s+/i, "").replace(/^(Done|Finished)[.:]\s*/i, "").replace(/[.!]$/, "");
+  return t.length > 140 ? t.slice(0, 139).replace(/\s+\S*$/, "") : t;
+};
+/** A report that only says it couldn't report isn't work done. */
+const emptyDid = (d: string | null) => !d || /\b(can't|cannot|couldn't) (send|report)|no longer available|tool .* (removed|unavailable)/i.test(d);
+
 /**
- * The "Handled" chapter, said once and short: which Claude sessions finished (by name, not their whole
- * report), and a total of what was kept out, instead of reading every "Kept 2 newsletters out" line.
+ * What Claude did while you weren't looking, said so it means something: where it worked (the project,
+ * not the folder name), what it did or where it stopped, and anything that needs you. Scheduled runs that
+ * stalled on a permission prompt are grouped and named as stuck, because they didn't finish.
  */
-function handledSpoken(finished: { counterparty: string | null }[], handled: { summary: string }[]) {
-  const out: string[] = [];
-  const names = finished.map((f) => clean((f.counterparty ?? "a session").replace(/^(Claude|Codex): /, "")));
-  const agent = finished.every((f) => /^Codex: /.test(f.counterparty ?? "")) ? "Codex" : finished.some((f) => /^Codex: /.test(f.counterparty ?? "")) ? "Claude and Codex" : "Claude";
-  if (names.length) out.push(`${agent} finished ${names.length === 1 ? names[0] : `${n(names.length, "session")}: ${list(names)}`}.`);
-  let kept = 0;
-  const other: string[] = [];
-  for (const h of handled) {
-    const k = h.summary.match(/^Kept (\d+|one|a|an)\b/i);
-    if (k) kept += /^\d+$/.test(k[1]) ? Number(k[1]) : 1;
-    else other.push(clean(h.summary));
+export function claudeWork(fin: Fin[], projects: string[]): { spoken: string[]; md: string[] } {
+  const spoken: string[] = [], md: string[] = [];
+  const named = (f: Fin) => {
+    if (f.cwd) return placeOf(f.cwd, projects).label;
+    return `the ${clean((f.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "").replace(/\s*\(Mac\)$/, ""))} thread`;
+  };
+  // Scheduled runs: group by where they ran. Stuck = ended while waiting on a prompt nobody was there to answer.
+  const auto = new Map<string, { runs: number; stuck: number; need: string | null; did: string | null }>();
+  const mine: Fin[] = [];
+  for (const f of fin) {
+    if (!isAutoRun(f.asked)) { mine.push(f); continue; }
+    const k = named(f);
+    const g = auto.get(k) ?? { runs: 0, stuck: 0, need: null, did: null };
+    g.runs++;
+    // Older rows (before scheduled runs were told apart) closed as "you ended it" while still waiting on a prompt.
+    const need = f.stuck || (/^Done \(you ended/.test(f.closed_reason ?? "") && f.needs ? f.needs : null);
+    if (need) { g.stuck++; g.need = g.need ?? need; } else if (!emptyDid(f.did)) g.did = g.did ?? f.did;
+    auto.set(k, g);
   }
-  if (kept) out.push(`I kept ${n(kept, "low-signal email")} out of your brief.`);
-  if (other.length) out.push(`I also handled ${list(other.slice(0, 2).map(lower))}${other.length > 2 ? `, and ${other.length - 2} more` : ""}.`);
+  // Kevin's own sessions that finished: by place, with what each did. Several in one place say the latest.
+  const byPlace = new Map<string, Fin>();
+  for (const f of mine) if (!byPlace.has(named(f))) byPlace.set(named(f), f);
+  const done = [...byPlace.entries()].filter(([, f]) => !emptyDid(f.did)).slice(0, 3);
+  const agent = fin.some((f) => /^Codex: /.test(f.counterparty ?? "")) ? "Codex" : "Claude";
+  if (done.length) {
+    spoken.push(`${agent} finished ${done.length === 1 ? "one thing" : `${done.length} things`}. ${done.map(([where, f]) => `On ${where}, it ${lower(didPhrase(f.did!))}.`).join(" ")}`);
+    for (const [where, f] of done) md.push(`- ${agent} finished, ${where}: ${clean(f.did)}`);
+  }
+  const stuck = [...auto.entries()].filter(([, g]) => g.stuck);
+  if (stuck.length) {
+    const what = stuck.map(([where, g]) => `${where}${g.stuck > 1 ? ` (${g.stuck} times)` : ""}`);
+    const need = stuck[0][1].need?.replace(/^Claude needs your permission to /i, "permission to ") ?? "a permission prompt";
+    spoken.push(`Your scheduled ${stuck.length === 1 ? "run" : "runs"} on ${list(what)} stopped waiting for ${need}, so ${stuck.length === 1 && stuck[0][1].stuck === 1 ? "it" : "they"} didn't finish. Allow it in Claude Code on your Mac if you want ${stuck.length === 1 && stuck[0][1].stuck === 1 ? "it" : "them"} to run.`);
+    for (const [where, g] of stuck) md.push(`- Scheduled run on ${where} stopped ${g.stuck === 1 ? "once" : `${g.stuck} times`} waiting for ${need}. Needs you: allow it in Claude Code.`);
+  }
+  const ran = [...auto.entries()].filter(([, g]) => !g.stuck && g.did);
+  for (const [where, g] of ran) md.push(`- Scheduled run on ${where}: ${clean(g.did)}`);
+  return { spoken, md };
+}
+
+/**
+ * The "Handled" chapter, said once and short: what Claude did (above), and how many emails were kept
+ * out of the brief, counted the same way the screen counts them (lib/kept.ts).
+ */
+function handledSpoken(work: { spoken: string[] }, keptEmails: number, other: { summary: string }[]) {
+  const out: string[] = [...work.spoken];
+  if (keptEmails) out.push(`I kept ${n(keptEmails, "low-signal email")} out of your brief.`);
+  const rest = other.map((h) => clean(h.summary));
+  if (rest.length) out.push(`I also handled ${list(rest.slice(0, 2).map(lower))}${rest.length > 2 ? `, and ${rest.length - 2} more` : ""}.`);
   return out.join(" ") || "Nothing else to report.";
 }
 
@@ -72,11 +123,16 @@ async function buildBrief() {
   const waiting = await db<L[]>`
     select id, title, why, counterparty, source, kind, urgency, due_at, first_seen_at, last_seen_at, context from loops
     where user_id = ${USER_ID} and status in ('open','waiting') and kind = 'they_owe' order by first_seen_at limit 8`;
-  const finished = await db<{ counterparty: string | null; did: string | null }[]>`
-    select counterparty, context->>'did' as did from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed'
-    and closed_at > now() - interval '36 hours' order by closed_at desc limit 4`;
-  const handled = await db<{ summary: string }[]>`
-    select summary from events where user_id = ${USER_ID} and type = 'handled' and created_at > now() - interval '36 hours' order by created_at desc limit 6`;
+  const finished = await db<Fin[]>`
+    select counterparty, context->>'did' as did, context->>'asked' as asked, context->>'cwd' as cwd, closed_reason, context->>'stuck' as stuck, context->>'needs' as needs
+    from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed'
+    and closed_at > now() - interval '36 hours' order by closed_at desc limit 20`;
+  const work = claudeWork(finished, await knownProjects());
+  // Kept out, counted in emails, same window and rule as the brief page (lib/kept.ts). Kevin's own sends aren't "handled".
+  const kept = await keptOut();
+  const handledOther = await db<{ summary: string }[]>`
+    select summary from events where user_id = ${USER_ID} and type = 'handled' and created_at > now() - interval '36 hours'
+    and summary !~* '^(Kept |Sent your|Posted your|You )' order by created_at desc limit 4`;
   const [last] = await db<{ created_at: Date }[]>`select created_at from briefs where user_id = ${USER_ID} order by created_at desc limit 1`;
 
   // What changed is measured from when you were last caught up: the start of your away/focus time, the
@@ -178,7 +234,8 @@ async function buildBrief() {
                 and closed_reason ~ ${KEVIN_RE})::int as mine,
              (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${m.recapFrom}
                 and coalesce(closed_reason, '') !~ ${KEVIN_RE})::int as auto,
-             (select count(*) from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed' and closed_at > ${m.recapFrom})::int as claude,
+             (select count(*) from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed' and closed_at > ${m.recapFrom}
+                and coalesce(context->>'asked', '') !~* 'automated run of a scheduled task')::int as claude,
              (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${m.recapFrom})::int as quiet`;
     const sp = [
       w && (w.mine || w.auto) ? `This week you closed ${n(w.mine, "thing")}, and ${n(w.auto, "more")} wrapped up without you.` : "It was a quiet week.",
@@ -226,15 +283,15 @@ async function buildBrief() {
   }
 
   // 6. Waiting on others, and 7. what was handled. The weekend skips the detail.
-  const wait = [...waiting.map((w) => `${who(w.counterparty) || "someone"} on ${clean(w.title).toLowerCase()}`), ...moving.map((x) => `${who(x.counterparty)}, which is still working`)];
+  const wait = [...waiting.map((w) => waitingSpoken(w) || `${who(w.counterparty) || "someone"} on ${lower(clean(w.title))}`), ...moving.map((x) => `${who(x.counterparty)}, which is still working`)];
   if (wait.length && m.key !== "weekend" && m.key !== "sunday_evening") {
     parts.push({ key: "waiting", title: "Waiting on others", spoken: [`You're waiting on ${wait.slice(0, 3).join("; ")}.`], md: wait.map((w) => `- ${w}`) });
   }
-  const done = [...finished.map((f) => `${(f.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "$1 finished ")}${f.did ? `: ${clean(f.did)}` : ""}`), ...handled.map((h) => clean(h.summary))];
-  if (done.length) {
+  const handledMd = [...work.md, ...(kept.emails ? [`- Kept ${kept.emails} low-signal ${kept.emails === 1 ? "email" : "emails"} out of your brief`] : []), ...handledOther.map((h) => `- ${clean(h.summary)}`)];
+  if (handledMd.length) {
     parts.push(light
-      ? { key: "handled", title: "Handled", spoken: [`I handled ${n(done.length, "thing")} quietly.`], md: done.map((d) => `- ${d}`) }
-      : { key: "handled", title: "Handled", spoken: [handledSpoken(finished, handled)], md: done.map((d) => `- ${d}`) });
+      ? { key: "handled", title: "Handled", spoken: [`I handled ${n(handledMd.length, "thing")} quietly.`], md: handledMd }
+      : { key: "handled", title: "Handled", spoken: [handledSpoken(work, kept.emails, handledOther)], md: handledMd });
   }
 
   const headline = needs.length ? `${needs.length} ${needs.length === 1 ? "thing needs" : "things need"} you.` : "Nothing needs you.";
@@ -254,7 +311,7 @@ async function buildBrief() {
 
   const kind = frame.situation.startsWith("back_from") ? "back_from_away" : frame.situation === "first_of_day" && frame.part !== "evening" && frame.part !== "late" ? "morning" : "adhoc";
   const fp = createHash("sha1").update(stable).digest("hex").slice(0, 16);
-  return { kind, headline, md, spoken, fp, top: pri.length ? pri : needs.slice(0, 3), needs: needs.length, handled: handled.length, frame, chapters };
+  return { kind, headline, md, spoken, fp, top: pri.length ? pri : needs.slice(0, 3), needs: needs.length, handled: handledMd.length, frame, chapters };
 }
 
 /**

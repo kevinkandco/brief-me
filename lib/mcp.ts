@@ -61,6 +61,12 @@ export function registerTools(server: McpServer) {
         agents_working: agents.map((d) => ({ id: d.id, loop_id: d.loop_id, status: d.status, task: d.task, category: d.category, started_at: d.started_at })),
         scorecard: score,
         now: new Date().toISOString(),
+        // Step 3c TIME: Kevin's own Claude Code time on his Mac, by project. The connectors can't see the Mac.
+        mac_claude_time: await (async () => {
+          const { ptAt } = await import("./week");
+          const since = ptAt(new Date(), 3, 0);
+          return { since: since.toISOString(), note: "Hands-on time in Claude Code sessions Kevin started on his Mac (scheduled runs excluded), by project. Add it to TIME; it is not visible any other way.", projects: await (await import("./timespent")).macClaudeTime(since).catch(() => []) };
+        })(),
         brief_moment: (({ key, weekday, part, label, guide }) => ({ key, weekday, part, label, guide }))((await import("./week")).momentNow()),
         lessons: lessons.filter((l) => l.source !== "knowledge").map((l) => ({ rule: l.rule, kind: l.kind, learned: l.created_at })),
         who_and_what_matters: (await knowledgeText().catch(() => "")) || "Nothing confirmed yet. Suggest people and projects with remember (confirm=false).",
@@ -712,9 +718,9 @@ export function registerTools(server: McpServer) {
         items: z.array(z.object({ loop_id: z.string().uuid(), rank: z.number().int().min(1).max(3), why: z.string().min(1).max(160) })).max(3),
         slipping: z.array(z.object({ loop_id: z.string().uuid(), why: z.string().min(1).max(160).describe("How it's going stale: \"Nothing sent in 2 weeks.\""), days: z.number().int().optional() })).max(8).optional(),
         time: z.object({
-          summary: z.string().min(1).max(200).describe("One sentence: \"Brief Me 9h, personal 2h. The Sound got none, and you marked fundraising Always.\""),
+          summary: z.string().min(1).max(200).describe("One sentence: \"Brief Me 9h, personal 2h. The Sound got none, and you marked fundraising Always.\" Count Kevin's time, not Claude's: include get_state.mac_claude_time (Claude Code on his Mac), finished tasks (estimate if untimed), meetings and sent messages; a long-running Claude thread is not his time. Never say none for a project you couldn't see; use hours null. Brief Me also folds in the Mac hours itself and rewrites this line if they change the picture."),
           since: z.string().optional().describe("ISO start of the window"),
-          buckets: z.array(z.object({ label: z.string(), hours: z.number().min(0), always: z.boolean().optional() })).max(6),
+          buckets: z.array(z.object({ label: z.string(), hours: z.number().min(0).nullable().describe("null when you can't see where this work happens; never 0 for that"), always: z.boolean().optional() })).max(6),
         }).optional(),
       },
     },

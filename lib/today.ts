@@ -3,6 +3,7 @@ import { synthesize } from "@/lib/audio";
 import { sinceBrief } from "@/lib/compose";
 import { awayState, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
+import { keptOut } from "@/lib/kept";
 import { draftClaudeQuestions } from "@/lib/claudeanswer";
 import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
@@ -63,14 +64,22 @@ export async function loadToday() {
   }
 
   const newer = brief ? await sinceBrief(brief.created_at) : [];
-  const filtered = await db<{ summary: string; created_at: Date }[]>`
-    select summary, created_at from events where user_id = ${USER_ID} and type = 'handled'
-    and summary not like 'Sent your%' and summary not like 'Posted your%'
-    and created_at > now() - interval '36 hours' order by created_at desc limit 10`;
-  const sent = await db<{ summary: string; created_at: Date }[]>`
-    select summary, created_at from events where user_id = ${USER_ID} and type = 'handled'
+  // Kept out: every line, plus the email count the audio also uses (lib/kept.ts), so the two agree.
+  const kept = await keptOut();
+  const filtered = kept.rows;
+  const keptEmails = kept.emails;
+  // One row per reply. A loop that logged the same send more than once (the Dec 9 repeat) shows once.
+  const sentRaw = await db<{ summary: string; created_at: Date; loop_id: string | null }[]>`
+    select summary, created_at, loop_id from events where user_id = ${USER_ID} and type = 'handled'
     and (summary like 'Sent your%' or summary like 'Posted your%')
-    and created_at > now() - interval '36 hours' order by created_at desc limit 10`;
+    and created_at > now() - interval '36 hours' order by created_at desc limit 40`;
+  const sentSeen = new Set<string>();
+  const sent = sentRaw.filter((r) => {
+    const k = `${r.loop_id ?? ""}|${r.summary}`;
+    if (sentSeen.has(k)) return false;
+    sentSeen.add(k);
+    return true;
+  }).slice(0, 10);
   const closed = await db<{ id: string; title: string; closed_reason: string | null; source_url: string | null; counterparty: string | null; source: string | null; did: string | null; closed_at: Date }[]>`
     select id, title, closed_reason, source_url, counterparty, source, context->>'did' as did, closed_at from loops where user_id = ${USER_ID} and status in ('closed','dropped')
     and closed_at > now() - interval '36 hours' order by closed_at desc limit 16`;
@@ -176,7 +185,7 @@ export async function loadToday() {
   return {
     versions, closedAll, agentMoving, ahead, slipping, focus, time, upNext, timebox, score, blind, agentDone,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
-    filtered, sent,
+    filtered, keptEmails, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),
     closedAuto: closed.filter((c) => !closedByKevin(c.closed_reason)),
     name: profile.display_name?.split(" ")[0] ?? "Kevin",

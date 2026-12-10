@@ -703,29 +703,37 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     setToast(msg); setTimeout(() => setToast(null), teaches ? 4000 : 1600);
     start(async () => { await triage(it.id, action, snooze, lesson); });
   };
+  // The countdown only counts. Sending happens once, outside any state updater: React can replay an
+  // updater while it re-renders, and on Dec 9 that replay sent one reply to Ashutosh 18 times.
+  const sentOnce = useRef<Set<string>>(new Set());
+  const fire = (it: RowItem, to: string) => {
+    if (sentOnce.current.has(it.id)) return;
+    sentOnce.current.add(it.id);
+    start(async () => {
+      const s2 = await sendNow(it.id, it.draft_text!, to, true);
+      if (s2.ok) {
+        setGone((g) => ({ ...g, [it.id]: "sent" }));
+        setToast(it.source === "claude" ? `Sent "${short(it.draft_text!)}" to Claude` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
+      } else { sentOnce.current.delete(it.id); setToast(s2.error ?? "Didn't send"); }
+      setTimeout(() => setToast(null), 2600);
+    });
+  };
   const quickSend = (it: RowItem) => {
-    if (!it.draft_text) return;
+    if (!it.draft_text || sentOnce.current.has(it.id)) return;
     start(async () => {
       const r = await prepareSend(it.id);
       if (!r.ok || !r.to) { setToast(r.error ?? "Can't send this one from here"); setTimeout(() => setToast(null), 2600); setReplying(it.id); return; }
       const to = r.to;
-      setPend({ id: it.id, to, left: 10 });
+      let left = 10;
+      setPend({ id: it.id, to, left });
       if (pendTimer.current) clearInterval(pendTimer.current);
       pendTimer.current = setInterval(() => {
-        setPend((p) => {
-          if (!p || p.id !== it.id) return p;
-          if (p.left > 1) return { ...p, left: p.left - 1 };
-          if (pendTimer.current) clearInterval(pendTimer.current);
-          start(async () => {
-            const s2 = await sendNow(it.id, it.draft_text!, to, true);
-            if (s2.ok) {
-              setGone((g) => ({ ...g, [it.id]: "sent" }));
-              setToast(it.source === "claude" ? `Sent "${short(it.draft_text!)}" to Claude` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
-            } else setToast(s2.error ?? "Didn't send");
-            setTimeout(() => setToast(null), 2600);
-          });
-          return null;
-        });
+        left -= 1;
+        if (left > 0) { setPend((p) => (p && p.id === it.id ? { ...p, left } : p)); return; }
+        if (pendTimer.current) clearInterval(pendTimer.current);
+        pendTimer.current = null;
+        setPend(null);
+        fire(it, to);
       }, 1000);
     });
   };

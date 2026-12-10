@@ -1,3 +1,4 @@
+import { waitingTitle } from "./waiting";
 import { sql, USER_ID, type Loop } from "./db";
 
 /**
@@ -142,11 +143,20 @@ export async function applyAction(
       break;
     }
     case "reopen":
-      await db`update loops set status = 'open', snooze_until = null, closed_at = null, closed_reason = null where id = ${loopId}`;
+      await db`update loops set status = 'open', snooze_until = null, closed_at = null, closed_reason = null,
+        title = case when kind = 'they_owe' and context ? 'your_part' then context->>'your_part' else title end,
+        kind = case when kind = 'they_owe' and context ? 'your_part' then 'you_owe' else kind end
+        where id = ${loopId}`;
       break;
     case "waiting":
       // The ball is in their court now: it moves to "Waiting on others" and stops asking for you.
-      await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null where id = ${loopId}`;
+      if (item.kind !== "they_owe" && item.counterparty && item.source !== "claude" && item.source !== "codex") {
+        // Kevin did his part, so the title says what's owed back to him (lib/waiting.ts).
+        await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null, title = ${waitingTitle(item.title, item.counterparty)},
+          context = coalesce(context, '{}'::jsonb) || ${db.json({ sent_at: new Date().toISOString(), your_part: item.title })} where id = ${loopId}`;
+      } else {
+        await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null where id = ${loopId}`;
+      }
       break;
     case "keep":
       break;

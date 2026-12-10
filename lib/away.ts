@@ -1,3 +1,4 @@
+import { keptIn } from "./kept";
 import { sql, USER_ID, type Profile } from "./db";
 
 /**
@@ -73,13 +74,14 @@ async function windowCounts(from: Date, to: Date) {
     select count(*)::int as n from loops where user_id = ${USER_ID} and kind <> 'they_owe' and status = 'open' and first_seen_at between ${from} and ${to}`;
   // What was kept out of the brief, in the check-in's own words ("Kept 2 automated notices out (...)").
   const kept = await db<{ summary: string }[]>`
-    select summary from events where user_id = ${USER_ID} and type = 'handled' and created_at between ${from} and ${to} order by created_at`;
+    select summary from events where user_id = ${USER_ID} and type = 'handled' and summary ~* '^Kept ' and created_at between ${from} and ${to} order by created_at`;
   // Items that came in or moved while away. Kevin's own closes don't count as "came in".
   const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean; source: string | null; why: string | null; at: Date }[]>`
     select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh, source, why, coalesce(last_seen_at, first_seen_at) as at from loops
     where user_id = ${USER_ID} and coalesce(last_seen_at, first_seen_at) between ${from} and ${to} and status <> 'dropped'
     order by first_seen_at desc limit 40`;
-  const keptN = kept.reduce((a, k) => a + ((k.summary.split("(")[0].match(/\d+/g) ?? ["1"]).reduce((x, d) => x + +d, 0)), 0);
+  // Same count as the brief and the audio (lib/kept.ts). The old digit sum read "6:38 AM" as 44 emails.
+  const keptN = kept.reduce((a, k) => a + keptIn(k.summary), 0);
   const needs = moved.filter((m) => m.fresh && m.status === "open" && m.kind !== "fyi" && m.kind !== "they_owe");
   return {
     ...r, held: held.n, notified,

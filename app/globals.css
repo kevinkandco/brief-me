@@ -2070,3 +2070,22 @@ html[data-theme=dark] .h2-next{background:#1C1E21;border:1px solid rgba(255,255,
 .aw-know{margin:28px 0 0;font-size:13px;line-height:20px;color:var(--faint)}
 .aw-know b{font-weight:600;color:var(--sub)}
 .lb.dayl .h2-tom{font-size:14px;line-height:22px;color:var(--sub);margin:0 0 28px}
+
+/* ---------- Breadcrumb (Dec 11): "Home › Brief" upper left on every page below home, so you know where you are
+   and can get back. Desktop: it shares the top bar line with the status chips (crumb left, chips right). Phone:
+   it takes the brand's place next to ≡. Hidden in Focus / Away, where the mode bar says where you are. */
+.crumbs{display:flex;align-items:center;min-width:0;margin:0 auto 0 0;padding:0;list-style:none;font-size:13.5px;line-height:20px;white-space:nowrap}
+.crumbs li{display:flex;align-items:center;min-width:0}
+.crumbs li:last-child{overflow:hidden}
+.crumbs a{color:var(--mute);text-decoration:none;padding:6px 8px;margin:0 -2px;border-radius:8px}
+.crumbs a:hover{color:var(--ink);background:var(--mint2)}
+.crumbs li:first-child a{margin-left:-8px}
+.cr-sep{color:var(--faint);padding:0 4px;font-size:14px}
+.cr-on{color:var(--ink);font-weight:500;padding:6px 6px;overflow:hidden;text-overflow:ellipsis}
+@media (min-width:900px){
+  body.has-rail .shell > nav.has-crumbs{left:84px;justify-content:flex-end}
+  body.has-rail.rail-pinned .shell > nav.has-crumbs{left:248px}
+}
+@media (min-width:900px) and (max-width:1439px){
+  body.has-rail.rail-pinned.has-ipanel .shell > nav.has-crumbs{left:84px}
+}

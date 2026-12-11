@@ -24,7 +24,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const t = await loadToday();
   const { profile, score, items, waitingRows } = t;
-  const nav = <Nav on="today" profile={profile} score={score} counts={{ needs: items.length, waiting: waitingRows.length }} />;
+  const nav = <Nav on="today" profile={profile} score={score} counts={{ needs: items.length, waiting: waitingRows.length }} crumb={[{ label: "Your week" }]} />;
   const month = sp.range === "month";
   const lb = await getWeek(sp.w && /^\d{4}-\d{2}-\d{2}$/.test(sp.w) ? sp.w : null);
   const d = lb.data;

@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import Link from "next/link";
 import { prep } from "@/lib/prep";
 import { getProfile } from "@/lib/db";
 import { Nav } from "../../nav";
@@ -24,8 +23,7 @@ export default async function PrepRoute({ params, searchParams }: { params: Prom
   const t = await loadToday();
   return (
     <main className="shell pp-page">
-      <Nav on="calendar" profile={t.profile} score={t.score} counts={{ needs: t.items.length, waiting: t.waitingRows.length, next: null }} />
-      <p className="pp-back"><Link href="/calendar">‹ Calendar</Link></p>
+      <Nav on="calendar" profile={t.profile} score={t.score} counts={{ needs: t.items.length, waiting: t.waitingRows.length, next: null }} crumb={[{ label: "Calendar", href: "/calendar" }, { label: `Prep: ${p.title}` }]} />
       <PrepPage p={p} />
     </main>
   );

@@ -49,7 +49,33 @@ const Sliders = () => (
 
 /** The signal-bar chip opens the track record panel on every page. Pass `score` when the page already has it. */
 /** `counts` fills the left nav's numbers; pages that already load the day pass them, others show none. */
-export async function Nav({ on, profile, score, counts }: { on: Tab; profile: Profile; score?: Score | null; counts?: RailCounts }) {
+/** Where you are, upper left: "Home › Brief". The last step is the page you're on; the rest link back. */
+export type Crumb = { label: string; href?: string };
+const CRUMB: Partial<Record<Tab, Crumb[]>> = {
+  needs: [{ label: "Needs you" }],
+  waiting: [{ label: "Waiting on others" }],
+  calendar: [{ label: "Calendar" }],
+  settings: [{ label: "Settings" }],
+};
+
+function Crumbs({ trail }: { trail: Crumb[] }) {
+  const all: Crumb[] = [{ label: "Home", href: "/" }, ...trail];
+  return (
+    <ol className="crumbs" aria-label="You are here">
+      {all.map((c, i) => {
+        const last = i === all.length - 1;
+        return (
+          <li key={i}>
+            {i ? <span className="cr-sep" aria-hidden>›</span> : null}
+            {last || !c.href ? <span className="cr-on" aria-current={last ? "page" : undefined}>{c.label}</span> : <Link href={c.href}>{c.label}</Link>}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+export async function Nav({ on, profile, score, counts, crumb }: { on: Tab; profile: Profile; score?: Score | null; counts?: RailCounts; crumb?: Crumb[] }) {
   const s = score === undefined ? await scorecard(7).catch(() => null) : score;
   const jar = await cookies();
   const theme = jar.get("bm_theme")?.value;
@@ -68,11 +94,12 @@ export async function Nav({ on, profile, score, counts }: { on: Tab; profile: Pr
       ? new Date(profile.mode_until).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Los_Angeles" })
       : new Date(profile.mode_until).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }))
     : null;
+  const trail = mode ? null : crumb ?? CRUMB[on] ?? null;
   return (
     <>
-    <nav>
+    <nav className={trail ? "has-crumbs" : undefined}>
       <Rail on={RAIL[on]} counts={counts} pinned={railPinned} quiet={!!mode} />
-      <Link className="brand" href="/"><Logo />Brief Me</Link>
+      {trail ? <Crumbs trail={trail} /> : <Link className="brand" href="/"><Logo />Brief Me</Link>}
       <form action={setTheme} style={{ display: "contents" }}>
         <input type="hidden" name="theme" value={nextTheme} />
         <button type="submit" className="theme" title={`Theme: ${themeLabel}. Tap to change.`} aria-label={`Theme: ${themeLabel}`}>

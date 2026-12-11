@@ -23,7 +23,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
     const [profile, mails] = await Promise.all([getProfile(), closeCallsToReview(null)]);
     return (
       <main className="shell">
-        <Nav on="today" profile={profile} />
+        <Nav on="today" profile={profile} crumb={[{ label: "Triage" }]} />
         <div className="b-eyebrow">Close calls</div>
         <h1 className="h-page">{mails.length ? `${plural(mails.length, "email")} I almost brought you` : "No close calls to check"}</h1>
         <p className="sub">Each one scored 40 to 59. 60 reaches your brief. <Link className="teach" href="/learn#how">Each choice teaches me ›</Link></p>
@@ -49,7 +49,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
   const canSend = !!(await gmailConnected().catch(() => null));
   return (
     <main className="shell">
-      <Nav on="today" profile={profile} />
+      <Nav on="today" profile={profile} crumb={[{ label: "Triage" }]} />
       {intr ? <InterruptCard ev={intr} mode={live?.mode ?? null} untilLabel={live?.planned_until ? fmtTime(live.planned_until) : null} /> : null}
       <div className="b-eyebrow">Triage</div>
       <h1 className="h-page">{queue.length ? `${plural(queue.length, urgentOnly ? "urgent thing" : "thing needs", urgentOnly ? "urgent things" : "things need")}${urgentOnly ? "" : " you"}` : "Nothing needs you"}</h1>

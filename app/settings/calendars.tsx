@@ -133,7 +133,7 @@ export function CalendarsRow({ cals: initial, needsList, targets: initialTargets
                   <li key={key(c)} className="cal-row">
                     <label className="cal-target">
                       <input type="checkbox" checked={targets.includes(key(c))} onChange={() => toggleTarget(key(c))} />
-                      <span>{c.name}<small> · {c.email ?? ""}{c.primary ? "" : `, ${KIND[c.kind].toLowerCase()}`}</small></span>
+                      <span>{c.name}<small>{[c.name !== c.email ? c.email : null, c.primary ? "main calendar" : KIND[c.kind].toLowerCase()].filter(Boolean).map((x) => ` · ${x}`).join("")}</small></span>
                     </label>
                   </li>
                 ))}

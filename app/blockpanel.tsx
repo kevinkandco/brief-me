@@ -30,6 +30,8 @@ export type BlockTaskP = { key: string; title: string; minutes: number | null; u
 export type PanelBlock = {
   id: string; mode: "focus" | "away"; start: number; end: number; title: string | null; tasks: BlockTaskP[];
   onCalendar: boolean;
+  /** Its mode is on right now (not just its time). */
+  on: boolean;
   /** What comes right after: "25 free minutes, then Away at 2:30". */
   after: string | null;
   /** Open stretches later today this block could move to. */
@@ -90,7 +92,8 @@ export function BlockPanel({ b, shared, nav, onClose }: {
   const time = useMenu();
   const more = useMenu();
 
-  const running = b.start <= now && b.end > now;
+  const running = b.on && b.start <= now && b.end > now;
+  const missed = !running && b.start <= now && b.end > now;
   const focus = b.mode === "focus";
   const length = mins(b.start, b.end);
   const left = Math.max(0, mins(now, b.end));
@@ -133,7 +136,7 @@ export function BlockPanel({ b, shared, nav, onClose }: {
 
   const eyebrow = running
     ? <><i className="bp-dot" aria-hidden />{focus ? "Focus" : "Away"} · on now · {len(left)} left</>
-    : <>Auto {b.mode} · {inMin <= 0 ? "starting" : inMin < 60 ? `starts by itself in ${inMin} min` : `starts by itself at ${hm(b.start)}`}</>;
+    : missed ? <>{focus ? "Focus" : "Away"} · not on right now · {len(left)} left</> : <>Auto {b.mode} · {inMin <= 0 ? "starting" : inMin < 60 ? `starts by itself in ${inMin} min` : `starts by itself at ${hm(b.start)}`}</>;
   const lede = [range(b.start, b.end), running && focus && tasks.length ? `${doneN} of ${tasks.length} done` : len(length), !running && b.onCalendar ? "busy on your calendar" : null].filter(Boolean).join(" · ");
 
   const footer = (
@@ -145,7 +148,7 @@ export function BlockPanel({ b, shared, nav, onClose }: {
           <button type="button" className="bp-btn" disabled={pending} onClick={() => go(async () => { await endBlockAction(b.id); })}>End now</button>
         </>
       ) : (
-        <button type="button" className="bp-go" disabled={pending} onClick={() => act(() => startNow(b.id), () => router.push("/"))}>Start now</button>
+        <button type="button" className="bp-go" disabled={pending} onClick={() => act(() => startNow(b.id), () => { window.location.href = "/"; })}>{missed ? `Start ${focus ? "Focus" : "Away"} now` : "Start now"}</button>
       )}
       {moves.length ? (
         <div className="bp-mw" ref={time.ref}>

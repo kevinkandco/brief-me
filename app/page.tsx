@@ -208,7 +208,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
               {rest.map((r, i) => r.kind === "block" ? (
                 <HeldRow key={`block-${r.held.id}`} time={listTime(r.start)} canWrite={!!day?.canWrite} tasks={listTasks} from={listFrom}
                   roomEnd={rest.slice(i + 1).find((x) => x.kind !== "suggest" && !(x.kind === "meeting" && x.free))?.start ?? r.end}
-                  h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
+                  on={false} h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
               ) : (
                 <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}${r.kind === "suggest" ? ` m-${r.s.mode}-s` : ""}${r.kind === "meeting" && r.free ? " is-free" : ""}`} data-ev={r.kind === "meeting" ? evKey(r) : undefined}>
                   <span className="tm">{listTime(r.start)}</span>
@@ -233,7 +233,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         triage={n ? { total: n, urgent: urgentN, urgentLabel: nextMeeting ? `The ${urgentN} before ${hmFull(nextMeeting.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null} />
       {vapidKey ? <div style={{ marginTop: 16, marginBottom: 96 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
       <Suspense fallback={null}><PrepFromQuery preps={todayPreps} /></Suspense>
-      <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(rest)} shared={{ done: [], heldSoFar: null, hands, tasks: listTasks, from: listFrom, canWrite: !!day?.canWrite }} /></Suspense>
+      <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(rest, null)} shared={{ done: [], heldSoFar: null, hands, tasks: listTasks, from: listFrom, canWrite: !!day?.canWrite }} /></Suspense>
       <Suspense fallback={null}><EventFromQuery preps={todayPreps} events={rest.flatMap((r) => (r.kind === "meeting" ? [{ key: evKey(r), title: r.title, start: r.start, end: r.end, location: r.location, people: r.people, detail: r.detail }] : []))} /></Suspense>
     </main>
   );

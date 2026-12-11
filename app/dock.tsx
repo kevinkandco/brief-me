@@ -21,7 +21,14 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
   const [choosing, setChoosing] = useState(false);
   const [sheet, setSheet] = useState<PickerProps | null>(null);
   const [loading, setLoading] = useState(false);
-  const openSheet = () => { setLoading(true); stepAwaySheet().then(setSheet).catch(() => { window.location.href = "/away"; }).finally(() => setLoading(false)); };
+  const openSheet = (mode?: "focus" | "away") => { setLoading(true); stepAwaySheet().then((s) => setSheet(mode ? { ...s, initial: mode } : s)).catch(() => { window.location.href = "/away"; }).finally(() => setLoading(false)); };
+  // F (Focus) and K (Step away) open the same sheet, with that mode picked.
+  useEffect(() => {
+    const on = (e: Event) => { e.preventDefault(); openSheet((e as CustomEvent<{ mode: "focus" | "away" }>).detail.mode); };
+    window.addEventListener("bm-stepaway", on);
+    return () => window.removeEventListener("bm-stepaway", on);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     if (!sheet) return;
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") setSheet(null); };
@@ -37,7 +44,7 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
   return (
     <div className="dock" role="toolbar" aria-label="Modes">
       <div className="dock-bar">
-        <button type="button" className="btn" onClick={openSheet} disabled={loading} aria-haspopup="dialog">{loading ? "Step away…" : "Step away"}</button>
+        <button type="button" className="btn" onClick={() => openSheet()} disabled={loading} aria-haspopup="dialog">{loading ? "Step away…" : "Step away"}</button>
         <span className="dock-sep" aria-hidden />
         <button type="button" className="dock-chat" aria-label="Ask about this brief" onClick={() => setAsking(true)}><Bubble /></button>
         {triage && triage.total ? (

@@ -52,9 +52,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <Link href={q(sel, true)} className={week ? "on" : ""} role="tab" aria-selected={week}>Week</Link>
       </div>
       <div className="cal-step">
-        <Link href={q(shift(-step))} aria-label={week ? "Previous week" : "Previous day"} title={week ? "Previous week" : "Previous day"}>‹</Link>
-        <Link href={q(todayYmd)} className={`cal-today${onToday ? " dim" : ""}`}>Today</Link>
-        <Link href={q(shift(step))} aria-label={week ? "Next week" : "Next day"} title={week ? "Next week" : "Next day"}>›</Link>
+        <Link href={q(shift(-step))} data-k="cal-prev" aria-label={week ? "Previous week" : "Previous day"} title={week ? "Previous week" : "Previous day"}>‹</Link>
+        <Link href={q(todayYmd)} data-k="cal-today" className={`cal-today${onToday ? " dim" : ""}`}>Today</Link>
+        <Link href={q(shift(step))} data-k="cal-next" aria-label={week ? "Next week" : "Next day"} title={week ? "Next week" : "Next day"}>›</Link>
       </div>
     </div>
   );

@@ -1,0 +1,41 @@
+/* Keyboard shortcuts (app/keys.tsx): the row the keys act on, the ? list, and the ⌘K bar. */
+
+/* The selected row: same quiet wash as hover, plus a thin green rule so it reads as "this one". */
+.need.kb-sel:not(.sel){background:var(--mint2);box-shadow:inset 2px 0 0 var(--ring)}
+.need.kb-sel .cbx{opacity:1}
+.need.kb-sel .head .t{color:var(--ink)}
+.lr.kb-sel .lr-main{background:var(--mint2);border-radius:8px;box-shadow:inset 2px 0 0 var(--ring)}
+
+.ks-scrim{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.28);display:flex;align-items:center;justify-content:center;padding:24px;animation:ks-in .16s ease-out}
+html[data-theme=dark] .ks-scrim{background:rgba(0,0,0,.5)}
+.ks-scrim.top{align-items:flex-start;padding-top:14vh}
+@keyframes ks-in{from{opacity:0}to{opacity:1}}
+
+.ks,.kb{background:var(--card);border:1px solid var(--line2);border-radius:16px;box-shadow:0 24px 80px rgba(0,0,0,.22);color:var(--ink);animation:ks-up .22s cubic-bezier(.16,1,.3,1)}
+html[data-theme=dark] .ks,html[data-theme=dark] .kb{box-shadow:0 24px 80px rgba(0,0,0,.5)}
+@keyframes ks-up{from{opacity:0;transform:translateY(8px) scale(.99)}to{opacity:1;transform:none}}
+
+.ks{width:min(900px,100%);max-height:calc(100vh - 48px);overflow:auto;padding:24px 30px 20px;box-sizing:border-box}
+.ks-hd{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px}
+.ks-hd h2{margin:0;font-size:17px;font-weight:700}
+.ks-hd input{width:200px;height:30px;border:1px solid var(--line2);border-radius:8px;background:transparent;color:var(--ink);padding:0 10px;font:inherit;font-size:13px}
+.ks-hd input:focus{outline:none;border-color:var(--green);box-shadow:0 0 0 3px var(--ring)}
+.ks-cols{display:grid;grid-template-columns:repeat(3,1fr);gap:28px}
+.ks-cols section+section{margin-top:18px}
+.ks-lab{font-family:var(--mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:0 0 8px}
+.ks-k{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:30px;font-size:13.5px;color:var(--sub)}
+.ks-keys{display:inline-flex;gap:4px;flex:none}
+.ks-keys kbd{font-family:var(--mono);font-size:11.5px;min-width:22px;height:22px;padding:0 6px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;border:1px solid var(--line2);border-bottom-width:2px;border-radius:6px;color:var(--ink);background:var(--mint2)}
+.ks-none{color:var(--mute);font-size:13.5px;margin:8px 0 4px}
+.ks-ft{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--faint)}
+@media (max-width:760px){.ks-cols{grid-template-columns:1fr}.ks-hd input{width:140px}}
+
+.kb{width:min(560px,100%);overflow:hidden}
+.kb>input{width:100%;box-sizing:border-box;height:52px;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);padding:0 18px;font:inherit;font-size:15px}
+.kb>input:focus{outline:none}
+.kb-list{list-style:none;margin:0;padding:6px;max-height:360px;overflow:auto}
+.kb-list li{display:flex;align-items:center;justify-content:space-between;gap:12px;height:38px;padding:0 12px;border-radius:8px;font-size:14px;color:var(--sub);cursor:pointer}
+.kb-list li.on{background:var(--mint);color:var(--ink)}
+.kb-a{display:flex;gap:10px;padding:16px 18px;font-size:14px;line-height:1.5;color:var(--sub)}
+.kb-a p{margin:0;white-space:pre-wrap}
+.kb-a .spark{color:var(--green)}

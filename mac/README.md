@@ -4,6 +4,7 @@ A menu bar app for Kevin. It wraps the web app in a floating panel and floats an
 
 - Click ◐ in the menu bar to show or hide Brief Me. The number next to it is how many things need you.
 - It's a normal window: drag the edges to resize, green button to zoom, ⌘W to close, ⌘R to reload. It remembers its size and place, and shows in the Dock while it's open. Closing it keeps Brief Me watching from the menu bar.
+- ⌃⌥B from any app brings Brief Me up (press it again to tuck it away). Inside, the web app's keys work too: press ? for the list.
 - Option-click (or right-click) for Focus and Quit.
 - When something breaks through, a dark glass card slides in at the top right with what it is and why. Click it (or Open) to go to the item, where you grade the call; Later dismisses it.
 - Links to Gmail, Slack and Notion open in your browser.

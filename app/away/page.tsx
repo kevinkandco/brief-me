@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
 
 const pct = (v: number | null) => (v == null ? "–" : `${Math.round(v * 100)}%`);
 
-export default async function Away() {
+export default async function Away({ searchParams }: { searchParams: Promise<{ mode?: string }> }) {
+  const want = (await searchParams).mode;
   const profile = await getProfile();
   const mode = activeMode(profile);
   const s = await learningStats();
@@ -27,7 +28,7 @@ export default async function Away() {
           <form action={setMode} className="modes"><input type="hidden" name="mode" value="" /><BackButton /></form>
         </>
       ) : (
-        <ModePicker {...sheet!} />
+        <ModePicker {...sheet!} initial={want === "focus" || want === "away" ? want : sheet!.initial} />
       )}
 
       {/* Trust stats stay quiet: one muted line, never a row of big cards. */}

@@ -231,10 +231,13 @@ export async function suggestFromSignals(): Promise<{ added: number; updated: nu
   }
 
   // 2) Calendar, last 30 days and next 14: who you meet, and recurring 1:1s.
-  for (const a of accounts.filter((x) => x.canCalendar)) {
+  // Busy calendars only (Settings › Calendars): a family or team calendar you only show says nothing about who you meet.
+  const { readSet } = await import("./calprefs");
+  const calJobs = (await Promise.all(accounts.filter((x) => x.canCalendar).map(async (a) => (await readSet(a.acct)).filter((c) => c.busy).map((c) => ({ a, cal: c.id }))))).flat();
+  for (const { a, cal } of calJobs) {
     try {
       const q = new URLSearchParams({ timeMin: new Date(Date.now() - 30 * 864e5).toISOString(), timeMax: new Date(Date.now() + 14 * 864e5).toISOString(), singleEvents: "true", maxResults: "250" });
-      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` } });
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal)}/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` } });
       if (!res.ok) continue;
       const j = (await res.json()) as { items?: { status?: string; recurringEventId?: string; attendees?: { email?: string; displayName?: string; self?: boolean; resource?: boolean; responseStatus?: string }[] }[] };
       const seenSeries = new Set<string>();

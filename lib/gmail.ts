@@ -51,7 +51,9 @@ const MODIFY = "https://www.googleapis.com/auth/gmail.modify";
 export const CALENDAR = "https://www.googleapis.com/auth/calendar.events.readonly";
 // Calendar events (write) lets "Block it" put a busy Focus or Away event on the calendar, like a timebox.
 export const CALENDAR_WRITE = "https://www.googleapis.com/auth/calendar.events";
-export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", MODIFY, CALENDAR, CALENDAR_WRITE].join(" ");
+// Calendar list (read only) lets Settings › Calendars show every calendar on the account, so you can pick which count.
+export const CALENDAR_LIST = "https://www.googleapis.com/auth/calendar.calendarlist.readonly";
+export const GMAIL_SCOPE = ["https://www.googleapis.com/auth/gmail.readonly", "https://www.googleapis.com/auth/gmail.compose", MODIFY, CALENDAR, CALENDAR_WRITE, CALENDAR_LIST].join(" ");
 
 export function googleAuthUrl(state: string) {
   const p = new URLSearchParams({

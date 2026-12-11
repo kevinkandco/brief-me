@@ -40,7 +40,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   ]);
   const { profile, score, items, waitingRows, ahead } = t;
   const now = Date.now();
-  const nextToday = day?.isToday ? day.rows.find((r) => r.kind === "meeting" && r.start > now) : null;
+  const nextToday = day?.isToday ? day.rows.find((r) => r.kind === "meeting" && !r.free && r.start > now) : null;
   const counts = { needs: items.length, waiting: waitingRows.length, next: nextToday ? clock(nextToday.start) : null };
   const shift = (n: number) => ymdOf(dayStart(sel, n).getTime() + 12 * 3600_000);
   const q = (d: string, w = week) => { const p = new URLSearchParams(); if (d !== todayYmd) p.set("d", d); if (w) p.set("view", "week"); const s = p.toString(); return `/calendar${s ? `?${s}` : ""}`; };
@@ -73,7 +73,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         const mprep = prepAt(mp, m.start, m.title);
         const ready = mprep && !mprep.nothing_new;
         return { at, el: (
-          <li key={`m-${m.start}-${m.title}`} className={`lr wide${m.past ? " dim" : ""}`} data-ev={evKey(m)}>
+          <li key={`m-${m.start}-${m.title}`} className={`lr wide${m.past ? " dim" : ""}${m.free ? " cal-shown" : ""}`} data-ev={evKey(m)}>
             <div className="lr-main">
               <span className="lr-when">{time(m.start)}</span>
               <Link className="lr-t ev-open" href={evHref(m)} scroll={false}><span className="lr-text"><b>{m.title}</b>{m.people.length ? <><span className="lr-dash"> — </span><span className="lr-subj">with {m.people.slice(0, 3).join(", ")}</span></> : null}</span></Link>
@@ -128,8 +128,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   }
   if (!day) return null;
   const prepFor = (start: number) => ahead.find((i) => i.context?.ahead === "meeting" && i.context.meeting?.start && Math.abs(new Date(i.context.meeting.start).getTime() - start) < 60_000);
-  const meetingsAll = day.rows.filter((r) => r.kind === "meeting").length;
-  const left = day.rows.filter((r) => r.kind === "meeting" && !r.past).length;
+  const meetingsAll = day.rows.filter((r) => r.kind === "meeting" && !r.free).length;
+  const left = day.rows.filter((r) => r.kind === "meeting" && !r.past && !r.free).length;
   const openMin = day.shape?.freeMin ?? 0;
   const sugg = day.rows.filter((r) => r.kind === "suggest").length;
   const groups: [string, DayRow[]][] = [
@@ -147,7 +147,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       const detail = (ready ? (mprep.brief.about ?? "").split(/(?<=[.!?])\s/)[0] : null) || prep?.context?.meeting?.prep || (mprep?.nothing_new ? `Nothing new to prep${mprep.checked ? `: I checked ${mprep.checked}` : ""}` : null) || (r.people.length ? `with ${r.people.slice(0, 3).join(", ")}` : null);
       const href = mprep ? evHref(r) : prep ? `/triage?item=${prep.id}` : null;
       return (
-        <li key={`m-${r.start}-${r.title}`} className={`lr wide${r.past ? " dim" : ""}`} data-ev={evKey(r)}>
+        <li key={`m-${r.start}-${r.title}`} className={`lr wide${r.past ? " dim" : ""}${r.free ? " cal-shown" : ""}`} data-ev={evKey(r)}>
           <div className="lr-main">
             {lead}
             <Link className="lr-t ev-open" href={evHref(r)} scroll={false}><span className="lr-text"><b>{r.title}</b>{detail ? <><span className="lr-dash"> — </span><span className="lr-subj">{detail}</span></> : null}</span></Link>
@@ -155,7 +155,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
               {href ? <Link className="lr-btn" href={href} scroll={false} title="Open prep" aria-label="Open prep"><Icon name="doc" size={13} /></Link> : <span className="lr-btn ghost" aria-hidden />}
               <span className="lr-btn ghost" aria-hidden />
             </span>
-            <span className={`lr-pill${r.past ? " none" : ready ? " t-teal" : prep ? " t-orange" : mprep ? " t-grey" : " none"}`}>{r.past ? "" : ready ? "Prep ready" : prep ? "Prep needed" : mprep ? "Nothing new" : ""}</span>
+            <span className={`lr-pill${r.past ? " none" : r.free ? " t-grey" : ready ? " t-teal" : prep ? " t-orange" : mprep ? " t-grey" : " none"}`}>{r.past ? "" : r.free ? "Doesn't block you" : ready ? "Prep ready" : prep ? "Prep needed" : mprep ? "Nothing new" : ""}</span>
             <span className="lr-time">{dur(r.start, r.end)}</span>
           </div>
         </li>

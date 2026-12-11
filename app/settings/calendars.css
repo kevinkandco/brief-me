@@ -1,0 +1,34 @@
+/* Settings › Calendars panel (Paper Pa19 A). One row per calendar: color square, name + why, Busy / Show / Off. */
+.cal-list{list-style:none;margin:0;padding:0}
+.cal-row{border-bottom:1px solid var(--line)}
+.cal-row:last-child{border-bottom:0}
+.cal-main{display:flex;align-items:center;gap:12px;padding:10px 2px}
+.cal-dot{width:10px;height:10px;border-radius:3px;flex-shrink:0;background:var(--c,var(--green))}
+.cal-dot.off{background:transparent;border:1px dashed var(--faint)}
+.cal-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cal-t b{font-size:14px;line-height:18px;font-weight:500;color:var(--ink);display:flex;align-items:center;gap:6px}
+.cal-t small{font-size:12px;line-height:16px;color:var(--mute)}
+.cal-new{font:500 10px/12px var(--mono);letter-spacing:.06em;text-transform:uppercase;font-style:normal;color:var(--green);background:var(--mint);border-radius:4px;padding:2px 6px}
+.cal-seg{display:inline-flex;flex-shrink:0;border:1px solid var(--line2);border-radius:8px;padding:2px}
+.cal-seg button{all:unset;cursor:pointer;padding:4px 10px;border-radius:6px;font-size:12px;line-height:16px;color:var(--mute)}
+.cal-seg button:hover{color:var(--ink)}
+.cal-seg button[aria-pressed=true]{color:var(--ink);font-weight:600;background:rgba(0,0,0,.06)}
+.cal-seg button.busy[aria-pressed=true]{background:var(--green);color:#fff}
+html[data-theme=dark] .cal-seg button[aria-pressed=true]{background:rgba(255,255,255,.12)}
+html[data-theme=dark] .cal-seg button.busy[aria-pressed=true]{background:#206C6B;color:#fff}
+.cal-seg button:focus-visible{outline:2px solid var(--ring)}
+.cal-offs button{all:unset;cursor:pointer;display:flex;align-items:center;gap:12px;width:100%;padding:12px 2px;box-sizing:border-box}
+.cal-offs .cal-t b{color:var(--mute)}
+.cal-more{font-size:12px;color:var(--mute);flex-shrink:0}
+.cal-offs button:hover .cal-more{color:var(--ink)}
+.cal-confirm{margin:0 0 12px 22px;padding:12px;border-radius:8px;background:var(--hibg);display:flex;flex-direction:column;gap:10px}
+.cal-confirm p{margin:0;font-size:13px;line-height:19px;color:var(--sub)}
+.cal-confirm div{display:flex;gap:8px}
+.cal-target{display:flex;align-items:center;gap:12px;padding:9px 2px;cursor:pointer;font-size:13.5px;color:var(--ink)}
+.cal-target input{width:16px;height:16px;accent-color:var(--green);margin:0}
+.cal-target small{color:var(--mute);font-size:12.5px}
+.cal-need{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap;padding:12px;border:1px solid var(--line2);border-radius:12px;margin-bottom:16px}
+.cal-need .dot{margin-top:7px}
+.cal-need p{flex:1;min-width:220px;margin:0;font-size:13px;line-height:19px;color:var(--sub)}
+.cal-foot{margin:0;font-size:12px;line-height:17px;color:var(--mute)}
+@media (max-width:520px){.cal-main{flex-wrap:wrap}.cal-seg{margin-left:22px}}

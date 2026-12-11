@@ -951,6 +951,15 @@ export async function settleTaskLoopAction(loopId: string) {
   return { ok: true as const };
 }
 
+/** Focus: take a task back from Claude. It shows as yours again; Claude's round is dropped. */
+export async function takeBackClaudeAction(formData: FormData) {
+  const loopId = String(formData.get("loop") ?? "");
+  if (!loopId) return;
+  const { takeBackFromClaude } = await import("@/lib/taskhand");
+  await takeBackFromClaude(loopId).catch(() => null);
+  revalidatePath("/");
+}
+
 /** A finished task hand-off, to read in the panel. */
 export async function taskResultAction(loopId: string) {
   const db = sql();

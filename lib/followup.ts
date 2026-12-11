@@ -95,7 +95,8 @@ export async function followUp(prevId: string, text: string): Promise<{ ok: true
   // The last round has been read: it leaves "Agents did" in the brief. Its verdict buttons move to the new round.
   await db`update dispatches set reviewed_at = coalesce(reviewed_at, now()), plan = coalesce(plan, '{}'::jsonb) || jsonb_build_object('followed_by', ${row.id}::text) where id = ${prev.id}`;
   // Keep a task's quiet item quiet while Claude works on it.
-  await db`update loops set status = 'snoozed', snooze_until = greatest(coalesce(snooze_until, now()), now() + interval '30 days') where id = ${prev.loop_id} and coalesce((context->>'from_task')::boolean, false) and status in ('open','snoozed')`;
+  // A kept round closed the item; replying to it reopens it (quietly snoozed, like any task hand-off).
+  await db`update loops set status = 'snoozed', closed_at = null, closed_reason = null, snooze_until = greatest(coalesce(snooze_until, now()), now() + interval '30 days') where id = ${prev.loop_id} and coalesce((context->>'from_task')::boolean, false) and status in ('open','snoozed','closed')`;
 
   const finish = async () => {
     try {
@@ -132,7 +133,7 @@ export async function replyIdeas(dispatchId: string): Promise<string[]> {
   const db = sql();
   const [d] = await db<{ plan: Plan | null; result: string | null; result_body: string | null; user_part: string | null; status: string }[]>`
     select plan, result, result_body, user_part, status from dispatches where id = ${dispatchId} and user_id = ${USER_ID}`;
-  if (!d?.plan || d.status !== "done") return [];
+  if (!d?.plan || !["done", "accepted", "edited"].includes(d.status)) return [];
   if (Array.isArray(d.plan.ideas)) return d.plan.ideas;
   let ideas: string[] = [];
   try {

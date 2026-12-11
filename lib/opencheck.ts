@@ -92,13 +92,17 @@ export async function checkOnOpen(): Promise<{ state: "fresh" | "checking" | "of
  */
 export async function fireNow(loopId?: string): Promise<boolean> {
   if (!canFire()) return false;
+  // One confirmed reply: always start its own fast run, even if another run is going. A run in flight may
+  // already be past its delivery step (Dec 11: a reply confirmed mid-sweep waited 1 m 55 s for the gate).
+  // The claim (pending -> sending) makes sure only one run ever sends it.
+  const fast = loopId ? await fastText(loopId).catch(() => null) : null;
+  if (fast) return fireCheckin("send-now", "delivery:fast", fast);
   const [recent] = await sql()<{ created_at: Date }[]>`
     select created_at from events where user_id = ${USER_ID} and type = 'run' and summary in ('send-now', 'open-check', 'gate')
     and created_at > now() - interval '2 minutes' order by created_at desc limit 1`;
   const last = await lastFinish();
   if (recent && !(last && last > new Date(recent.created_at))) return true;
-  const fast = loopId ? await fastText(loopId).catch(() => null) : null;
-  return fireCheckin("send-now", fast ? "delivery:fast" : "delivery", fast ?? DELIVERY_TEXT);
+  return fireCheckin("send-now", "delivery", DELIVERY_TEXT);
 }
 
 /**

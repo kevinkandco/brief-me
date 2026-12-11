@@ -176,7 +176,7 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
     docFor.current = d.id;
     setDoc(undefined);
     agentResult(d.id).then(setDoc).catch(() => setDoc(null));
-    if (d.status === "done") replyIdeasAction(d.id).then(setIdeas).catch(() => setIdeas([]));
+    if (d.status === "done" || d.status === "accepted" || d.status === "edited") replyIdeasAction(d.id).then(setIdeas).catch(() => setIdeas([]));
   }, [d?.id, d?.status, working]); // eslint-disable-line react-hooks/exhaustive-deps
   // While Claude works, check back every 20 seconds.
   useEffect(() => {
@@ -212,7 +212,7 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
   const earlier = rounds!.slice(0, -1);
   const attached = d.plan?.attached === "done" ? `Saved to the task in ${t} ✓` : d.plan?.task && !working && !failed ? `Saving it to the task in ${t}…` : null;
   const at = hm(working ? d.created_at : d.finished_at);
-  const replyBox = working || kept ? null : (
+  const replyBox = working ? null : (
     <form className="th-reply" onSubmit={(e) => { e.preventDefault(); send(text); }}>
       {ideas.length && !text ? (
         <div className="th-ideas">{ideas.map((x) => <button key={x} type="button" disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
@@ -240,9 +240,12 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
           {replyBox}
           {failed || kept ? null : (
             <div className="th-verdicts">
-              <button type="button" className="primary" disabled={busy} onClick={() => verdict("accepted")}>Looks good</button>
-              <button type="button" disabled={busy} onClick={() => verdict("edited")}>I changed it</button>
-              <button type="button" className="ghost" disabled={busy} onClick={() => verdict("rejected")}>Throw it out</button>
+              <button type="button" className="primary" disabled={busy} onClick={() => verdict("accepted")}
+                title={`Keeps Claude's work on the task in ${t} and clears it from your list. The task isn't marked done, and you can still reply later.`}>Keep it</button>
+              <button type="button" disabled={busy} onClick={() => verdict("edited")}
+                title="Same as Keep it, and tells Brief Me you fixed it up yourself, so it learns what to do better.">Keep, I edited it</button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => verdict("rejected")}
+                title={`Drops this from Brief Me. Anything already saved to the task in ${t} stays there.`}>Throw it out</button>
             </div>
           )}
         </div>
@@ -279,7 +282,7 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
               <ul className="agent-steps">{d.steps.map((s, i) => <li key={i} className={d.steps_done == null || i < d.steps_done ? "ok" : ""}>{s}</li>)}</ul>
             </PanelSection>
           ) : null}
-          <p className="ip-note th-foot">{kept ? `You kept this. It's on the task in ${t}.` : `Reply to have Claude do more on it. Looks good keeps it on the task; it doesn't mark the task done.`}</p>
+          <p className="ip-note th-foot">{kept ? `You kept this. It's on the task in ${t}. You can still reply to have Claude do more.` : `Reply to have Claude do more. Keep it clears it from your list without marking the task done. Throw it out drops it.`}</p>
         </>
       )}
     </ItemPanel>

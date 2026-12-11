@@ -253,6 +253,34 @@ export async function extendMode(formData: FormData) {
   revalidatePath("/");
 }
 
+/**
+ * Keep a Focus going once its time is up (Paper Pa1F): Kevin picked "Keep going", or he hasn't answered yet and
+ * Focus quietly holds on a little longer. Runs from now, not from the old end. If the check-in already closed the
+ * session at its planned end a moment ago, pick that same session back up rather than starting a new one.
+ */
+export async function keepFocus(formData: FormData) {
+  const iso = String(formData.get("until_iso") ?? "");
+  const minutes = Math.min(240, Math.max(1, Number(formData.get("minutes") ?? 15) || 15));
+  const isoAt = iso ? new Date(iso) : null;
+  const target = isoAt && !Number.isNaN(isoAt.getTime()) && isoAt.getTime() > Date.now() ? isoAt : new Date(Date.now() + minutes * 60_000);
+  const db = sql();
+  const [live] = await db<{ id: string; mode: string }[]>`select id, mode from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`;
+  if (live && live.mode !== "focus") return;
+  if (!live) {
+    const [revived] = await db<{ id: string }[]>`
+      update away_sessions set ended_at = null where id = (
+        select id from away_sessions where user_id = ${USER_ID} and mode = 'focus' and ended_at is not null
+          and planned_until is not null and ended_at = planned_until and ended_at > now() - interval '20 minutes'
+        order by started_at desc limit 1) returning id`;
+    if (!revived) return;
+  }
+  await db`update away_sessions set planned_until = ${target} where user_id = ${USER_ID} and ended_at is null and mode = 'focus'`;
+  await db`update profiles set mode = 'focus', mode_until = ${target} where user_id = ${USER_ID}`;
+  const { slackGoQuiet } = await import("@/lib/slackstatus");
+  await slackGoQuiet("focus", target).catch(() => null);
+  revalidatePath("/");
+}
+
 /** "Until" as a time today/tomorrow ("18:30") or a date ("2026-12-12", back at 8 AM Pacific). */
 function untilFrom(raw: string): Date | null {
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return new Date(`${raw}T08:00:00-08:00`);

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BackButton } from "./back";
-import { autoRefresh, extendMode, setMode } from "./actions";
+import { autoRefresh, extendMode, keepFocus, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 import { useNow } from "./live";
 import { FocusTask, SmallThing, type CheckedT, type PickT, type RestT, type WorkingT } from "./focuspick";
@@ -14,6 +14,7 @@ import { CalendarPeek, PrepSwitch, type PeekMeeting } from "./calpeek";
 import type { Prep } from "@/lib/prep";
 import { ClaudeInPlace } from "./claudenow";
 import { claudeSentence, type ClaudeNow } from "@/lib/claudeline";
+import { GRACE_CAP_MIN, graceMinutes, TimesUp } from "./timesup";
 
 const TITLE: Record<string, string> = { focus: "You're in focus", away: "You're away", offline: "You're away", vacation: "Enjoy the time off" };
 const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online now", vacation: "End vacation now" };
@@ -44,11 +45,30 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
   const [switching, setSwitching] = useState(false);
   const prepAt = prepNext ? new Date(prepNext.prep.start_at).getTime() - prepNext.lead * 60_000 : null;
   const prepFirst = focus && switching && prepAt !== null && until !== null && prepAt <= new Date(until).getTime() + 60_000;
+  // A scheduled Focus never kicks you out (Kevin, Dec 11, Paper Pa1F): when its time is up the screen stays and asks.
+  // Until he answers, Focus holds on 15 min at a time (never into the next call's buffer) for up to 2 hours.
+  const askKey = `bm-timesup-${startedAt}`;
+  const [askedAt, setAskedAt] = useState<number | null>(null);
+  useEffect(() => { if (!focus) return; const v = Number(sessionStorage.getItem(askKey) ?? 0); if (v) setAskedAt(v); }, [askKey, focus]);
+  const lastUntil = useRef(until);
+  useEffect(() => {
+    if (lastUntil.current === until) return;
+    lastUntil.current = until;
+    ended.current = false;
+  }, [until]);
+  const capped = askedAt != null && now - askedAt > GRACE_CAP_MIN * 60_000;
   useEffect(() => {
     if (left == null || left > 0 || ended.current || prepFirst) return;
     ended.current = true;
-    void autoRefresh("expired").catch(() => null).then((r) => router.push("/brief?back"));
-  }, [left, router, prepFirst]);
+    if (!focus) { void autoRefresh("expired").catch(() => null).then(() => router.push("/brief?back")); return; }
+    const at = askedAt ?? new Date(until!).getTime();
+    if (askedAt == null) { sessionStorage.setItem(askKey, String(at)); setAskedAt(at); }
+    const grace = Date.now() - at > GRACE_CAP_MIN * 60_000 ? null : graceMinutes(meetings, Date.now());
+    if (grace) { const f = new FormData(); f.set("minutes", String(grace)); void keepFocus(f).catch(() => null).then(() => router.refresh()); }
+  }, [left, router, prepFirst, focus, askedAt, askKey, until, meetings]);
+  // Answered with Keep going: the timer runs again to the new end, and the question comes back then.
+  const asking = focus && askedAt != null;
+  const kept = () => { sessionStorage.removeItem(askKey); setAskedAt(null); };
   const timed = (mode === "offline" || mode === "away") && !!untilLabel;
   const MODE = ({ focus: "Focus", away: "Away", offline: "Away", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away";
   const since = new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
@@ -62,7 +82,9 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
       <Scene mode={mode} />
       <div className="g-veil" />
       <div className="g-in">
-        <div className={`g-timer g-tf t-${mode}`}><span>{timerLabel}</span><b>{timer}</b></div>
+        {asking
+          ? <div className={`g-timer g-tf t-${mode} tu-over`}><span>Focus · block ended {new Date(askedAt!).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })}</span><b>0:00</b></div>
+          : <div className={`g-timer g-tf t-${mode}`}><span>{timerLabel}</span><b>{timer}</b></div>}
         {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} />
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
@@ -85,8 +107,9 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
           <p className="g-claude"><span aria-hidden>✦</span> {claudeOn > 0 ? `Claude is on ${claudeOn === 1 ? "1 thing" : `${claudeOn} things`} for you` : "Claude finished what you handed off"}{claudeOn > 0 && claudeDone > 0 ? ` · ${claudeDone} done` : ""} · {claudeStuck > 0 ? `${claudeStuck} couldn't finish, it's in your brief` : "nothing needs you"}. Results wait until {focus ? "focus ends" : "you're back"}.</p>
         ) : null}
         {music ? <MusicLine mode={mode} now={music} /> : null}
+        {asking ? <TimesUp meetings={meetings} now={now} untilLabel={left != null && left > 0 ? untilLabel : null} holding={left != null && left > 0} capped={capped} prepLead={prepNext?.lead ?? null} onKept={kept} /> : null}
         {focus && prepNext ? <PrepSwitch prep={prepNext.prep} lead={prepNext.lead} onSwitchAt={setSwitching} /> : null}
-        <div className="g-acts">
+        {asking ? null : <div className="g-acts">
           <div className="g-pair">
             <HoldButton mode={mode} start={start} stop={stop} />
             <form action={setMode} onSubmit={() => setLeaving(true)}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>
@@ -109,8 +132,8 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
               ) : null}
             </div>
           ) : null}
-        </div>
-        {focus
+        </div>}
+        {asking ? null : focus
           ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
           : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
       </div>

@@ -47,6 +47,15 @@ export async function ask(params: Params, only?: string) {
   throw last;
 }
 
+/** For small writing jobs a person is waiting on (a few steps, a few suggested replies): a quick model, not Opus. */
+export async function askFast(params: Params) {
+  if (process.env.ANTHROPIC_API_KEY) {
+    const model = "claude-haiku-5-5";
+    return { model, msg: await new Anthropic().messages.create({ ...params, model }) };
+  }
+  try { return await ask(params, "anthropic/claude-haiku-5.5"); } catch { return ask(params); }
+}
+
 export async function saveReply(loopId: string, text: string): Promise<{ ok: boolean; placed?: boolean; url?: string }> {
   const body = text.trim();
   if (!body) return { ok: false };

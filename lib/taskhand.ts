@@ -81,6 +81,8 @@ export async function settleTaskLoop(loopId: string) {
 export type TaskHand = {
   key: string; loop_id: string; kind: "claude" | "person"; tone: "working" | "ready" | "waiting" | "asked" | "quiet" | "done" | "failed";
   line: string; dispatch_id: string | null; result_title: string | null;
+  /** Which round of replies this is (1 = the first hand-off; 2+ = Kevin replied, lib/followup.ts). */
+  round: number;
 };
 
 /**
@@ -91,11 +93,11 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
   const db = sql();
   const rows = await db<{
     loop_id: string; task: { id?: string | null; title?: string; source?: string } | null; d_id: string | null; d_status: string | null; d_progress: string | null;
-    d_steps: number | null; d_total: number | null; d_title: string | null; d_plan_title: string | null; d_attached: string | null;
+    d_steps: number | null; d_total: number | null; d_round: number | null; d_title: string | null; d_plan_title: string | null; d_attached: string | null;
     h_state: string | null; h_name: string | null; h_sent: Date | null; h_signal: string | null;
   }[]>`
     select l.id as loop_id, l.context->'task' as task,
-      d.id as d_id, d.status as d_status, d.progress as d_progress, d.steps_done as d_steps, jsonb_array_length(coalesce(d.plan->'steps','[]'::jsonb)) as d_total,
+      d.id as d_id, d.status as d_status, d.progress as d_progress, d.steps_done as d_steps, jsonb_array_length(coalesce(d.plan->'steps','[]'::jsonb)) as d_total, (d.plan->>'round')::int as d_round,
       d.result_title as d_title, d.plan->>'title' as d_plan_title, case when d.plan ? 'task' then coalesce(d.plan->>'attached', 'pending') end as d_attached,
       h.state as h_state, h.person_name as h_name, h.sent_at as h_sent, h.signal as h_signal
     from loops l
@@ -112,8 +114,9 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
     let h: TaskHand | null = null;
     if (r.d_status) {
       const saved = r.d_attached === "done" ? ` · on the task in ${tool}` : r.d_attached === "pending" ? ` · saving it to ${tool}` : "";
-      if (r.d_status === "queued") h = { kind: "claude", tone: "working", line: "Claude starts in a minute" } as TaskHand;
-      else if (r.d_status === "running") h = { kind: "claude", tone: "working", line: `Claude is on it${r.d_progress ? `: ${clip(r.d_progress, 70)}` : ""}${r.d_total ? ` · step ${Math.min((r.d_steps ?? 0) + 1, r.d_total)} of ${r.d_total}` : ""}` } as TaskHand;
+      const again = (r.d_round ?? 1) > 1 ? ` round ${r.d_round}` : " it";
+      if (r.d_status === "queued") h = { kind: "claude", tone: "working", line: (r.d_round ?? 1) > 1 ? `Claude is on round ${r.d_round} · starting in a minute` : "Claude starts in a minute" } as TaskHand;
+      else if (r.d_status === "running") h = { kind: "claude", tone: "working", line: `Claude is on${again}${r.d_progress ? `: ${clip(r.d_progress, 70)}` : ""}${r.d_total ? ` · step ${Math.min((r.d_steps ?? 0) + 1, r.d_total)} of ${r.d_total}` : ""}` } as TaskHand;
       else if (r.d_status === "done") h = { kind: "claude", tone: "ready", line: `Claude's draft is ready · read it${saved}` } as TaskHand;
       else if (r.d_status === "accepted" || r.d_status === "edited") h = { kind: "claude", tone: "done", line: `You kept Claude's draft${saved}` } as TaskHand;
       else if (r.d_status === "failed") h = { kind: "claude", tone: "failed", line: "Claude couldn't finish this one · see why" } as TaskHand;
@@ -126,7 +129,7 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
       else h = { kind: "person", tone: "waiting", line: `With ${who}${r.h_sent ? ` since ${hm(r.h_sent)}` : ""}${r.h_signal ? ` · ${clip(r.h_signal, 50)}` : " · no reply yet"}` } as TaskHand;
     }
     if (!h) continue;
-    const full: TaskHand = { ...h, key: taskKeyOf({ id: r.task.id ?? null, title: r.task.title, source: r.task.source }), loop_id: r.loop_id, dispatch_id: r.d_id, result_title: r.d_title ?? r.d_plan_title };
+    const full: TaskHand = { ...h, key: taskKeyOf({ id: r.task.id ?? null, title: r.task.title, source: r.task.source }), loop_id: r.loop_id, dispatch_id: r.d_id, result_title: r.d_title ?? r.d_plan_title, round: r.d_round ?? 1 };
     if (r.task.id) out[`id:${r.task.id}`] = full;
     out[`t:${r.task.title.trim().toLowerCase()}`] = full;
   }

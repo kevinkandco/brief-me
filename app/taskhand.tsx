@@ -6,9 +6,10 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelFacts, PanelSection } from "./itempanel";
 import { Markdown } from "./mdview";
-import { agentResult, reviewAgentWork, settleTaskLoopAction, taskLoopAction, taskResultAction } from "./actions";
+import { agentResult, replyToClaudeAction, replyIdeasAction, reviewAgentWork, settleTaskLoopAction, taskLoopAction, taskThreadAction } from "./actions";
 import type { AgentResult } from "@/lib/result";
 import type { TaskHand } from "@/lib/taskhand";
+import type { Round } from "@/lib/followup";
 import "./taskhand.css";
 
 /**
@@ -98,7 +99,8 @@ export function TaskHandLine({ hand, task, variant = "line" }: { hand: TaskHand;
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const claude = hand.kind === "claude";
-  const result = claude && (hand.tone === "ready" || hand.tone === "done" || hand.tone === "failed");
+  // A finished round, or a later round still running, opens the thread with Claude; a first hand-off still running opens its plan.
+  const result = claude && (hand.tone === "ready" || hand.tone === "done" || hand.tone === "failed" || (hand.round ?? 1) > 1);
   const body = variant === "row" ? (
     <>
       <span className="th-mark" aria-hidden>{claude ? "✦" : "→"}</span>
@@ -118,29 +120,76 @@ export function TaskHandLine({ hand, task, variant = "line" }: { hand: TaskHand;
   );
 }
 
-type Made = Awaited<ReturnType<typeof taskResultAction>>;
+const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { hour: "numeric", minute: "2-digit" }) : null);
 
-/** What Claude made for a task, read in the panel. Looks good keeps it; nothing here marks the task done. */
+/** One earlier round, folded to a line; tap to read what it made. */
+function EarlierRound({ r }: { r: Round }) {
+  const [open, setOpen] = useState(false);
+  const [doc, setDoc] = useState<AgentResult | null | undefined>(undefined);
+  const toggle = () => {
+    setOpen(!open);
+    if (doc === undefined) agentResult(r.id).then(setDoc).catch(() => setDoc(null));
+  };
+  return (
+    <div className={`th-round${open ? " on" : ""}`}>
+      {r.reply ? <p className="th-you">{r.reply}</p> : null}
+      <button type="button" className="th-fold" aria-expanded={open} onClick={toggle}>
+        <span><i aria-hidden>✦</i> {r.status === "failed" ? "Couldn't finish" : (r.result_title ?? r.title)}{hm(r.finished_at) ? ` · ${hm(r.finished_at)}` : ""}</span><b aria-hidden>›</b>
+      </button>
+      {open ? (doc === undefined ? <p className="ip-note" aria-busy="true">Opening it…</p>
+        : doc?.md ? <article className="ip-doc"><Markdown md={doc.md} /></article>
+          : <p className="ip-note">{r.result ?? r.error ?? "Nothing saved from this round."}</p>) : null}
+    </div>
+  );
+}
+
+/**
+ * What Claude made for a task, read in the panel, and the thread with Claude (Paper "Follow up on a hand-off (Dec 11)", Pa1C).
+ * Reply to Claude starts the next round right away with what this one made; earlier rounds fold to a line.
+ * Looks good keeps the newest round; nothing here marks the task done.
+ */
 export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; task: TaskLike; onClose: () => void }) {
   const router = useRouter();
-  const [d, setD] = useState<Made | undefined>(undefined);
+  const [rounds, setRounds] = useState<Round[] | null | undefined>(undefined);
   const [doc, setDoc] = useState<AgentResult | null | undefined>(undefined);
+  const [ideas, setIdeas] = useState<string[]>([]);
+  const [text, setText] = useState("");
+  const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
+  const docFor = useRef<string | null>(null);
+  const load = () => taskThreadAction(loopId).then((x) => setRounds(x)).catch(() => setRounds(null));
+  useEffect(() => { void load(); }, [loopId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const d = rounds?.length ? rounds[rounds.length - 1] : null;
+  const working = d?.status === "queued" || d?.status === "running";
+  // Read the newest round's result once it's back; ask for a few suggested replies.
   useEffect(() => {
-    let on = true;
-    taskResultAction(loopId).then((x) => {
-      if (!on) return;
-      setD(x);
-      if (x?.status !== "failed" && x?.id) agentResult(x.id).then((r) => on && setDoc(r)).catch(() => on && setDoc(null));
-      else setDoc(null);
-    }).catch(() => on && setD(null));
-    return () => { on = false; };
-  }, [loopId]);
+    if (!d || working || d.status === "failed" || docFor.current === d.id) return;
+    docFor.current = d.id;
+    setDoc(undefined);
+    agentResult(d.id).then(setDoc).catch(() => setDoc(null));
+    if (d.status === "done") replyIdeasAction(d.id).then(setIdeas).catch(() => setIdeas([]));
+  }, [d?.id, d?.status, working]); // eslint-disable-line react-hooks/exhaustive-deps
+  // While Claude works, check back every 20 seconds.
+  useEffect(() => {
+    if (!working) return;
+    const t = window.setInterval(() => { void load(); }, 20000);
+    return () => window.clearInterval(t);
+  }, [working, loopId]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const verdict = (v: "accepted" | "edited" | "rejected") => d && start(async () => { await reviewAgentWork(d.id, v); router.refresh(); onClose(); });
+  const send = (words: string) => {
+    if (!d || !words.trim()) return;
+    setErr(null);
+    start(async () => {
+      const r = await replyToClaudeAction(d.id, words);
+      if (!r.ok) { setErr(r.error); return; }
+      setText(""); setIdeas([]); docFor.current = null;
+      await load();
+      router.refresh();
+    });
+  };
   const t = tool(task.source);
-  const attached = d?.plan?.attached === "done" ? `Saved to the task in ${t} ✓` : d?.plan?.task ? `Saving it to the task in ${t}…` : null;
-  const at = d?.finished_at ? new Date(d.finished_at).toLocaleString("en-US", { hour: "numeric", minute: "2-digit" }) : null;
-  if (d === undefined) {
+  if (rounds === undefined) {
     return <ItemPanel onClose={onClose} eyebrow="Claude did this" title={task.title} label={task.title}><p className="ip-note" aria-busy="true">Opening it…</p></ItemPanel>;
   }
   if (!d) {
@@ -148,33 +197,72 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
   }
   const failed = d.status === "failed";
   const kept = d.status === "accepted" || d.status === "edited";
+  const earlier = rounds!.slice(0, -1);
+  const attached = d.plan?.attached === "done" ? `Saved to the task in ${t} ✓` : d.plan?.task && !working && !failed ? `Saving it to the task in ${t}…` : null;
+  const at = hm(working ? d.created_at : d.finished_at);
+  const replyBox = working || kept ? null : (
+    <form className="th-reply" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+      {ideas.length && !text ? (
+        <div className="th-ideas">{ideas.map((x) => <button key={x} type="button" disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
+      ) : null}
+      <div className="th-box">
+        <textarea rows={1} value={text} placeholder="Reply to Claude…" aria-label="Reply to Claude" disabled={busy}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
+        <button type="submit" aria-label="Send to Claude" disabled={busy || !text.trim()}>↑</button>
+      </div>
+      {err ? <p className="ip-note th-err">{err}</p> : null}
+    </form>
+  );
   return (
     <ItemPanel
       onClose={onClose}
       label={task.title}
-      eyebrow={[failed ? "Claude couldn't finish" : "Claude did this", at].filter(Boolean).join(" · ")}
-      title={doc?.title ?? d.result_title ?? d.plan?.title ?? task.title}
-      lede={<>On: {task.title}{attached && !failed ? <> · <span className="th-saved">{attached}</span></> : null}</>}
+      eyebrow={[working ? "Claude is on it" : failed ? "Claude couldn't finish" : "Claude did this", at].filter(Boolean).join(" · ")}
+      title={working ? (rounds![0].result_title ?? rounds![0].title) : (doc?.title ?? d.result_title ?? d.title ?? task.title)}
+      lede={<>On: {task.title}{attached ? <> · <span className="th-saved">{attached}</span></> : null}</>}
       openHref={d.result_url ?? task.url}
       openLabel={d.result_url ? "Open the original" : `Open in ${t}`}
-      footer={failed || kept ? null : (
-        <>
-          <button type="button" className="primary" disabled={busy} onClick={() => verdict("accepted")}>Looks good</button>
-          <button type="button" disabled={busy} onClick={() => verdict("edited")}>I changed it</button>
-          <button type="button" className="ghost" disabled={busy} onClick={() => verdict("rejected")}>Throw it out</button>
-        </>
+      footer={working ? null : (
+        <div className="th-foot-col">
+          {replyBox}
+          {failed || kept ? null : (
+            <div className="th-verdicts">
+              <button type="button" className="primary" disabled={busy} onClick={() => verdict("accepted")}>Looks good</button>
+              <button type="button" disabled={busy} onClick={() => verdict("edited")}>I changed it</button>
+              <button type="button" className="ghost" disabled={busy} onClick={() => verdict("rejected")}>Throw it out</button>
+            </div>
+          )}
+        </div>
       )}
     >
-      {failed ? <PanelFacts rows={[["Why", d.error ?? "It didn't say.", true]]} /> : <PanelFacts rows={[["Your part", d.user_part, true]]} />}
-      {failed ? null : doc === undefined ? <PanelSection label="What it wrote" rule><p className="ip-note" aria-busy="true">Opening it…</p></PanelSection>
-        : doc?.md ? <PanelSection label="What it wrote" rule><article className="ip-doc"><Markdown md={doc.md} /></article></PanelSection>
-          : <PanelSection label="What it wrote" rule><p className="ip-note">{d.result ?? "No copy yet. The next check-in reads it and puts it here."}</p></PanelSection>}
-      {d.plan?.steps?.length ? (
-        <PanelSection label="What it did" rule>
-          <ul className="agent-steps">{d.plan.steps.map((s, i) => <li key={i} className={d.steps_done == null || i < d.steps_done ? "ok" : ""}>{s}</li>)}</ul>
-        </PanelSection>
-      ) : null}
-      <p className="ip-note th-foot">{kept ? `You kept this. It's on the task in ${t}.` : `Looks good keeps it on the task. It doesn't mark the task done; that's still your check.`}</p>
+      {earlier.length ? <div className="th-thread">{earlier.map((r) => <EarlierRound key={r.id} r={r} />)}</div> : null}
+      {d.reply ? <p className="th-you">{d.reply}</p> : null}
+      {working ? (
+        <section className="th-claude">
+          <p><i aria-hidden>✦</i> {d.doing ?? "On it."}</p>
+          {d.steps.length ? (
+            <ul className="th-live">{d.steps.map((s, i) => {
+              const n = d.steps_done ?? 0;
+              return <li key={i} className={i < n ? "ok" : i === n && d.status === "running" ? "now" : ""}>{i === n && d.status === "running" && d.progress ? d.progress : s}</li>;
+            })}</ul>
+          ) : null}
+          <p className="ip-note">You can close this. It shows under the task when it&apos;s back, and stays out of your way until then.</p>
+        </section>
+      ) : (
+        <>
+          {failed ? <PanelFacts rows={[["Why", d.error ?? "It didn't say.", true]]} /> : <PanelFacts rows={[["Your part", d.user_part, true]]} />}
+          {failed ? null : doc === undefined ? <PanelSection label="What it wrote" rule><p className="ip-note" aria-busy="true">Opening it…</p></PanelSection>
+            : doc?.md ? <PanelSection label="What it wrote" rule><article className="ip-doc"><Markdown md={doc.md} /></article></PanelSection>
+              : <PanelSection label="What it wrote" rule><p className="ip-note">{d.result ?? "No copy yet. The next check-in reads it and puts it here."}</p></PanelSection>}
+          {d.steps.length ? (
+            <PanelSection label="What it did" rule>
+              <ul className="agent-steps">{d.steps.map((s, i) => <li key={i} className={d.steps_done == null || i < d.steps_done ? "ok" : ""}>{s}</li>)}</ul>
+            </PanelSection>
+          ) : null}
+          <p className="ip-note th-foot">{kept ? `You kept this. It's on the task in ${t}.` : `Reply to have Claude do more on it. Looks good keeps it on the task; it doesn't mark the task done.`}</p>
+        </>
+      )}
     </ItemPanel>
   );
 }

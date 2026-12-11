@@ -961,6 +961,28 @@ export async function taskResultAction(loopId: string) {
   return { ...d, finished_at: d.finished_at ? new Date(d.finished_at).toISOString() : null };
 }
 
+/** Every round of Claude's work on a task, oldest first (lib/followup.ts). */
+export async function taskThreadAction(loopId: string) {
+  const { roundsFor } = await import("@/lib/followup");
+  try { return await roundsFor(loopId); } catch { return null; }
+}
+
+/** Kevin replied to Claude on a finished round: the next round starts now with what the last one made. */
+export async function replyToClaudeAction(prevId: string, text: string) {
+  const { followUp } = await import("@/lib/followup");
+  try {
+    const r = await followUp(prevId, text);
+    revalidatePath("/");
+    return r;
+  } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** Short replies Kevin might send under a finished round. */
+export async function replyIdeasAction(dispatchId: string) {
+  const { replyIdeas } = await import("@/lib/followup");
+  try { return await replyIdeas(dispatchId); } catch { return []; }
+}
+
 /** Step away sheet: the few tasks Claude could move while you're out (lib/awaybatch.ts). */
 export async function awaySuggestAction() {
   const { awaySuggest } = await import("@/lib/awaybatch");

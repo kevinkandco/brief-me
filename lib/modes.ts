@@ -79,7 +79,7 @@ export async function callAfter(until: Date): Promise<CalEvent | null> {
 
 // ---- What you're working on -------------------------------------------------------------------------
 
-export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null; project?: string | null };
+export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null; project?: string | null; rolled?: number | null };
 export type Working = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; at: string; done?: string[]; owns?: string[] };
 
 const SOURCE: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", sunsama: "Sunsama", calendar: "Calendar", claude: "Claude", capture: "You said" };
@@ -105,7 +105,7 @@ export async function focusPicks(minutes: number | null): Promise<Pick[]> {
         if (picks.length >= 3) break;
         seen.add(t.title.toLowerCase());
         const why = [(t.rolled_over_days ?? 0) >= 3 ? `Rolled over ${t.rolled_over_days} days.` : null, t.objective ? `Part of ${t.objective}.` : null].filter(Boolean).join(" ") || null;
-        picks.push({ key: `task:${t.id ?? t.title}`, title: t.title, why, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null, project: t.project ?? null });
+        picks.push({ key: `task:${t.id ?? t.title}`, title: t.title, why, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null, project: t.project ?? null, rolled: t.rolled_over_days ?? null });
       }
     }
   }
@@ -134,7 +134,7 @@ export async function todayRest(picks: Pick[], limit = 20): Promise<{ rest: Pick
       if (t.done || !t.title || seen.has(t.title.toLowerCase())) continue;
       seen.add(t.title.toLowerCase());
       source ??= srcName(plan.source);
-      all.push({ key: `task:${t.id ?? t.title}`, title: t.title, why: null, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null });
+      all.push({ key: `task:${t.id ?? t.title}`, title: t.title, why: null, source: srcName(plan.source), url: t.url ?? null, minutes: t.minutes_planned ?? null, project: t.project ?? null, rolled: t.rolled_over_days ?? null });
     }
   }
   return { rest: all.slice(0, limit), more: Math.max(0, all.length - limit), source };

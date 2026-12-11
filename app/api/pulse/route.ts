@@ -1,5 +1,6 @@
 import { sql, USER_ID, getProfile, activeMode, type BriefSchedule } from "@/lib/db";
 import { heartbeat, fmtTime } from "@/lib/away";
+import { calendarWhileAway } from "@/lib/calendar";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,18 @@ export async function GET() {
   const [drop] = await db<{ id: string; kind: string; created_at: Date; chars: number }[]>`
     select id, kind, created_at, coalesce(length(spoken_text), length(body_md), 0)::int as chars from briefs
     where user_id = ${USER_ID} and created_at > now() - interval '3 hours' order by created_at desc limit 1`.catch(() => []);
+  // The one thing that needs Kevin most, in the same order as triage, so a widget can name it instead of counting.
+  const [top] = (n?.n ?? 0) > 0 ? await db<{ id: string; title: string; counterparty: string | null; urgency: string }[]>`
+    select id, title, counterparty, urgency from loops where user_id = ${USER_ID} and kind <> 'they_owe'
+    and (status = 'open' or (status = 'snoozed' and snooze_until <= now())) and coalesce(context->>'ahead','') = ''
+    order by case urgency when 'now' then 0 when 'today' then 1 else 2 end, due_at nulls last, first_seen_at limit 1`.catch(() => []) : [];
+  // Next meeting with other people in the next 12 hours (the calendar read is cached, so polling stays cheap).
+  const now = new Date();
+  const cal = await Promise.race([
+    calendarWhileAway(new Date(now.getTime() - 60 * 60_000), new Date(now.getTime() + 12 * 3600_000)).catch(() => null),
+    new Promise<null>((r) => setTimeout(() => r(null), 2500)),
+  ]);
+  const meet = cal?.events.find((e) => !e.allDay && e.kind === "meeting" && (e.start > now || (e.end && e.end > now && e.start <= now)));
   const needs = n?.n ?? 0;
   const urgent = n?.urgent ?? 0;
   // Today's check-ins (Pacific day), for the heartbeat strip. Live 1-min polls and open-checks aren't check-ins.
@@ -87,6 +100,12 @@ export async function GET() {
     check_late: beat?.late ?? false,
     next_brief: brief,
     brief_drop: drop ? { id: drop.id, kind: drop.kind, at: drop.created_at, label: fmtTime(drop.created_at), minutes: Math.max(1, Math.round(drop.chars / 900)) } : null,
+    // What a glanceable surface can say in words. Titles only, never counts.
+    top: top ? { title: top.title, who: top.counterparty, urgency: top.urgency, path: `/?item=${top.id}` } : null,
+    next_meeting: meet ? {
+      title: meet.title, at: meet.start, end: meet.end, label: fmtTime(meet.start), people: meet.people ?? [],
+      now: meet.start <= now, in_min: Math.round((meet.start.getTime() - now.getTime()) / 60_000),
+    } : null,
     away,
     mode: profile ? activeMode(profile) : null,
     // Ready-made short strings for tiny surfaces (lock screen), Pacific time.

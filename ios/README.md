@@ -2,10 +2,15 @@
 
 `BriefMeWidget.js` runs in [Scriptable](https://scriptable.app). It reads `/api/pulse` and shows a calm state
 (no counts): **All calm**, **Worth a look**, **Needs you now**, or **Your brief is in** for a few hours after a brief is written.
+Under it, in words: the one thing that needs you (when something does) and your next meeting in the next 12 hours.
 The Brief Me signal tile lights its one dot when something's worth a look.
 
-Sizes: lock screen rectangular, circular, inline; home screen small and medium (medium adds today's check-in heartbeat).
-Tap opens `/brief` for a fresh brief, `/triage` when something waits, `/` otherwise.
+Sizes: lock screen rectangular, circular, inline; home screen small and medium (medium adds today's check-in heartbeat when there's room).
+
+**Tap** opens the Brief Me Home Screen app through `webapp://hey.brief-me.app/`. iOS opens the app on its start page
+(it drops any path). If that link fails on your iOS version, set the widget Parameter to `safari` to open the brief or triage in Safari.
+
+**Widget Parameter** (comma-separated): `safari`, `private` (lock screen hides item and meeting names), `capture`.
 
 Preview without a phone: `node ios/preview/build.js ios/BriefMeWidget.js /tmp/p.html` and open it in a browser
 (it shims just enough of the Scriptable API to render every size and state).

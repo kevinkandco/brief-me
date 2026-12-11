@@ -992,6 +992,22 @@ export async function replyIdeasAction(dispatchId: string) {
   try { return await replyIdeas(dispatchId); } catch { return []; }
 }
 
+/** Done on a Claude hand-off: closes it here and learns from the replies (no grading). */
+export async function finishThreadAction(dispatchId: string) {
+  const { finishThread } = await import("@/lib/followup");
+  try { const r = await finishThread(dispatchId); revalidatePath("/"); return r; } catch { return { ok: false as const, error: "Couldn't close it. Try again." }; }
+}
+
+export async function undoDoneAction(dispatchId: string) {
+  const { undoDone } = await import("@/lib/followup");
+  try { const r = await undoDone(dispatchId); revalidatePath("/"); return r; } catch { return { ok: false as const }; }
+}
+
+export async function answerLessonAction(dispatchId: string, right: boolean, words?: string) {
+  const { answerLesson } = await import("@/lib/followup");
+  try { return await answerLesson(dispatchId, right, words); } catch { return { ok: false as const }; }
+}
+
 /** Step away sheet: the few tasks Claude could move while you're out (lib/awaybatch.ts). */
 export async function awaySuggestAction() {
   const { awaySuggest } = await import("@/lib/awaybatch");

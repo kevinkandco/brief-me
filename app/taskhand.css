@@ -79,3 +79,18 @@ html[data-theme=dark] .th-you{background:rgba(32,108,107,.25)}
 .th-box button{all:unset;box-sizing:border-box;cursor:pointer;flex:none;width:28px;height:28px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-size:14px;background:var(--green);color:#fff}
 .th-box button:disabled{cursor:default;background:var(--line2);color:var(--faint)}
 .th-err{color:var(--hi)}
+/* Reply until done (Pa1C E/F): one quiet Done, Undo, what Brief Me learned. */
+.th-verdicts{flex-wrap:nowrap;gap:12px}
+.th-verdicts>button{flex-shrink:0;white-space:nowrap;padding:7px 14px;font-size:13.5px;background:none;color:var(--sub);border:1px solid var(--line2);box-shadow:none}
+.th-verdicts>button:hover{color:var(--ink);background:var(--mint2)}
+.th-verdicts>.ip-note{margin:0;font-size:12.5px;line-height:16px;color:var(--faint)}
+.th-donebar{display:flex;justify-content:space-between;gap:12px;margin:0;font-size:12.5px;line-height:16px;color:var(--faint)}
+.th-link{all:unset;cursor:pointer;color:var(--sub)}
+.th-link:hover{color:var(--ink);text-decoration:underline}
+.th-link.ok{color:var(--green)}
+.th-lesson{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:14px;background:var(--mint2);border:1px solid var(--line)}
+.th-lesson p{margin:0;font-size:14px;line-height:21px;color:var(--sub)}
+.th-lesson .th-lesson-k{font-family:var(--mono,"JetBrains Mono",monospace);font-size:11px;line-height:14px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.th-lesson .th-lesson-a{display:flex;gap:14px;font-size:13px;line-height:16px}
+.th-lesson-fix{display:flex;flex-direction:column;gap:8px;margin:0}
+.th-lesson-fix textarea{all:unset;box-sizing:border-box;width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--line2);font-size:14px;line-height:20px;color:var(--ink);field-sizing:content}

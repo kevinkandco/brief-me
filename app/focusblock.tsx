@@ -46,7 +46,7 @@ export function claudeState(r: BlockRow): { head: string; sub: string; act: stri
   }
   if (h.tone === "ready") return { head: "Claude's draft is ready", sub: `Draft ready${h.result_title ? ` · ${h.result_title}` : ""}`, act: "Read", tone: "ready" };
   if (h.tone === "failed") return { head: "Claude couldn't finish this", sub: "Couldn't finish · see why", act: "See why", tone: "failed" };
-  return { head: "You kept Claude's draft", sub: `You kept the draft${h.result_title ? ` · ${h.result_title}` : ""}`, act: "Open", tone: "kept" };
+  return { head: "Done with Claude", sub: `Done${h.result_title ? ` · ${h.result_title}` : ""}`, act: "Open", tone: "kept" };
 }
 
 const Check = () => (

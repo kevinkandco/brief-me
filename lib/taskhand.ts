@@ -135,7 +135,7 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
       if (r.d_status === "queued") h = { kind: "claude", tone: "working", line: (r.d_round ?? 1) > 1 ? `Claude is on round ${r.d_round} · starting in a minute` : "Claude starts in a minute" } as TaskHand;
       else if (r.d_status === "running") h = { kind: "claude", tone: "working", line: `Claude is on${again}${r.d_progress ? `: ${clip(r.d_progress, 70)}` : ""}${r.d_total ? ` · step ${Math.min((r.d_steps ?? 0) + 1, r.d_total)} of ${r.d_total}` : ""}` } as TaskHand;
       else if (r.d_status === "done") h = { kind: "claude", tone: "ready", line: `Claude's draft is ready · read it${saved}` } as TaskHand;
-      else if (r.d_status === "accepted" || r.d_status === "edited") h = { kind: "claude", tone: "done", line: `You kept Claude's draft${saved}` } as TaskHand;
+      else if (r.d_status === "accepted" || r.d_status === "edited") h = { kind: "claude", tone: "done", line: `Done with Claude${saved}` } as TaskHand;
       else if (r.d_status === "failed") h = { kind: "claude", tone: "failed", line: "Claude couldn't finish this one · see why" } as TaskHand;
     }
     if (!h && r.h_state && r.h_name) {

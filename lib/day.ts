@@ -38,8 +38,12 @@ export async function dayShape(now = new Date()): Promise<DayShape | null> {
   if (t > workEnd - 30 * 60_000) return null;
   const { events, source } = await calendarWhileAway(new Date(workStart), new Date(at(now, "20:00"))).catch(() => ({ events: [], source: "none" as const }));
   if (source !== "google") return null;
+  // Events Kevin said don't block him (or hid) count as free time.
+  const { eventMarks, markOf } = await import("./eventmarks");
+  const marks = await eventMarks();
   const blocks: Block[] = events
     .filter((e) => !e.allDay && e.kind !== "place" && e.kind !== "ooo" && e.end)
+    .filter((e) => !markOf(marks, e.title, e.start.getTime()))
     .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, kind: TRAVEL.test(e.title) ? "travel" as const : "busy" as const }))
     .filter((b) => b.end > workStart && b.end - b.start < 6 * 3600_000)
     .sort((a, b) => a.start - b.start);

@@ -1,6 +1,6 @@
 import { sql, USER_ID, getProfile, activeMode } from "./db";
 import { accessToken } from "./gmail";
-import { forgetCalendar } from "./calendar";
+import { forgetCalendar, type EvDetail } from "./calendar";
 import { dayShape, hm, hmFull, type DayShape } from "./day";
 import { focusPicks, type Pick } from "./modes";
 
@@ -249,7 +249,7 @@ export const fmtRange = (s: number, e: number) => `${hm(s)}–${hm(e)}`;
 // ---- One day as rows (home's "Rest of today" and the Calendar page) ------------------------------------
 
 export type DayRow =
-  | { kind: "meeting"; start: number; end: number; title: string; people: string[]; past: boolean; free?: boolean }
+  | { kind: "meeting"; start: number; end: number; title: string; people: string[]; past: boolean; free?: boolean; location: string | null; detail?: EvDetail }
   | { kind: "block"; start: number; end: number; held: Held; past: boolean }
   | { kind: "suggest"; start: number; end: number; s: Suggestion; past: false };
 
@@ -300,7 +300,7 @@ export async function calendarDay(now = new Date(), ymd?: string) {
     // "Doesn't block me" keeps the row (faded, its time counts as free); "Hide it" drops it from Brief Me.
     const mk = markOf(marks, e.title, s);
     if (mk?.how === "hide") { hidden.push({ title: e.title, start: s, every: mk.every }); continue; }
-    rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t, ...(mk?.how === "free" ? { free: true } : {}) });
+    rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t, location: e.location, detail: e.detail, ...(mk?.how === "free" ? { free: true } : {}) });
   }
   for (const h of held) rows.push({ kind: "block", start: new Date(h.start).getTime(), end: new Date(h.end).getTime(), held: h, past: false });
   for (const s of plan?.suggestions ?? []) rows.push({ kind: "suggest", start: s.start, end: s.end, s, past: false });
@@ -321,7 +321,7 @@ export async function calendarDay(now = new Date(), ymd?: string) {
   return { rows, hidden, tomorrowLine, connected: evs.source === "google", canWrite: plan?.canWrite ?? false, shape: plan?.shape ?? null, day, isToday, isPast };
 }
 
-export type WeekDay = { ymd: string; meetings: { start: number; end: number; title: string; people: string[]; past: boolean }[]; held: Held[]; openMin: number };
+export type WeekDay = { ymd: string; meetings: { start: number; end: number; title: string; people: string[]; past: boolean; location: string | null; detail?: EvDetail }[]; held: Held[]; openMin: number };
 
 /** Monday to Sunday around `ymd`: meetings and held blocks per day, plus open time in the workday (8–6). */
 export async function calendarWeek(now = new Date(), ymd?: string) {
@@ -349,7 +349,7 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
       .filter((e) => !e.allDay && e.kind !== "ooo" && e.kind !== "place" && e.end && ymdOf(e.start.getTime()) === d)
       .filter((e) => !mine.some((h) => Math.abs(new Date(h.start).getTime() - e.start.getTime()) < 60_000) && !/^(Focus(:|$)|Away(,|:))/.test(e.title))
       .filter((e) => markOf(marks, e.title, e.start.getTime())?.how !== "hide")
-      .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t }))
+      .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t, location: e.location, detail: e.detail }))
       .sort((a, b) => a.start - b.start);
     const ws = new Date(`${d}T08:00:00${offsetOf(d)}`).getTime(), we = new Date(`${d}T18:00:00${offsetOf(d)}`).getTime();
     const busy = [...meetings.map((m) => [m.start, m.end]), ...mine.map((h) => [new Date(h.start).getTime(), new Date(h.end).getTime()])]

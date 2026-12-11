@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { EventFromQuery } from "./eventpanel";
+import { evKey } from "@/lib/evkey";
 import { PrepFromQuery } from "./prep";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -203,11 +205,11 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                   roomEnd={rest.slice(i + 1).find((x) => x.kind !== "suggest" && !(x.kind === "meeting" && x.free))?.start ?? r.end}
                   h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
               ) : (
-                <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}${r.kind === "suggest" ? ` m-${r.s.mode}-s` : ""}${r.kind === "meeting" && r.free ? " is-free" : ""}`}>
+                <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}${r.kind === "suggest" ? ` m-${r.s.mode}-s` : ""}${r.kind === "meeting" && r.free ? " is-free" : ""}`} data-ev={r.kind === "meeting" ? evKey(r) : undefined}>
                   <span className="tm">{listTime(r.start)}</span>
                   <span className="ty"><Icon name={r.kind === "meeting" ? "calendar" : "free"} size={14} /></span>
                   {r.kind === "meeting" ? (
-                    <span className="tx"><b>{r.title}</b>{r.free ? <span className="n"> · doesn&apos;t block you</span> : r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new && !r.free ? <Link className="h2-prep" href={`/?prep=${pp.id}`} scroll={false}> · Prep ready</Link> : null; })()}</span>
+                    <Link className="tx ev-open" href={`/?ev=${encodeURIComponent(evKey(r))}`} scroll={false}><b>{r.title}</b>{r.free ? <span className="n"> · doesn&apos;t block you</span> : r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new && !r.free ? <span className="h2-prep"> · Prep ready</span> : null; })()}</Link>
                   ) : (
                     <span className="tx"><b>{r.s.title}</b><span className="n"> — {r.s.detail}</span></span>
                   )}
@@ -225,6 +227,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         triage={n ? { total: n, urgent: urgentN, urgentLabel: nextMeeting ? `The ${urgentN} before ${hmFull(nextMeeting.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null} />
       {vapidKey ? <div style={{ marginTop: 16, marginBottom: 96 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
       <Suspense fallback={null}><PrepFromQuery preps={todayPreps} /></Suspense>
+      <Suspense fallback={null}><EventFromQuery preps={todayPreps} events={rest.flatMap((r) => (r.kind === "meeting" ? [{ key: evKey(r), title: r.title, start: r.start, end: r.end, location: r.location, people: r.people, detail: r.detail }] : []))} /></Suspense>
     </main>
   );
 }

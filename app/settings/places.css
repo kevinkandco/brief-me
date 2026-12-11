@@ -1,0 +1,26 @@
+/* Settings › Where Claude works (Paper Pa1A, F) */
+.pl-list{list-style:none;margin:0;padding:0}
+.pl-row{border-bottom:1px solid var(--line)}
+.pl-row:last-child{border-bottom:0}
+.pl-main{display:flex;align-items:flex-start;gap:12px;padding:11px 2px}
+.pl-t{width:150px;flex-shrink:0;display:flex;flex-direction:column;gap:2px}
+.pl-t b{font-size:14px;line-height:18px;font-weight:500;color:var(--ink)}
+.pl-t small{font-size:12px;line-height:16px;color:var(--mute)}
+.pl-chips{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px}
+.pl-chips i{font-style:normal;font-size:12px;line-height:16px;color:var(--sub);background:var(--mint2);border-radius:6px;padding:3px 8px}
+.pl-edit{all:unset;cursor:pointer;font-size:12.5px;color:var(--mute);padding:2px 0}
+.pl-edit:hover{color:var(--ink)}
+.pl-form{display:flex;flex-direction:column;gap:12px;padding:4px 2px 16px}
+.pl-form label,.pl-reads{display:flex;flex-direction:column;gap:5px}
+.pl-form label>span,.pl-reads>span{font-size:12px;color:var(--mute)}
+.pl-form input,.pl-form select{font:inherit;font-size:13.5px;color:var(--ink);background:transparent;border:1px solid var(--line2);border-radius:8px;padding:7px 10px}
+.pl-form input:focus,.pl-form select:focus{outline:none;border-color:var(--faint)}
+.pl-form small{font-size:12px;line-height:16px;color:var(--faint)}
+.pl-reads div{display:flex;flex-wrap:wrap;gap:6px}
+.pl-reads button{all:unset;cursor:pointer;font-size:12px;line-height:16px;padding:4px 10px;border-radius:999px;border:1px solid var(--line2);color:var(--mute)}
+.pl-reads button[aria-pressed=true]{color:var(--ink);border-color:var(--faint);background:var(--mint2)}
+.pl-btns{display:flex;gap:8px}
+.pl-add{margin-top:10px;font-size:13px}
+.pl-else,.pl-foot{margin:0;font-size:13px;line-height:19px;color:var(--sub)}
+.pl-foot{font-size:12px;color:var(--mute)}
+@media (max-width:520px){.pl-main{flex-wrap:wrap}.pl-t{width:100%}}

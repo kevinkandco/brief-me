@@ -48,7 +48,7 @@ export async function loopForTask(ref: TaskRef): Promise<{ ok: true; loopId: str
     t?.rolled_over_days ? `Rolled over ${t.rolled_over_days} days` : null,
     ...(t?.linked ?? []).map((l) => `Linked ${l.kind}: ${l.title ?? ""} ${l.url ?? ""}`.trim()),
   ].filter(Boolean).join("\n") || null;
-  const task = { source, id: t?.id ?? id, title, url, minutes: t?.minutes_planned ?? ref.minutes ?? null };
+  const task = { source, id: t?.id ?? id, title, url, minutes: t?.minutes_planned ?? ref.minutes ?? null, project: t?.project ?? null };
   const db = sql();
   const [row] = await db<{ id: string }[]>`
     insert into loops (user_id, dedupe_key, kind, title, why, summary, source, source_url, urgency, status, snooze_until, context)

@@ -1802,6 +1802,16 @@ p.pend button.link{all:unset;cursor:pointer;color:var(--green);font-weight:600}
 .ho-steps{margin:0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:6px;font-size:14.5px;line-height:21px;color:var(--sub)}
 .ho-steps li::marker{color:var(--faint)}
 .ho-faint{margin:0;font-size:13px;line-height:18px;color:var(--faint)}
+.ho-where-l{margin:0 0 4px;font-size:14px;line-height:20px;color:var(--ink)}
+.ho-where .ho-faint a{color:inherit;text-decoration:underline}
+.ho-pick{margin-top:8px;border:1px solid var(--line2);border-radius:10px;padding:4px;display:flex;flex-direction:column;background:var(--card)}
+.ho-pick button{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:1px;padding:8px 10px;border-radius:7px}
+.ho-pick button:hover,.ho-pick button[aria-selected=true]{background:rgba(0,0,0,.05)}
+html[data-theme=dark] .ho-pick button:hover,html[data-theme=dark] .ho-pick button[aria-selected=true]{background:rgba(255,255,255,.06)}
+.ho-pick b{font-size:13.5px;font-weight:500;color:var(--ink)}
+.ho-pick small{font-size:12px;color:var(--mute)}
+.ho-keep{display:flex;align-items:center;gap:8px;padding:9px 10px 6px;border-top:1px solid var(--line);margin-top:4px;font-size:12.5px;color:var(--mute)}
+.ho-keep input{margin:0}
 .ho-src{list-style:none;margin:0;padding:0}
 .ho-src li{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
 .ho-src li.off .ho-src-t{opacity:.45}

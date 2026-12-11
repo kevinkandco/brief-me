@@ -3,6 +3,7 @@ import { ask } from "./reply";
 import { guessCategory } from "./firewall";
 import { listKnowledge, matcher, type Known } from "./knowledge";
 import { loadOriginal } from "./original";
+import { placeFor, placeLine, type PlaceUse } from "./places";
 
 /**
  * Handing an item to Claude Code. Kevin (Dec 9): "give it more context, tell it what to do,
@@ -28,10 +29,12 @@ export type Plan = {
   origin: "menu" | "checkin";
   planned_at: string;
   /** A task from the user's task tool (lib/taskhand.ts): the result is attached back to it. */
-  task?: { source?: string; id?: string | null; title?: string; url?: string | null } | null;
+  task?: { source?: string; id?: string | null; title?: string; url?: string | null; project?: string | null } | null;
   attached?: "pending" | "done" | null;
   /** Handed off in a batch before stepping away (lib/awaybatch.ts): Kevin isn't around to answer. */
   batch?: "away" | null;
+  /** Where it works (lib/places.ts): project, cloud or Mac folder, repo, connectors. */
+  place?: PlaceUse | null;
   batch_at?: string;
 };
 
@@ -53,7 +56,7 @@ function repoIn(text: string | null | undefined): string[] {
 }
 
 /** Everything Brief Me knows that bears on this item, each as a line Kevin can drop. */
-export async function gatherSources(loopId: string): Promise<{ loop: LoopRow; sources: Source[]; repos: string[] } | null> {
+export async function gatherSources(loopId: string): Promise<{ loop: LoopRow; sources: Source[]; repos: string[]; place: PlaceUse } | null> {
   const db = sql();
   const [loop] = await db<LoopRow[]>`
     select id, title, summary, why, counterparty, source, source_url, dedupe_key, draft_text, context, first_seen_at
@@ -135,14 +138,18 @@ export async function gatherSources(loopId: string): Promise<{ loop: LoopRow; so
     sources.push({ key: `earlier:${i}`, label: `An earlier try (${how})`, detail: day(e.created_at), text: `Earlier agent try, ${how}: ${e.result ?? e.error ?? "no note"}`, on: true });
   }
 
-  // Repos: any named in the item, then ones agents worked in before. Claude picks one or none.
-  const repos = [
+  // Where it works (Settings › Claude, lib/places.ts): the project the item belongs to decides the repo.
+  // A project with no repo (Personal) never gets one; an item in no project only gets a repo it links to itself.
+  // Past hand-offs' repos are no longer a fallback: that's how personal tasks ended up in the Brief Me folder.
+  const linked = [...new Set([
     ...repoIn(loop.source_url), ...repoIn(typeof c.artifact === "string" ? c.artifact : JSON.stringify(c.artifact ?? "")),
-    ...repoIn(loop.summary), ...repoIn(original?.text), ...known.flatMap((k) => repoIn(k.note)),
-  ];
-  const past = await db<{ repo: string }[]>`
-    select repo from dispatches where user_id = ${USER_ID} and repo is not null group by repo order by max(created_at) desc limit 5`.catch(() => []);
-  return { loop, sources, repos: [...new Set([...repos, ...past.map((p) => p.repo)])].slice(0, 8) };
+    ...repoIn(loop.summary), ...repoIn(original?.text),
+  ])];
+  const t = (c.task ?? null) as { project?: string | null } | null;
+  const project = t?.project ?? loop.summary?.match(/^Project: (.+)$/m)?.[1] ?? null;
+  const place = await placeFor({ project, topic: typeof c.topic === "string" ? c.topic : null, title: loop.title }, linked[0] ?? null);
+  const repos = place.from === "project" ? (place.repo ? [place.repo] : []) : linked.slice(0, 3);
+  return { loop, sources, repos, place };
 }
 
 const PLAN_SYSTEM = `You turn one item from someone's day into a specific, small task for Claude Code, a coding and research agent that works on its own in a cloud session.
@@ -193,6 +200,7 @@ export function composePrompt(plan: Plan, dispatchId: string, loopId: string | n
     `STEPS\n${plan.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}`,
     `DONE WHEN\n${plan.done_when}`,
     `REPO\n${plan.repo ? `${plan.repo} (work on a new branch, open a DRAFT pull request)` : "none"}`,
+    `WHERE\n${plan.place ? `${placeLine(plan.place)}. ` : ""}${plan.repo ? `Only work in ${plan.repo}. Don't read or change any other repository or folder.` : `This is not code work. Work in a new scratch folder (mkdir -p ~/scratch && cd ~/scratch). Don't read, change or commit to any repository or project folder this session happens to have checked out, and don't open a pull request. Save what you make in Kevin's docs, notes or mail drafts.`}${plan.place?.reads?.length ? ` Only read these connectors: ${plan.place.reads.join(", ")}.` : ""}`,
     plan.change ? `KEVIN ASKED\n${plan.change}` : null,
     plan.task ? `THE TASK\nThis is a task in Kevin's ${plan.task.source ?? "task tool"}${plan.task.id ? ` (id ${plan.task.id})` : ""}${plan.task.url ? `: ${plan.task.url}` : ""}. Use his connected tools (meeting notes, docs, calendar, mail) to do it if this session has them. Do not edit, complete, move or comment on the task yourself: Brief Me attaches your result to it.` : null,
     plan.batch === "away" ? `KEVIN IS AWAY\nKevin handed this off before stepping away and won't answer until he's back. If a step needs something only he can decide, skip that step, finish everything else, and put the question as the first line of user_part, starting with "Question:". Don't stop at the first gap.` : null,
@@ -220,7 +228,8 @@ export async function planHandoff(loopId: string): Promise<{ ok: true; id: strin
   let draft;
   try { draft = await draftPlan(g.loop, g.sources, g.repos); } catch (e) { return { ok: false, error: `Couldn't write the plan: ${(e as Error).message}` }; }
   const task = (g.loop.context?.from_task ? g.loop.context?.task : null) as Plan["task"];
-  const plan: Plan = { ...draft, sources: g.sources, change: null, origin: existing ? "checkin" : "menu", planned_at: new Date().toISOString(), ...(task ? { task } : {}) };
+  const repo = draft.repo && g.repos.includes(draft.repo) ? draft.repo : null;
+  const plan: Plan = { ...draft, repo, sources: g.sources, change: null, origin: existing ? "checkin" : "menu", planned_at: new Date().toISOString(), place: { ...g.place, repo }, ...(task ? { task } : {}) };
   let id = existing?.id;
   if (!id) {
     const [row] = await db<{ id: string }[]>`
@@ -234,17 +243,30 @@ export async function planHandoff(loopId: string): Promise<{ ok: true; id: strin
 }
 
 /** Leave a source in or out, or ask for a different task. Only while it hasn't started. */
-export async function editHandoff(id: string, edit: { toggle?: string; change?: string }) {
+export async function editHandoff(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean }) {
   const db = sql();
   const [d] = await db<Row[]>`select id, status, plan, loop_id from dispatches where id = ${id} and user_id = ${USER_ID}`;
   if (!d?.plan || d.status !== "proposed") return { ok: false as const, error: "It already started" };
   let plan: Plan = { ...d.plan, sources: d.plan.sources.map((s) => (s.key === edit.toggle && !s.fixed ? { ...s, on: !s.on } : s)) };
+  if (edit.place) {
+    const { getPlaces, savePlaces, useOf } = await import("./places");
+    const { projects, seen } = await getPlaces();
+    const pick = edit.place === "none" ? null : projects.find((x) => x.id === edit.place) ?? null;
+    const use = useOf(pick, seen?.envs, null, "you");
+    plan = { ...plan, repo: use.repo, place: use, user_part: !use.repo && plan.repo ? "Review the draft." : plan.user_part };
+    // "Use this for <project> from now on": the task's project (or topic) becomes one of that place's words.
+    const word = (plan.task as { project?: string | null } | null | undefined)?.project?.trim().toLowerCase();
+    if (edit.remember && pick && word && !pick.match.includes(word)) {
+      await savePlaces(projects.map((x) => (x.id === pick.id ? { ...x, match: [...x.match, word] } : { ...x, match: x.match.filter((m) => m !== word) })));
+    }
+  }
   if (edit.change?.trim()) {
     const g = d.loop_id ? await gatherSources(d.loop_id) : null;
     if (!g) return { ok: false as const, error: "That item is gone" };
     try {
       const draft = await draftPlan(g.loop, plan.sources, g.repos, edit.change.trim(), plan);
-      plan = { ...plan, ...draft, change: edit.change.trim(), planned_at: new Date().toISOString() };
+      const repo = plan.place?.from === "you" ? plan.place.repo : draft.repo && g.repos.includes(draft.repo) ? draft.repo : null;
+      plan = { ...plan, ...draft, repo, change: edit.change.trim(), planned_at: new Date().toISOString() };
     } catch (e) { return { ok: false as const, error: `Couldn't rewrite the plan: ${(e as Error).message}` }; }
   }
   const prompt = composePrompt(plan, id, d.loop_id);

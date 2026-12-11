@@ -155,6 +155,7 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
   const [ideas, setIdeas] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [sent, setSent] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const docFor = useRef<string | null>(null);
   const load = () => taskThreadAction(loopId).then((x) => setRounds(x)).catch(() => setRounds(null));
@@ -179,12 +180,15 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
   const verdict = (v: "accepted" | "edited" | "rejected") => d && start(async () => { await reviewAgentWork(d.id, v); router.refresh(); onClose(); });
   const send = (words: string) => {
     if (!d || !words.trim()) return;
-    setErr(null);
+    // Show the reply at once; the round is saved in the background of this tap and Claude's steps follow a few seconds later.
+    setErr(null); setSent(words.trim()); setText("");
     start(async () => {
       const r = await replyToClaudeAction(d.id, words);
-      if (!r.ok) { setErr(r.error); return; }
-      setText(""); setIdeas([]); docFor.current = null;
+      if (!r.ok) { setErr(r.error); setText(words); setSent(null); return; }
+      setIdeas([]); docFor.current = null;
       await load();
+      setSent(null);
+      window.setTimeout(() => { void load(); }, 6000);
       router.refresh();
     });
   };
@@ -237,14 +241,21 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
       )}
     >
       {earlier.length ? <div className="th-thread">{earlier.map((r) => <EarlierRound key={r.id} r={r} />)}</div> : null}
-      {d.reply ? <p className="th-you">{d.reply}</p> : null}
-      {working ? (
+      {sent ? (
+        <>
+          {d.status === "failed" ? null : <div className="th-thread"><EarlierRound r={d} /></div>}
+          <p className="th-you">{sent}</p>
+          <section className="th-claude"><p><i aria-hidden>✦</i> On it.</p></section>
+        </>
+      ) : null}
+      {sent ? null : d.reply ? <p className="th-you">{d.reply}</p> : null}
+      {sent ? null : working ? (
         <section className="th-claude">
           <p><i aria-hidden>✦</i> {d.doing ?? "On it."}</p>
           {d.steps.length ? (
             <ul className="th-live">{d.steps.map((s, i) => {
               const n = d.steps_done ?? 0;
-              return <li key={i} className={i < n ? "ok" : i === n && d.status === "running" ? "now" : ""}>{i === n && d.status === "running" && d.progress ? d.progress : s}</li>;
+              return <li key={i} className={i < n ? "ok" : i === n && d.status === "running" ? "now" : ""}>{i === n && d.status === "running" && d.progress && d.steps_done != null ? d.progress : s}</li>;
             })}</ul>
           ) : null}
           <p className="ip-note">You can close this. It shows under the task when it&apos;s back, and stays out of your way until then.</p>

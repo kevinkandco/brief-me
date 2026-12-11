@@ -20,14 +20,21 @@ type Row = {
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 
 export async function claudeNow(): Promise<ClaudeNow> {
+  // One row per task: a reply to Claude makes a new round on the same item (lib/followup.ts), so only the newest
+  // round of each item counts, and a round already read (reviewed, or replied to) drops out.
   const rows = await sql()<Row[]>`
-    select d.id, d.loop_id, d.status, d.task, d.plan, d.progress, d.steps_done, d.user_part, d.result, d.error,
-           l.title as loop_title, (l.counterparty is not null and l.kind = 'you_owe') as waiting
-    from dispatches d left join loops l on l.id = d.loop_id
-    where d.user_id = ${USER_ID}
-      and (d.status in ('queued','running')
-        or (d.status in ('done','failed') and coalesce(d.finished_at, d.created_at) > now() - interval '24 hours'))
-    order by d.created_at desc limit 20`.catch(() => [] as Row[]);
+    select * from (
+      select distinct on (coalesce(d.loop_id::text, d.id::text))
+             d.id, d.loop_id, d.status, d.task, d.plan, d.progress, d.steps_done, d.user_part, d.result, d.error, d.created_at,
+             l.title as loop_title, (l.counterparty is not null and l.kind = 'you_owe') as waiting
+      from dispatches d left join loops l on l.id = d.loop_id
+      where d.user_id = ${USER_ID} and d.status in ('queued','running','done','failed','accepted','edited','rejected')
+      order by coalesce(d.loop_id::text, d.id::text), d.created_at desc
+    ) x
+    where x.status in ('queued','running')
+       or (x.status in ('done','failed') and not (coalesce(x.plan, '{}'::jsonb) ? 'followed_by')
+           and (select reviewed_at is null and coalesce(finished_at, created_at) > now() - interval '24 hours' from dispatches where id = x.id))
+    order by x.created_at desc limit 20`.catch(() => [] as Row[]);
   const name = (r: Row) => clip(r.plan?.task?.title || r.loop_title || r.plan?.title || r.task.split("\n")[0].replace(/^(GOAL\s*)?/, ""), 70);
   const needs: (ClaudeItem & { rank: number })[] = [];
   const moving: ClaudeItem[] = [];

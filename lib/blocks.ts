@@ -1,6 +1,6 @@
 import { sql, USER_ID, getProfile, activeMode } from "./db";
 import { accessToken } from "./gmail";
-import { forgetCalendar } from "./calendar";
+import { forgetCalendar, type EvDetail } from "./calendar";
 import { dayShape, hm, hmFull, type DayShape } from "./day";
 import { focusPicks, type Pick } from "./modes";
 
@@ -16,7 +16,15 @@ import { focusPicks, type Pick } from "./modes";
 const TZ = "America/Los_Angeles";
 export const CAL_WRITE = "https://www.googleapis.com/auth/calendar.events";
 export type BlockMode = "focus" | "away";
-export type Held = { id: string; mode: BlockMode; start: string; end: string; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null };
+/** A task in a block. Several tasks in one block are stored as JSON in task_key (like event_id holds several events). */
+export type BlockTask = { key: string; title: string; url: string | null; minutes: number | null; source: string | null };
+export type Held = { id: string; mode: BlockMode; start: string; end: string; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null; tasks: BlockTask[]; created: string | null };
+
+/** The tasks in a block: a JSON list for several, else the one task from title + task_key. */
+function tasksOf(r: { title: string | null; task_key: string | null; task_url: string | null }): BlockTask[] {
+  if (r.task_key?.startsWith("[")) { try { return (JSON.parse(r.task_key) as BlockTask[]).filter((t) => t && t.title); } catch { return []; } }
+  return r.task_key && r.title ? [{ key: r.task_key, title: r.title, url: r.task_url, minutes: null, source: null }] : [];
+}
 
 /** The first Google account that lets Brief Me write calendar events, if any. */
 export async function calendarWriter(): Promise<string | null> {
@@ -53,9 +61,13 @@ const eventUrl = (id: string, cal = "primary") => `https://www.googleapis.com/ca
 const label = (mode: BlockMode, title: string | null) => (mode === "focus" ? `Focus${title ? `: ${title}` : ""}` : title ? `Away: ${title}` : "Away, off your phone");
 
 /** Put a block on the calendar (when allowed) and remember it, so the mode starts on time. */
-export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; title?: string | null; task_key?: string | null; task_url?: string | null }) {
+export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; title?: string | null; task_key?: string | null; task_url?: string | null; tasks?: BlockTask[] | null }) {
   if (!(b.end.getTime() > b.start.getTime())) return { ok: false as const, error: "That time has no length" };
   if (b.end.getTime() < Date.now()) return { ok: false as const, error: "That time has passed" };
+  // Several tasks: one block, one calendar event titled after the first ("Focus: bold-vision notes +2").
+  const tasks = (b.tasks ?? []).filter((t) => t?.title).slice(0, 12).map((t) => ({ key: String(t.key).slice(0, 200), title: String(t.title).slice(0, 200), url: t.url ?? null, minutes: t.minutes ?? null, source: t.source ?? null }));
+  if (tasks.length > 1) { b = { ...b, title: `${tasks[0].title.slice(0, 120)} +${tasks.length - 1}`, task_key: JSON.stringify(tasks), task_url: tasks[0].url }; }
+  else if (tasks.length === 1) { b = { ...b, title: tasks[0].title, task_key: tasks[0].key, task_url: tasks[0].url }; }
   const title = b.title?.trim().slice(0, 140) || null;
   const accts = await calendarWriters();
   const made: CalEvent[] = [];
@@ -87,13 +99,13 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
   return { ok: true as const, id: row.id, onCalendar: made.length > 0, calendars: made.length, calendarError, needsAccess: accts.length === 0 };
 }
 
-type BlockRow = { id: string; mode: BlockMode; starts_at: Date; ends_at: Date; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null };
-const toHeld = (r: BlockRow): Held => ({ id: r.id, mode: r.mode, start: new Date(r.starts_at).toISOString(), end: new Date(r.ends_at).toISOString(), title: r.title, task_key: r.task_key, task_url: r.task_url, event_id: r.event_id, acct: r.acct });
+type BlockRow = { id: string; mode: BlockMode; starts_at: Date; ends_at: Date; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null; created_at?: Date | null };
+const toHeld = (r: BlockRow): Held => ({ id: r.id, mode: r.mode, start: new Date(r.starts_at).toISOString(), end: new Date(r.ends_at).toISOString(), title: r.title, task_key: r.task_key, task_url: r.task_url, event_id: r.event_id, acct: r.acct, tasks: tasksOf(r), created: r.created_at ? new Date(r.created_at).toISOString() : null });
 
 /** Blocks held for today that haven't ended. */
 export async function heldToday(now = new Date()): Promise<Held[]> {
   const rows = await sql()<BlockRow[]>`
-    select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks
+    select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct, created_at from blocks
     where user_id = ${USER_ID} and cancelled_at is null and ends_at > ${now} and starts_at < ${new Date(now.getTime() + 24 * 3600_000)}
     order by starts_at limit 20`.catch(() => []);
   const today = now.toLocaleDateString("en-CA", { timeZone: TZ });
@@ -147,11 +159,31 @@ export async function startDueBlock(now = new Date()): Promise<Held | null> {
   const { startAway } = await import("./away");
   await startAway(due.mode, until);
   if (due.mode === "focus" && due.title) {
+    // Several tasks: Focus opens on the first, and the arrows step through the rest (they lead its list).
+    const first = due.tasks[0];
     const { setWorking } = await import("./modes");
-    await setWorking({ title: due.title, key: due.task_key, source: null, url: due.task_url }).catch(() => null);
+    await setWorking(first ? { title: first.title, key: first.key, source: first.source, url: first.url } : { title: due.title, key: due.task_key, source: null, url: due.task_url }).catch(() => null);
   }
   await import("./slackstatus").then((m) => m.slackGoQuiet(due.mode, until)).catch(() => null);
   return due;
+}
+
+/** "Start now" on a held block: move its start (and its calendar events) to now, then turn the mode on. */
+export async function startBlockNow(id: string) {
+  const [r] = await sql()<BlockRow[]>`select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks where id = ${id} and user_id = ${USER_ID} and cancelled_at is null`;
+  if (!r) return { ok: false as const, error: "That block is gone" };
+  const now = new Date();
+  if (new Date(r.ends_at).getTime() <= now.getTime()) return { ok: false as const, error: "That block has ended" };
+  if (new Date(r.starts_at).getTime() > now.getTime()) {
+    await sql()`update blocks set starts_at = ${now} where id = ${id}`;
+    await Promise.all(eventsOf(r).map(async (e) => fetch(eventUrl(e.id), {
+      method: "PATCH", headers: { Authorization: `Bearer ${await accessToken(e.acct)}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ start: { dateTime: now.toISOString(), timeZone: TZ } }),
+    }).catch(() => null)));
+    forgetCalendar();
+  }
+  const started = await startDueBlock(now);
+  return { ok: true as const, started: !!started };
 }
 
 /** Cancel a held block (and its calendar event). */
@@ -223,7 +255,7 @@ export const fmtRange = (s: number, e: number) => `${hm(s)}–${hm(e)}`;
 // ---- One day as rows (home's "Rest of today" and the Calendar page) ------------------------------------
 
 export type DayRow =
-  | { kind: "meeting"; start: number; end: number; title: string; people: string[]; past: boolean; shown?: boolean }
+  | { kind: "meeting"; start: number; end: number; title: string; people: string[]; past: boolean; free?: boolean; location: string | null; detail?: EvDetail }
   | { kind: "block"; start: number; end: number; held: Held; past: boolean }
   | { kind: "suggest"; start: number; end: number; s: Suggestion; past: false };
 
@@ -252,34 +284,50 @@ export async function calendarDay(now = new Date(), ymd?: string) {
   const from = dayStart(day), to = dayStart(day, 1), after = dayStart(day, 2);
   // For a future day, read its shape as if it were 7 AM there.
   const anchor = isToday ? now : new Date(`${day}T07:00:00${offsetOf(day)}`);
-  const [evs, nextDay, plan] = await Promise.all([
+  const { eventMarks, markOf } = await import("./eventmarks");
+  const [evs, nextDay, plan, marks] = await Promise.all([
     calendarWhileAway(from, to, { shown: true }).catch(() => ({ events: [], source: "none" as const })),
     calendarWhileAway(to, after).catch(() => ({ events: [], source: "none" as const })),
     isPast ? Promise.resolve(null) : isToday ? dayPlan(now) : (async () => {
       const [shape, held] = await Promise.all([dayShape(anchor).catch(() => null), heldToday(anchor)]);
       return { shape, held, suggestions: await suggestBlocks(shape, held, false), canWrite: !!(await calendarWriter()) };
     })(),
+    eventMarks(),
   ]);
   const t = now.getTime();
   const held = plan?.held ?? [];
   const isHeld = (start: number, title: string) => held.some((h) => Math.abs(new Date(h.start).getTime() - start) < 60_000) || /^(Focus(:|$)|Away(,|:))/.test(title);
   const rows: DayRow[] = [];
+  const hidden: { title: string; start: number; every: boolean }[] = [];
   for (const e of evs.events) {
     if (e.allDay || e.kind === "ooo" || e.kind === "place" || !e.end) continue;
     const s = e.start.getTime(), en = e.end.getTime();
     if (isHeld(s, e.title)) continue;
-    rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t, ...(e.shown ? { shown: true } : {}) });
+    // "Doesn't block me" keeps the row (faded, its time counts as free); "Hide it" drops it from Brief Me.
+    const mk = markOf(marks, e.title, s);
+    if (mk?.how === "hide") { hidden.push({ title: e.title, start: s, every: mk.every }); continue; }
+    rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t, location: e.location, detail: e.detail, ...(mk?.how === "free" || e.shown ? { free: true } : {}) });
   }
   for (const h of held) rows.push({ kind: "block", start: new Date(h.start).getTime(), end: new Date(h.end).getTime(), held: h, past: false });
   for (const s of plan?.suggestions ?? []) rows.push({ kind: "suggest", start: s.start, end: s.end, s, past: false });
+  // A block that ends before the stretch does leaves free minutes: give them their own row with Block it.
+  const firm = (r: DayRow) => r.kind !== "meeting" || !r.free;
+  for (const h of held) {
+    const e = new Date(h.end).getTime();
+    if (e <= t) continue;
+    const nextStart = Math.min(...rows.filter((r) => firm(r) && r.start >= e - 60_000 && !(r.kind === "block" && r.held.id === h.id)).map((r) => r.start), plan?.shape ? Math.max(plan.shape.to, e) : e + 30 * 60_000);
+    const len = mins(e, nextStart - (rows.some((r) => r.kind === "meeting" && Math.abs(r.start - nextStart) < 60_000) ? 10 * 60_000 : 0));
+    if (len < 10 || len >= 30 || rows.some((r) => r.kind === "suggest" && r.start < nextStart && r.end > e)) continue;
+    rows.push({ kind: "suggest", start: e, end: e + len * 60_000, past: false, s: { start: e, end: e + len * 60_000, mode: "focus", title: `${len} free minutes`, detail: "room for something small", options: [] } });
+  }
   rows.sort((a, b) => a.start - b.start);
   const tm = nextDay.events.filter((e) => !e.allDay && e.kind === "meeting" && e.end).sort((a, b) => a.start.getTime() - b.start.getTime());
   const label = isToday ? "Tomorrow" : "Next day";
   const tomorrowLine = isPast ? null : tm.length ? `${label}: ${tm.length} ${tm.length === 1 ? "meeting" : "meetings"}, first at ${hmFull(tm[0].start.getTime())} (${tm[0].title})` : nextDay.source === "google" ? `${label}: nothing on your calendar yet.` : null;
-  return { rows, tomorrowLine, connected: evs.source === "google", canWrite: plan?.canWrite ?? false, shape: plan?.shape ?? null, day, isToday, isPast };
+  return { rows, hidden, tomorrowLine, connected: evs.source === "google", canWrite: plan?.canWrite ?? false, shape: plan?.shape ?? null, day, isToday, isPast };
 }
 
-export type WeekDay = { ymd: string; meetings: { start: number; end: number; title: string; people: string[]; past: boolean; shown?: boolean }[]; held: Held[]; openMin: number };
+export type WeekDay = { ymd: string; meetings: { start: number; end: number; title: string; people: string[]; past: boolean; location: string | null; detail?: EvDetail; free?: boolean }[]; held: Held[]; openMin: number };
 
 /** Monday to Sunday around `ymd`: meetings and held blocks per day, plus open time in the workday (8–6). */
 export async function calendarWeek(now = new Date(), ymd?: string) {
@@ -288,12 +336,14 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
   const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
   const monday = ymdOf(dayStart(day, -((dow + 6) % 7)).getTime() + 12 * 3600_000);
   const from = dayStart(monday), to = dayStart(monday, 7);
-  const [evs, heldRows] = await Promise.all([
+  const { eventMarks, markOf } = await import("./eventmarks");
+  const [evs, heldRows, marks] = await Promise.all([
     calendarWhileAway(from, to, { shown: true }).catch(() => ({ events: [], source: "none" as const })),
     sql()<BlockRow[]>`
       select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks
       where user_id = ${USER_ID} and cancelled_at is null and ends_at > ${from} and starts_at < ${to}
       order by starts_at limit 60`.catch(() => []),
+    eventMarks(),
   ]);
   const t = now.getTime();
   const held = heldRows.map(toHeld);
@@ -304,10 +354,11 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
     const meetings = evs.events
       .filter((e) => !e.allDay && e.kind !== "ooo" && e.kind !== "place" && e.end && ymdOf(e.start.getTime()) === d)
       .filter((e) => !mine.some((h) => Math.abs(new Date(h.start).getTime() - e.start.getTime()) < 60_000) && !/^(Focus(:|$)|Away(,|:))/.test(e.title))
-      .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t, ...(e.shown ? { shown: true } : {}) }))
+      .filter((e) => markOf(marks, e.title, e.start.getTime())?.how !== "hide")
+      .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t, location: e.location, detail: e.detail, ...(e.shown ? { free: true } : {}) }))
       .sort((a, b) => a.start - b.start);
     const ws = new Date(`${d}T08:00:00${offsetOf(d)}`).getTime(), we = new Date(`${d}T18:00:00${offsetOf(d)}`).getTime();
-    const busy = [...meetings.filter((m) => !m.shown).map((m) => [m.start, m.end]), ...mine.map((h) => [new Date(h.start).getTime(), new Date(h.end).getTime()])]
+    const busy = [...meetings.filter((m) => !m.free).map((m) => [m.start, m.end]), ...mine.map((h) => [new Date(h.start).getTime(), new Date(h.end).getTime()])]
       .map(([s, e]) => [Math.max(s, ws), Math.min(e, we)]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
     let cur = ws, open = 0;
     for (const [s, e] of busy) { if (s > cur) open += s - cur; cur = Math.max(cur, e); }

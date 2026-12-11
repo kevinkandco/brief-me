@@ -1,6 +1,7 @@
 // Brief Me for Mac: a menu bar app that wraps the web app and floats interrupt cards.
 // Build with ./build.sh (needs Xcode command line tools: xcode-select --install).
 import AppKit
+import Carbon
 import WebKit
 
 let BASE = ProcessInfo.processInfo.environment["BRIEFME_URL"] ?? "https://hey.brief-me.app"
@@ -48,7 +49,9 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         web.load(URLRequest(url: URL(string: BASE)!))
 
         let menu = NSMenu()
-        menu.addItem(withTitle: "Open Brief Me", action: #selector(show), keyEquivalent: "b").target = self
+        let openItem = NSMenuItem(title: "Open Brief Me", action: #selector(show), keyEquivalent: "b")
+        openItem.keyEquivalentModifierMask = [.control, .option]; openItem.target = self
+        menu.addItem(openItem)
         menu.addItem(withTitle: "Focus for an hour", action: #selector(focusHour), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Connect Claude Code and Codex…", action: #selector(connectAgents), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Disconnect Claude Code and Codex", action: #selector(disconnectAgents), keyEquivalent: "").target = self
@@ -58,6 +61,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         self.menu = menu
         NSApp.mainMenu = mainMenu()
 
+        registerHotKey()
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.poll() }
     }
@@ -75,6 +79,22 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         panel.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
+    // ⌃⌥B from any app brings Brief Me up, and hides it again if it's already in front.
+    // A Carbon hot key: works system-wide without asking for Accessibility access.
+    var hotKey: EventHotKeyRef?
+    func registerHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, ctx in
+            guard let ctx = ctx else { return noErr }
+            let me = Unmanaged<App>.fromOpaque(ctx).takeUnretainedValue()
+            DispatchQueue.main.async { me.summon() }
+            return noErr
+        }, 1, &spec, Unmanaged.passUnretained(self).toOpaque(), nil)
+        let id = EventHotKeyID(signature: OSType(0x42524D45), id: 1)  // "BRME"
+        RegisterEventHotKey(UInt32(kVK_ANSI_B), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
+    }
+    func summon() { panel.isVisible && NSApp.isActive && panel.isKeyWindow ? panel.performClose(nil) : show() }
+
     func open(_ path: String) { web.load(URLRequest(url: URL(string: BASE + path)!)); show() }
     @objc func focusHour() { open("/away") }
     @objc func reload() { web.reload() }

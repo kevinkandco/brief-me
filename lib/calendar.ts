@@ -19,9 +19,23 @@ export type Away = {
   shown?: boolean;
   /** Which calendar it came from: "primary" or Google's calendar id. */
   cal?: string;
+  /** Everything the event panel shows (Google events only). */
+  detail?: EvDetail;
 };
 
-type Attendee = { self?: boolean; resource?: boolean; responseStatus?: string; email?: string; displayName?: string };
+/** One event's full details, for the event panel: who, where, how to join, the agenda. */
+export type EvDetail = {
+  id: string; acct: string; link: string | null; location: string | null; join: string | null; joinLabel: string | null;
+  /** The event's description as Google stores it (may hold simple HTML); capped. */
+  notes: string | null;
+  organizer: { name: string | null; email: string | null; self: boolean } | null;
+  people: { name: string | null; email: string | null; status: string; organizer: boolean; optional: boolean; self: boolean }[];
+  recurring: boolean;
+  /** Your own answer to the invite. */
+  mine: string | null;
+};
+
+type Attendee = { self?: boolean; resource?: boolean; responseStatus?: string; email?: string; displayName?: string; organizer?: boolean; optional?: boolean };
 const ROLE = /^(info|hello|hi|team|support|admin|noreply|no-reply|calendar|events|office|sales|contact|help|bookings?)$/i;
 /** A first name for someone on an invite: their display name, else the front of their email ("steve@…" → Steve). */
 export function firstName(a: Attendee): string | null {
@@ -33,6 +47,9 @@ export function firstName(a: Attendee): string | null {
 }
 
 type GEvent = {
+  id?: string; htmlLink?: string; description?: string; hangoutLink?: string; recurringEventId?: string;
+  organizer?: { email?: string; displayName?: string; self?: boolean };
+  conferenceData?: { entryPoints?: { entryPointType?: string; uri?: string; label?: string }[]; conferenceSolution?: { name?: string } };
   status?: string; summary?: string; location?: string; eventType?: string;
   start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string };
   attendees?: Attendee[];
@@ -86,12 +103,38 @@ async function readGoogle(from: Date, to: Date, max: number): Promise<Read | nul
         if (!title) continue;
         const meeting = (e.attendees?.length ?? 0) > 1;
         const people = [...new Set((e.attendees ?? []).filter((x) => !x.self && !x.resource && x.responseStatus !== "declined").map(firstName).filter((x): x is string => !!x))];
-        out.push({ ev: { title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event", people, cal: c.id, ...(c.busy ? {} : { shown: true }) }, s, e: en });
+        out.push({ ev: { title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event", people, detail: detailOf(e, a.acct), cal: c.id, ...(c.busy ? {} : { shown: true }) }, s, e: en });
       }
       return out;
     } catch { return []; }
   }));
   return { slots: per.flat(), ok };
+}
+
+const URL_RE = /https?:\/\/[^\s<>"')]+/g;
+const JOIN_RE = /(zoom\.us\/(j|my|s)\/|meet\.google\.com\/|teams\.microsoft\.com\/l\/meetup|webex\.com\/|whereby\.com\/|around\.co\/|riverside\.fm\/)/i;
+function joinName(u: string) {
+  return /zoom\.us/i.test(u) ? "Zoom" : /meet\.google/i.test(u) ? "Google Meet" : /teams\.microsoft/i.test(u) ? "Teams" : /webex/i.test(u) ? "Webex" : /whereby/i.test(u) ? "Whereby" : "the call";
+}
+
+function detailOf(e: GEvent, acct: string): EvDetail | undefined {
+  if (!e.id) return undefined;
+  const video = e.conferenceData?.entryPoints?.find((p) => p.entryPointType === "video" && p.uri)?.uri ?? e.hangoutLink ?? null;
+  // No conference attached: a call link pasted into the location or the description still counts.
+  const pasted = video ? null : [e.location ?? "", e.description ?? ""].join(" ").match(URL_RE)?.find((u) => JOIN_RE.test(u)) ?? null;
+  const join = video ?? pasted;
+  const loc = e.location?.trim() || null;
+  const self = (e.attendees ?? []).find((x) => x.self);
+  return {
+    id: e.id, acct, link: e.htmlLink ?? null,
+    location: loc && !(join && loc.includes(join)) && !/^https?:\/\//.test(loc) ? loc : null,
+    join, joinLabel: join ? (e.conferenceData?.conferenceSolution?.name ?? joinName(join)) : null,
+    notes: e.description?.trim() ? e.description.trim().slice(0, 12_000) : null,
+    organizer: e.organizer ? { name: e.organizer.displayName ?? null, email: e.organizer.email ?? null, self: !!e.organizer.self } : null,
+    people: (e.attendees ?? []).filter((x) => !x.resource).slice(0, 60).map((x) => ({ name: x.displayName?.trim() || null, email: x.email ?? null, status: x.responseStatus ?? "needsAction", organizer: !!x.organizer, optional: !!x.optional, self: !!x.self })),
+    recurring: !!e.recurringEventId,
+    mine: self?.responseStatus ?? null,
+  };
 }
 
 type Entry = { from: number; to: number; at: number; p: Promise<Read | null>; done: boolean; val: Read | null };

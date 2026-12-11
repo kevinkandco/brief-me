@@ -7,6 +7,7 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { foldAway, isLeaving } from "./motion";
+import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { setItemGoal } from "./actions";
 import { Markdown } from "./mdview";
 import { agentResult, answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
@@ -388,7 +389,8 @@ function Reply({ it, canWrite, canSend, autoAsk = false, onClose, onFinish }: { 
           </div>
         </div>
       ) : null}
-      <textarea value={text} onChange={(e) => { setText(e.target.value); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : "Write your reply, or let Claude draft one."} rows={5} autoFocus />
+      <textarea value={text} onChange={(e) => { setText(e.target.value); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : "Write your reply, or let Claude draft one."} rows={5} autoFocus
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (state === "confirm") confirmSend(); else if (sendable && text.trim() && state !== "writing" && state !== "sending") askSend(); } }} />
       <div className="reply-btns">
         <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>
         <button type="button" onClick={write} disabled={state === "writing"}>{text.trim() ? (canWrite ? "Rewrite it" : "Have Claude rewrite it") : canWrite ? "Write it for me" : "Have Claude write it"}</button>
@@ -903,6 +905,12 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       : action === "snooze" ? `Back ${label ?? "later"}`
       : action === "waiting" ? "Moved to waiting on them" : "Done";
     const teaches = action === "not_important" || action === "not_mine";
+    // Z takes it back: the row returns and the item reopens.
+    setUndo(() => {
+      setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+      setToast("Back in your list"); setTimeout(() => setToast(null), 1600);
+      start(async () => { await triage(it.id, "reopen"); });
+    });
     setToast(msg); setTimeout(() => setToast(null), teaches ? 4000 : 1600);
     start(async () => { await triage(it.id, action, snooze, lesson); });
   };
@@ -930,6 +938,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const fire = (it: RowItem, to: string, all: boolean) => {
     if (sentOnce.current.has(it.id)) return;
     sentOnce.current.add(it.id);
+    setUndo(null);
     start(async () => {
       const s2 = await sendNow(it.id, it.draft_text!, to, all);
       if (s2.ok) {
@@ -948,6 +957,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       const to = all && "toAll" in r && r.toAll ? (r.toAll as string) : r.to;
       let left = 10;
       setPend({ id: it.id, to, left });
+      setUndo(() => { if (pendTimer.current) clearInterval(pendTimer.current); setPend(null); });
       if (pendTimer.current) clearInterval(pendTimer.current);
       pendTimer.current = setInterval(() => {
         left -= 1;
@@ -980,14 +990,38 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
       else if (e.key === "r") { e.preventDefault(); setReplying((v) => (v ? null : cur.id)); }
       else if (e.key === "w") act(cur, "waiting");
-      else if (e.key === "e" || e.key === "d") act(cur, cur.draft_text ? "approve_draft" : "done");
-      else if (e.key === "l") { e.preventDefault(); toggle(cur.id, "later"); }
+      else if (e.key === "c" || e.key === "e") act(cur, cur.draft_text ? "approve_draft" : "done");
+      else if (e.key === "d" || e.key === "l") { e.preventDefault(); toggle(cur.id, "later"); }
       else if (e.key === "x" || e.key === "n") { e.preventDefault(); toggle(cur.id, "dismiss"); }
-      else if (e.key === "o") { const a = document.querySelector<HTMLAnchorElement>(".tri-card .act-link"); if (a) a.click(); }
+      else if (e.key === "g" || e.key === "o") { const a = document.querySelector<HTMLAnchorElement>(".tri-card .act-link"); if (a) a.click(); }
       else if (e.key === "s" || e.key === "ArrowRight" || e.key === "j") skip();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // Item keys from app/keys.tsx: the panel's item when it's open here, otherwise a selected row of this list.
+  useEffect(() => { if (open) selectRow(open); }, [open]);
+  useEffect(() => {
+    if (oneByOne) return;
+    const on = (ev: Event) => {
+      const { id, k } = (ev as CustomEvent<ItemKeyDetail>).detail;
+      const it = id ? live.find((i) => i.id === id) : open ? live.find((i) => i.id === open) : null;
+      if (!it || (!id && !document.body.classList.contains("has-ipanel"))) return;
+      ev.preventDefault();
+      const show = () => { setOpen(it.id); };
+      if (k === "open") { show(); setMenu(null); setReplying(null); }
+      else if (k === "done") { if (it.dispatch?.status === "done") agentVerdict(it, "accepted"); else act(it, it.draft_text ? "approve_draft" : "done"); }
+      else if (k === "waiting") act(it, "waiting");
+      else if (k === "later") { show(); setMenu((m) => (m?.id === it.id && m.kind === "later" ? null : { id: it.id, kind: "later" })); }
+      else if (k === "dismiss") { show(); setMenu((m) => (m?.id === it.id && m.kind === "dismiss" ? null : { id: it.id, kind: "dismiss" })); }
+      else if (k === "reply") { if (!it.context?.otp && !macOnly(it) && (it.draft_text || replyable(it))) { show(); setMenu(null); setReplying(it.id); } }
+      else if (k === "source") { if (it.source_url) window.open(it.source_url, "_blank", "noopener,noreferrer"); }
+      else if (k === "claude") { if (!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it)) { setMenu(null); setHandoff(it.id); } }
+      else if (k === "send") { if (open === it.id && primaryFor(it, canSend) === "send") quickSend(it); }
+    };
+    window.addEventListener("bm-item-key", on);
+    return () => window.removeEventListener("bm-item-key", on);
   });
 
   if (oneByOne) {
@@ -1043,7 +1077,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             </div>
             {menu?.id === cur.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(cur, "snooze", iso, undefined, label)} /> : null}
             {menu?.id === cur.id && menu.kind === "dismiss" ? <DismissMenu it={cur} onClose={() => setMenu(null)} onPick={(a, lesson) => act(cur, a, undefined, lesson)} /> : null}
-            <div className="tri-keys">E done · R reply · L later · W waiting · X dismiss · S skip{cur.source === "gmail" ? " · O open link" : ""}</div>
+            <div className="tri-keys">C done · R reply · D later · W waiting · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</div>
           </div>
         ) : leftOver.length ? (
           <div className="tri-card tri-end">
@@ -1221,10 +1255,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       {live.map((it) => {
         const isOpen = open === it.id;
         return (
-          <li key={it.id} data-row={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "sel" : ""}`}>
+          <li key={it.id} data-row={it.id} data-kr={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "sel" : ""}`}>
             <button className="cbx" aria-label={`Mark "${it.title}" done`} title="Mark done" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")} />
             <div className="body">
-              <button className="head" onClick={() => { setOpen(isOpen ? null : it.id); setMenu(null); setReplying(null); }} aria-haspopup="dialog" aria-expanded={isOpen}>
+              <button className="head" data-k="open" onClick={() => { setOpen(isOpen ? null : it.id); setMenu(null); setReplying(null); }} aria-haspopup="dialog" aria-expanded={isOpen}>
                 <span className="t">{it.badge === "new" || it.badge === "updated" ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
                 <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>
               </button>

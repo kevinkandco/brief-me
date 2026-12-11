@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
+import { EventFromQuery } from "./eventpanel";
+import { evKey } from "@/lib/evkey";
 import { PrepFromQuery } from "./prep";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
@@ -8,10 +10,11 @@ import { setMode } from "./actions";
 import { Alerts } from "./alerts";
 import { Guard } from "./guard";
 import { Icon } from "./icons";
-import { BlockMenu } from "./blockmenu";
+import { BlockMenu, type ListTask, type ListFrom } from "./blockmenu";
+import { EventMenu, HeldRow, HiddenLine } from "./heldrow";
 import { ModeDock } from "./dock";
 import { briefName as briefNameOf, listenLength } from "@/lib/briefname";
-import { calendarDay, startDueBlock, type DayRow } from "@/lib/blocks";
+import { calendarDay, heldToday, startDueBlock, type DayRow } from "@/lib/blocks";
 import { clock as listTime, hm, hmFull } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayLine, receiptLead } from "./receipt";
@@ -73,8 +76,12 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const { lastDone } = await import("@/lib/taskdone");
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
     const done = new Set(working?.done ?? []);
-    const picks = picksAll.filter((p) => !done.has(p.key) && !done.has(p.title));
-    const restAll = m === "focus" ? await todayRest(picksAll) : { rest: [], more: 0, source: null };
+    // A block with several tasks: they lead the list, in the order you picked them, so ‹ › steps through them.
+    const blockNow = m === "focus" ? (await heldToday().catch(() => [])).find((h) => h.tasks.length > 1 && new Date(h.start).getTime() <= Date.now() && new Date(h.end).getTime() > Date.now()) : undefined;
+    const blockPicks = (blockNow?.tasks ?? []).map((t) => ({ key: t.key, title: t.title, why: null, source: t.source, url: t.url, minutes: t.minutes }));
+    const inBlock = new Set(blockPicks.flatMap((p) => [p.key, p.title.toLowerCase()]));
+    const picks = [...blockPicks, ...picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()))].filter((p) => !done.has(p.key) && !done.has(p.title));
+    const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll]) : { rest: [], more: 0, source: null };
     const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title)) };
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
     return (
@@ -108,7 +115,15 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const day = await calendarDay().catch(() => null);
   const now = Date.now();
   const rest = (day?.rows ?? []).filter((r) => r.end > now);
-  const nextMeeting = rest.find((r) => r.kind === "meeting" && r.start > now);
+  const nextMeeting = rest.find((r) => r.kind === "meeting" && r.start > now && !r.free);
+  // Your list for Block it (Pa17): the best fits first, then the rest of today's plan in your task tool.
+  const wantsList = rest.some((r) => r.kind === "suggest" || r.kind === "block") || !!day?.shape?.current;
+  const listPicks = wantsList ? await focusPicks(null).catch(() => []) : [];
+  const listRest = wantsList ? await todayRest(listPicks, 80).catch(() => ({ rest: [], more: 0, source: null })) : { rest: [], more: 0, source: null };
+  const toTask = (p: (typeof listPicks)[number], pick: boolean): ListTask => ({ key: p.key, title: p.title, minutes: p.minutes ?? null, url: p.url, source: p.source, project: p.project ?? null, rolled: p.rolled ?? null, pick });
+  const listTasks: ListTask[] = [...listPicks.map((p) => toTask(p, true)), ...listRest.rest.map((p) => toTask(p, false))];
+  const fromSrc = listRest.source ?? listPicks.find((p) => p.key.startsWith("task:"))?.source ?? null;
+  const listFrom: ListFrom | null = listTasks.length ? { n: listPicks.filter((p) => p.key.startsWith("task:")).length + listRest.rest.length + listRest.more, source: fromSrc, href: null } : null;
 
   // The one next step, chosen for right now (Kevin: "this should be contextual"): prep for a call that's
   // close, a brief you haven't heard, the top thing to focus on, the rest of what needs you, or protect time.
@@ -167,7 +182,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
             <span className="e">Open until {hm(free.end)}</span>
             <span className="t">Nothing needs you. Protect this stretch?</span>
             <span className="d">I&apos;ll hold everything that can wait.</span>
-            <BlockMenu slot={{ start: Math.ceil(now / 300_000) * 300_000, end: free.end, mode: "focus", options: nowSuggest?.s.options ?? [] }} canWrite={!!day?.canWrite} label="Block it" />
+            <BlockMenu slot={{ start: Math.ceil(now / 300_000) * 300_000, end: nowSuggest?.end ?? free.end, mode: "focus" }} tasks={listTasks} from={listFrom} canWrite={!!day?.canWrite} label="Block it" />
           </div>
         ) : (
           <form action={setMode} className="rec-form">
@@ -185,20 +200,25 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           <section className="h2-rest" aria-label="Rest of today">
             <div className="lg-h"><span>Rest of today</span><Link className="lg-r" href="/calendar">Calendar ›</Link></div>
             <ul>
-              {rest.map((r) => (
-                <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}`}>
+              {rest.map((r, i) => r.kind === "block" ? (
+                <HeldRow key={`block-${r.held.id}`} time={listTime(r.start)} canWrite={!!day?.canWrite} tasks={listTasks} from={listFrom}
+                  roomEnd={rest.slice(i + 1).find((x) => x.kind !== "suggest" && !(x.kind === "meeting" && x.free))?.start ?? r.end}
+                  h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
+              ) : (
+                <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}${r.kind === "suggest" ? ` m-${r.s.mode}-s` : ""}${r.kind === "meeting" && r.free ? " is-free" : ""}`} data-ev={r.kind === "meeting" ? evKey(r) : undefined}>
                   <span className="tm">{listTime(r.start)}</span>
+                  <span className="ty"><Icon name={r.kind === "meeting" ? "calendar" : "free"} size={14} /></span>
                   {r.kind === "meeting" ? (
-                    <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new ? <Link className="h2-prep" href={`/?prep=${pp.id}`} scroll={false}> · Prep ready</Link> : null; })()}</span>
-                  ) : r.kind === "block" ? (
-                    <span className="tx"><b>{r.held.mode === "focus" ? `Focus${r.held.title ? `: ${r.held.title}` : ""}` : "Away, off your phone"}</b><span className="n"> — until {hm(r.end)}, starts by itself</span></span>
+                    <Link className="tx ev-open" href={`/?ev=${encodeURIComponent(evKey(r))}`} scroll={false}><b>{r.title}</b>{r.free ? <span className="n"> · doesn&apos;t block you</span> : r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new && !r.free ? <span className="h2-prep"> · Prep ready</span> : null; })()}</Link>
                   ) : (
                     <span className="tx"><b>{r.s.title}</b><span className="n"> — {r.s.detail}</span></span>
                   )}
-                  {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} canWrite={!!day?.canWrite} /> : <span className="dur">{dur(r.start, r.end)}</span>}
+                  {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} /> : <span className="dur">{dur(r.start, r.end)}</span>}
+                  {r.kind === "meeting" ? <EventMenu title={r.title} start={r.start} free={!!r.free} every={false} /> : null}
                 </li>
               ))}
             </ul>
+            <HiddenLine hidden={(day?.hidden ?? []).filter((x) => x.start > now - 3 * 3600_000)} />
             {day?.tomorrowLine && !day.shape ? <p className="h2-tom">{day.tomorrowLine}</p> : null}
           </section>
         ) : day?.tomorrowLine ? <p className="h2-tom">{day.tomorrowLine}</p> : null}
@@ -207,6 +227,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         triage={n ? { total: n, urgent: urgentN, urgentLabel: nextMeeting ? `The ${urgentN} before ${hmFull(nextMeeting.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null} />
       {vapidKey ? <div style={{ marginTop: 16, marginBottom: 96 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
       <Suspense fallback={null}><PrepFromQuery preps={todayPreps} /></Suspense>
+      <Suspense fallback={null}><EventFromQuery preps={todayPreps} events={rest.flatMap((r) => (r.kind === "meeting" ? [{ key: evKey(r), title: r.title, start: r.start, end: r.end, location: r.location, people: r.people, detail: r.detail }] : []))} /></Suspense>
     </main>
   );
 }

@@ -9,6 +9,8 @@ import { loadToday, plural } from "@/lib/today";
 import { preps as loadPreps, prepAt } from "@/lib/prep";
 import { Suspense } from "react";
 import { PrepFromQuery } from "../prep";
+import { EventFromQuery, type PanelEvent } from "../eventpanel";
+import { evKey } from "@/lib/evkey";
 
 export const dynamic = "force-dynamic";
 
@@ -38,11 +40,13 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   ]);
   const { profile, score, items, waitingRows, ahead } = t;
   const now = Date.now();
-  const nextToday = day?.isToday ? day.rows.find((r) => r.kind === "meeting" && !r.shown && r.start > now) : null;
+  const nextToday = day?.isToday ? day.rows.find((r) => r.kind === "meeting" && !r.free && r.start > now) : null;
   const counts = { needs: items.length, waiting: waitingRows.length, next: nextToday ? clock(nextToday.start) : null };
   const shift = (n: number) => ymdOf(dayStart(sel, n).getTime() + 12 * 3600_000);
   const q = (d: string, w = week) => { const p = new URLSearchParams(); if (d !== todayYmd) p.set("d", d); if (w) p.set("view", "week"); const s = p.toString(); return `/calendar${s ? `?${s}` : ""}`; };
   const step = week ? 7 : 1;
+  const evHref = (r: { start: number; detail?: PanelEvent["detail"] }) => { const b = q(sel); return `${b}${b.includes("?") ? "&" : "?"}ev=${encodeURIComponent(evKey(r))}`; };
+  const toPanel = (r: { start: number; end: number; title: string; people: string[]; location: string | null; detail?: PanelEvent["detail"] }): PanelEvent => ({ key: evKey(r), title: r.title, start: r.start, end: r.end, location: r.location, people: r.people, detail: r.detail });
   const onToday = week ? !!wk?.days.some((d) => d.ymd === todayYmd) : sel === todayYmd;
   const dateLabel = (ymd: string, opts: Intl.DateTimeFormatOptions) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { ...opts, timeZone: "UTC" });
   const controls = (
@@ -52,9 +56,9 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <Link href={q(sel, true)} className={week ? "on" : ""} role="tab" aria-selected={week}>Week</Link>
       </div>
       <div className="cal-step">
-        <Link href={q(shift(-step))} aria-label={week ? "Previous week" : "Previous day"} title={week ? "Previous week" : "Previous day"}>‹</Link>
-        <Link href={q(todayYmd)} className={`cal-today${onToday ? " dim" : ""}`}>Today</Link>
-        <Link href={q(shift(step))} aria-label={week ? "Next week" : "Next day"} title={week ? "Next week" : "Next day"}>›</Link>
+        <Link href={q(shift(-step))} data-k="cal-prev" aria-label={week ? "Previous week" : "Previous day"} title={week ? "Previous week" : "Previous day"}>‹</Link>
+        <Link href={q(todayYmd)} data-k="cal-today" className={`cal-today${onToday ? " dim" : ""}`}>Today</Link>
+        <Link href={q(shift(step))} data-k="cal-next" aria-label={week ? "Next week" : "Next day"} title={week ? "Next week" : "Next day"}>›</Link>
       </div>
     </div>
   );
@@ -69,11 +73,11 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         const mprep = prepAt(mp, m.start, m.title);
         const ready = mprep && !mprep.nothing_new;
         return { at, el: (
-          <li key={`m-${m.start}-${m.title}`} className={`lr wide${m.past ? " dim" : ""}${m.shown ? " cal-shown" : ""}`}>
+          <li key={`m-${m.start}-${m.title}`} className={`lr wide${m.past ? " dim" : ""}${m.free ? " cal-shown" : ""}`} data-ev={evKey(m)}>
             <div className="lr-main">
               <span className="lr-when">{time(m.start)}</span>
-              <span className="lr-t"><span className="lr-text"><b>{m.title}</b>{m.people.length ? <><span className="lr-dash"> — </span><span className="lr-subj">with {m.people.slice(0, 3).join(", ")}</span></> : null}</span></span>
-              <span className="lr-acts">{mprep ? <Link className="lr-btn" href={`${q(sel)}${q(sel).includes("?") ? "&" : "?"}prep=${mprep.id}`} scroll={false} title="Open prep" aria-label="Open prep"><Icon name="doc" size={13} /></Link> : <span className="lr-btn ghost" aria-hidden />}<span className="lr-btn ghost" aria-hidden /></span>
+              <Link className="lr-t ev-open" href={evHref(m)} scroll={false}><span className="lr-text"><b>{m.title}</b>{m.people.length ? <><span className="lr-dash"> — </span><span className="lr-subj">with {m.people.slice(0, 3).join(", ")}</span></> : null}</span></Link>
+              <span className="lr-acts">{mprep ? <Link className="lr-btn" href={evHref(m)} scroll={false} title="Open prep" aria-label="Open prep"><Icon name="doc" size={13} /></Link> : <span className="lr-btn ghost" aria-hidden />}<span className="lr-btn ghost" aria-hidden /></span>
               <span className={`lr-pill${m.past ? " none" : ready ? " t-teal" : mprep ? " t-grey" : " none"}`}>{m.past ? "" : ready ? "Prep ready" : mprep ? "Nothing new" : ""}</span>
               <span className="lr-time">{dur(m.start, m.end)}</span>
             </div>
@@ -117,14 +121,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           );
         })}
         <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
+        <Suspense fallback={null}><EventFromQuery events={wk.days.flatMap((d) => d.meetings.map(toPanel))} preps={mp} /></Suspense>
         <p className="lp-foot">Pick a day to see its open stretches and block time.</p>
       </main>
     );
   }
   if (!day) return null;
   const prepFor = (start: number) => ahead.find((i) => i.context?.ahead === "meeting" && i.context.meeting?.start && Math.abs(new Date(i.context.meeting.start).getTime() - start) < 60_000);
-  const meetingsAll = day.rows.filter((r) => r.kind === "meeting" && !r.shown).length;
-  const left = day.rows.filter((r) => r.kind === "meeting" && !r.past && !r.shown).length;
+  const meetingsAll = day.rows.filter((r) => r.kind === "meeting" && !r.free).length;
+  const left = day.rows.filter((r) => r.kind === "meeting" && !r.past && !r.free).length;
   const openMin = day.shape?.freeMin ?? 0;
   const sugg = day.rows.filter((r) => r.kind === "suggest").length;
   const groups: [string, DayRow[]][] = [
@@ -140,17 +145,17 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       const mprep = prepAt(mp, r.start, r.title);
       const ready = mprep && !mprep.nothing_new;
       const detail = (ready ? (mprep.brief.about ?? "").split(/(?<=[.!?])\s/)[0] : null) || prep?.context?.meeting?.prep || (mprep?.nothing_new ? `Nothing new to prep${mprep.checked ? `: I checked ${mprep.checked}` : ""}` : null) || (r.people.length ? `with ${r.people.slice(0, 3).join(", ")}` : null);
-      const href = mprep ? `${q(sel)}${q(sel).includes("?") ? "&" : "?"}prep=${mprep.id}` : prep ? `/triage?item=${prep.id}` : null;
+      const href = mprep ? evHref(r) : prep ? `/triage?item=${prep.id}` : null;
       return (
-        <li key={`m-${r.start}-${r.title}`} className={`lr wide${r.past ? " dim" : ""}${r.shown ? " cal-shown" : ""}`}>
+        <li key={`m-${r.start}-${r.title}`} className={`lr wide${r.past ? " dim" : ""}${r.free ? " cal-shown" : ""}`} data-ev={evKey(r)}>
           <div className="lr-main">
             {lead}
-            <span className="lr-t"><span className="lr-text"><b>{r.title}</b>{detail ? <><span className="lr-dash"> — </span><span className="lr-subj">{detail}</span></> : null}</span></span>
+            <Link className="lr-t ev-open" href={evHref(r)} scroll={false}><span className="lr-text"><b>{r.title}</b>{detail ? <><span className="lr-dash"> — </span><span className="lr-subj">{detail}</span></> : null}</span></Link>
             <span className="lr-acts">
               {href ? <Link className="lr-btn" href={href} scroll={false} title="Open prep" aria-label="Open prep"><Icon name="doc" size={13} /></Link> : <span className="lr-btn ghost" aria-hidden />}
               <span className="lr-btn ghost" aria-hidden />
             </span>
-            <span className={`lr-pill${r.past ? " none" : r.shown ? " t-grey" : ready ? " t-teal" : prep ? " t-orange" : mprep ? " t-grey" : " none"}`}>{r.past ? "" : r.shown ? "Doesn't block you" : ready ? "Prep ready" : prep ? "Prep needed" : mprep ? "Nothing new" : ""}</span>
+            <span className={`lr-pill${r.past ? " none" : r.free ? " t-grey" : ready ? " t-teal" : prep ? " t-orange" : mprep ? " t-grey" : " none"}`}>{r.past ? "" : r.free ? "Doesn't block you" : ready ? "Prep ready" : prep ? "Prep needed" : mprep ? "Nothing new" : ""}</span>
             <span className="lr-time">{dur(r.start, r.end)}</span>
           </div>
         </li>
@@ -198,6 +203,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       {day.connected && !day.rows.length ? <p className="lp-empty">Nothing on your calendar {day.isToday ? "today" : "this day"}.</p> : null}
       {day.tomorrowLine ? <p className="lp-tom">{day.tomorrowLine}</p> : null}
       <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
+      <Suspense fallback={null}><EventFromQuery events={day.rows.flatMap((r) => (r.kind === "meeting" ? [toPanel(r)] : []))} preps={mp} /></Suspense>
       <p className="lp-foot">{day.canWrite ? "Blocks go on each connected Google calendar as busy. Focus or Away starts by itself; delete the event from any of them to cancel." : <>Blocks are held here and start by themselves. <a href="/api/google/connect">Reconnect Google</a> once to put them on your calendar too.</>}</p>
     </main>
   );

@@ -25,7 +25,7 @@ export type Cal = {
   /** Appeared in the last three days (after the first look), still on its guess. */
   fresh: boolean;
 };
-type Saved = { choices?: Record<string, Choice>; targets?: string[] | null; seen?: Record<string, number> };
+type Saved = { choices?: Record<string, Choice>; targets?: string[] | null; seen?: Record<string, number>; since?: number };
 
 type GCal = { id: string; summary?: string; summaryOverride?: string; backgroundColor?: string; primary?: boolean; accessRole?: string; selected?: boolean; hidden?: boolean; deleted?: boolean };
 
@@ -86,14 +86,17 @@ export async function calendars(): Promise<{ cals: Cal[]; needsList: { acct: Acc
     seenKeys.add(k);
     const pick = saved.choices?.[k];
     const firstSeen = saved.seen?.[k];
-    const isNew = !!saved.seen && Object.keys(saved.seen).length > 0 && !pick && (!firstSeen || Date.now() - firstSeen < 3 * 86_400_000);
+    // New = showed up after the first time Brief Me looked at this list, in the last three days, still on its guess.
+    const isNew = !c.primary && !pick && !!saved.since && (!firstSeen || (firstSeen - saved.since > 60_000 && Date.now() - firstSeen < 3 * 86_400_000));
     cals.push({ ...c, choice: pick ?? guess({ id: c.id, primary: c.primary, hiddenInGoogle: hidden }), guessed: !pick, fresh: isNew });
     if (!saved.seen?.[k]) fresh[k] = Date.now();
   }
   // Keep account order (first connected first), main calendar first, then by name.
   const order = new Map(accounts.map((a, i) => [a.acct, i]));
   cals.sort((x, y) => (order.get(x.acct)! - order.get(y.acct)!) || Number(y.primary) - Number(x.primary) || x.name.localeCompare(y.name));
-  if (Object.keys(fresh).length) await saveIntegration("calendars", { seen: { ...(saved.seen ?? {}), ...fresh } }).catch(() => {});
+  // Only once every account can list its calendars: before that, "first look" would be just the main calendars.
+  const listedAll = per.every((p) => p.listed);
+  if (listedAll && Object.keys(fresh).length) await saveIntegration("calendars", { seen: { ...(saved.seen ?? {}), ...fresh }, ...(saved.since ? {} : { since: Date.now() }) }).catch(() => {});
   // Block it: where it was saved, else every account's main calendar it can write to (the old behaviour).
   const writable = cals.filter((c) => c.canWrite && c.choice !== "off").map(calKey);
   const targets = saved.targets ? saved.targets.filter((k) => writable.includes(k)) : cals.filter((c) => c.primary && c.canWrite && c.choice !== "off").map(calKey);

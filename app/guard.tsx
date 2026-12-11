@@ -12,6 +12,8 @@ import { MusicLine } from "./music";
 import type { Now } from "@/lib/spotify";
 import { CalendarPeek, PrepSwitch, type PeekMeeting } from "./calpeek";
 import type { Prep } from "@/lib/prep";
+import { ClaudeInPlace } from "./claudenow";
+import { claudeSentence, type ClaudeNow } from "@/lib/claudeline";
 
 const TITLE: Record<string, string> = { focus: "You're in focus", away: "You're away", offline: "You're away", vacation: "Enjoy the time off" };
 const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online now", vacation: "End vacation now" };
@@ -26,7 +28,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {} }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null }) {
+export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -65,7 +67,20 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}
-        {claudeOn > 0 || claudeDone > 0 ? (
+        {focus && cnow && cnow.needs.length + cnow.moving.length > 0 ? <ClaudeInPlace now={cnow} where="focus" />
+          : !focus && cnow && cnow.needs.length + cnow.moving.length > 0 ? (() => {
+            const q = cnow.needs.filter((x) => x.kind === "question").length;
+            const stuck = cnow.needs.filter((x) => x.kind === "failed").length;
+            const all = cnow.needs.length + cnow.moving.length;
+            return (
+              <>
+                <p className="g-claude"><span aria-hidden>✦</span> Claude is on {all === 1 ? "1 thing" : `${all} things`} for you{cnow.done ? ` · ${cnow.done} done` : ""} · {q || stuck ? "nothing urgent" : "nothing needs you"}.</p>
+                {q ? <p className="g-claude2">{q === 1 ? "One left a question that can wait." : `${q} left questions that can wait.`} You&apos;ll see {q === 1 ? "it" : "them"} first in your brief.</p>
+                  : stuck ? <p className="g-claude2">{stuck === 1 ? "One couldn't finish." : `${stuck} couldn't finish.`} It&apos;s in your brief.</p> : null}
+              </>
+            );
+          })()
+          : claudeOn > 0 || claudeDone > 0 ? (
           <p className="g-claude"><span aria-hidden>✦</span> {claudeOn > 0 ? `Claude is on ${claudeOn === 1 ? "1 thing" : `${claudeOn} things`} for you` : "Claude finished what you handed off"}{claudeOn > 0 && claudeDone > 0 ? ` · ${claudeDone} done` : ""} · {claudeStuck > 0 ? `${claudeStuck} couldn't finish, it's in your brief` : "nothing needs you"}. Results wait until {focus ? "focus ends" : "you're back"}.</p>
         ) : null}
         {music ? <MusicLine mode={mode} now={music} /> : null}
@@ -99,7 +114,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
           : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
       </div>
       {stage === "idle" ? <CalendarPeek meetings={meetings} /> : null}
-      <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} small={(mode === "away" || mode === "offline") && small.length ? small[0].title : null} />
+      <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} small={(mode === "away" || mode === "offline") && small.length ? small[0].title : null} claude={cnow ? claudeSentence(cnow) : null} />
     </div>
   );
 }

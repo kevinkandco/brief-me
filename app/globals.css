@@ -1311,6 +1311,8 @@ html[data-theme=dark] .mp-toggle input:checked+i{background:#FACC14}
 
 .g-claude{display:inline-flex;align-items:center;gap:8px;margin:0 0 14px;padding:8px 14px;border-radius:999px;background:rgba(14,18,20,.55);border:1px solid rgba(255,255,255,.08);font-size:13px;color:rgba(255,255,255,.72)}
 .g-claude span{color:#D97757}
+.g-claude2{margin:-6px 0 14px;font-size:12.5px;line-height:18px;color:rgba(255,255,255,.5)}
+.pv-list span.claude{font-size:13.5px;color:rgba(255,255,255,.6)}
 
 .wn{margin:8px 0 10px;text-align:left}
 .wn-label{font:500 11px/16px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--mute);margin-bottom:14px}

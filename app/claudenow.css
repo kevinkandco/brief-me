@@ -1,0 +1,23 @@
+/* Claude on several things, opened in place (Paper Pa1A, I and H): sits on the page, no card. */
+.cn{width:100%;max-width:520px;margin:18px auto 0;display:flex;flex-direction:column}
+.cn-home{margin:10px 0 0;max-width:none}
+.cn-head{all:unset;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;font-size:13px;line-height:18px;color:var(--mute);padding:6px 0}
+.cn-home .cn-head{justify-content:flex-start}
+.cn-head i{font-style:normal;color:var(--agent,#D97757)}
+.cn-head:hover{color:var(--ink)}
+.cn-chev{color:var(--faint)}
+.cn-head:focus-visible{outline:2px solid var(--ring);border-radius:6px}
+.cn-list{display:flex;flex-direction:column;margin-top:6px}
+.cn-row{display:flex;align-items:baseline;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.cn-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;text-align:left}
+.cn-t b{font-size:14px;line-height:19px;font-weight:400;color:var(--ink)}
+.cn-t small{font-size:12px;line-height:16px;color:var(--faint)}
+.cn-go{all:unset;cursor:pointer;flex-shrink:0;font-size:12.5px;color:var(--agent,#D97757)}
+.cn-go:hover{text-decoration:underline}
+.cn-fine{margin:0;padding:10px 0 0;border-top:1px solid var(--line);font-size:12.5px;line-height:18px;color:var(--faint);text-align:center}
+.cn-home .cn-fine{text-align:left}
+.guard .cn-head{color:rgba(255,255,255,.62)}
+.guard .cn-head:hover{color:#fff}
+.guard .cn-row,.guard .cn-fine{border-color:rgba(255,255,255,.09)}
+.guard .cn-t b{color:rgba(255,255,255,.92)}
+.guard .cn-t small,.guard .cn-fine,.guard .cn-chev{color:rgba(255,255,255,.42)}

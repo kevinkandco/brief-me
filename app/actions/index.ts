@@ -425,6 +425,12 @@ export async function reviewAgentWork(dispatchId: string, verdict: "accepted" | 
   return r;
 }
 
+/** What an agent made, to read inside the item panel (live from Notion/GitHub when possible, else the copy the agent saved). */
+export async function agentResult(dispatchId: string) {
+  const { loadAgentResult } = await import("@/lib/result");
+  try { return await loadAgentResult(dispatchId); } catch { return null; }
+}
+
 /** Light, dark, or follow the system. Stored in a cookie so the server renders the right theme. */
 export async function setTheme(formData: FormData) {
   const { cookies } = await import("next/headers");

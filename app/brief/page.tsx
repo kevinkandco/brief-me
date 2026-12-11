@@ -79,7 +79,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     }
     return (
       <main className="shell brief-page">
-        <Nav on="today" profile={profile} />
+        <Nav on="today" profile={profile} crumb={[{ label: "Brief", href: "/brief" }, { label: "Earlier briefs" }]} />
         {tabs}
         <p className="b-meta" style={{ margin: "0 0 14px" }}>Your brief stays current on its own. Earlier versions are kept here, exactly as they were.</p>
         <BriefLog entries={entries} />
@@ -92,7 +92,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     const [old] = await sql()<{ id: string; kind: string; body_md: string; created_at: Date }[]>`select id, kind, body_md, created_at from briefs where id = ${v} and user_id = ${USER_ID}`;
     return (
       <main className="shell brief-page">
-        <Nav on="today" profile={profile} />
+        <Nav on="today" profile={profile} crumb={[{ label: "Brief", href: "/brief" }, { label: "Earlier briefs", href: "/brief?log" }, { label: old ? `${KIND[old.kind] ?? "Brief"}, ${day_(old.created_at)}` : "Earlier version" }]} />
         {tabs}
         {old ? (
           <>
@@ -252,7 +252,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
   return (
     <main className="shell brief-page">
-      <Nav on="today" profile={profile} score={t.score} />
+      <Nav on="today" profile={profile} score={t.score} crumb={[{ label: "Brief" }]} />
       {/* Paper "Brief, decluttered top (Dec 9)": greeting, focus line, one Listen + time row, one faint away line.
           "Up to date" and earlier briefs live in the Live pill. */}
       <header className="b-hero calm-top">

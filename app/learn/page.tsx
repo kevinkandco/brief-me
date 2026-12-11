@@ -36,7 +36,7 @@ export default async function Learn() {
   const k = score?.knowing;
   return (
     <main className="shell learn">
-      <Nav on="today" profile={profile} />
+      <Nav on="today" profile={profile} crumb={[{ label: "Help me learn you" }]} />
       <div className="b-eyebrow">Learning{waiting ? ` · ${waiting} waiting` : ""}</div>
       <h1 className="h-page">Help me learn you</h1>
       <p className="sub">A few quick answers teach me more than a week of watching. Each one changes what reaches you next.</p>

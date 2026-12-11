@@ -1,9 +1,16 @@
 // Brief Me widget for Scriptable (https://scriptable.app)
 // Lock screen: rectangular (main), circular, inline. Home screen: small and medium.
-// No counts on purpose: it shows a calm state, the signal tile, and when Brief Me looks next.
-// Reads https://brief-me-beige.vercel.app/api/pulse. Tap opens triage when something's worth a look, the brief otherwise.
+// No counts on purpose. It shows a calm state, the one thing that needs you (by name), your next meeting,
+// and when Brief Me looks next. Reads https://hey.brief-me.app/api/pulse.
+// Tap opens the Brief Me Home Screen app (webapp://). iOS always opens its start page that way.
+// Widget Parameter (comma-separated, optional):
+//   safari  : tap opens Safari at the brief or triage instead of the Home Screen app
+//   private : lock screen widgets hide item and meeting names (home screen ones still show them)
+//   capture : tapping opens "Tell Brief Me" (see below)
 
-const BASE = "https://brief-me-beige.vercel.app";
+const BASE = "https://hey.brief-me.app";
+const APP = "webapp://hey.brief-me.app/";
+const OPTS = new Set(String(args.widgetParameter || "").toLowerCase().split(/[,\s]+/).filter(Boolean));
 const fm = FileManager.local();
 const cachePath = fm.joinPath(fm.documentsDirectory(), "brief-me-pulse.json");
 
@@ -150,26 +157,53 @@ function heartbeat(w, h, d) {
   return c.getImage();
 }
 
-const tapURL = (d) => BASE + (d && d.open ? d.open : "/");
+// The Home Screen app can't be deep-linked (iOS drops the path), so it opens on its home page.
+const tapURL = (d) => OPTS.has("safari") ? BASE + (d && d.open ? d.open : "/") : APP;
+
+// ---------- the words ----------
+// One thing that needs you, by name. Only when the state says something does.
+function itemLine(d, stale, lock) {
+  if (!d || !d.top || stateOf(d) === "calm" || (lock && OPTS.has("private"))) return null;
+  return d.top.title;
+}
+// Your next meeting: "Coffee with Steve in 20 min", "Design review 2:30pm", "In Design review till 3pm".
+function meetLine(d, stale, lock) {
+  const m = d && !stale && d.next_meeting;
+  if (!m) return null;
+  const title = lock && OPTS.has("private") ? "Meeting" : m.title;
+  if (m.now) return m.end ? `In ${title} till ${hhmm(m.end)}` : `In ${title}`;
+  if (m.in_min <= 1) return `${title} starting`;
+  if (m.in_min <= 60) return `${title} in ${m.in_min} min`;
+  return `${title} ${tidy(m.label)}`;
+}
 
 // ---------- lock screen ----------
 
 function rectangular(wd, d, stale) {
-  const row = wd.addStack();
-  row.centerAlignContent();
-  const img = row.addImage(signalTile(40, tileState(d, stale), true, false));
-  img.imageSize = new Size(34, 34);
-  row.addSpacer(8);
-  const col = row.addStack();
-  col.layoutVertically();
-  const h = col.addText(headline(d, stale));
-  h.font = Font.boldSystemFont(16);
-  h.lineLimit = 1; h.minimumScaleFactor = 0.7;
-  const t = col.addText(detail(d, stale, true));
-  t.font = Font.systemFont(13);
-  t.textOpacity = 0.75;
-  t.lineLimit = 1; t.minimumScaleFactor = 0.7;
-  row.addSpacer();
+  // Three lines: the state, the one thing (or your next meeting), then the next meeting or when Brief Me looks next.
+  const item = itemLine(d, stale, true), meet = meetLine(d, stale, true);
+  const top = wd.addStack();
+  top.centerAlignContent();
+  const img = top.addImage(signalTile(40, tileState(d, stale), true, false));
+  img.imageSize = new Size(18, 18);
+  top.addSpacer(5);
+  const h = top.addText(headline(d, stale));
+  h.font = Font.boldSystemFont(15);
+  h.lineLimit = 1; h.minimumScaleFactor = 0.8;
+  top.addSpacer();
+  // The one thing gets both lines: a cut-off title says nothing.
+  if (item) {
+    const t = wd.addText(item);
+    t.font = Font.semiboldSystemFont(13);
+    t.lineLimit = 2; t.minimumScaleFactor = 0.85;
+    return;
+  }
+  for (const line of [meet, detail(d, stale, true)].filter(Boolean)) {
+    const t = wd.addText(line);
+    t.font = Font.systemFont(13);
+    t.textOpacity = 0.75;
+    t.lineLimit = 1; t.minimumScaleFactor = 0.8;
+  }
 }
 
 function circular(wd, d, stale) {
@@ -187,6 +221,8 @@ function inline(wd, d, stale) {
   const drop = dropOf(d, stale);
   if (d && stale) text += " · offline";
   else if (drop) text += ` · ${drop.minutes} min`;
+  else if (itemLine(d, stale, true)) text += ` · ${itemLine(d, stale, true)}`;
+  else if (meetLine(d, stale, true)) text += ` · ${meetLine(d, stale, true)}`;
   else if (d && L.next_brief) text += ` · brief ${L.next_brief}`;
   wd.addText(text);
 }
@@ -202,20 +238,28 @@ function label(stack) {
 function small(wd, d, stale) {
   wd.backgroundColor = BG;
   wd.setPadding(12, 14, 14, 14);
+  const item = itemLine(d, stale), meet = meetLine(d, stale);
   const top = wd.addStack();
   const img = top.addImage(signalTile(140, tileState(d, stale), false, false));
-  img.imageSize = new Size(60, 60);
+  img.imageSize = new Size(item ? 36 : 52, item ? 36 : 52);
   top.addSpacer();
   wd.addSpacer();
   const h = wd.addText(headline(d, stale));
-  h.font = Font.boldSystemFont(18);
+  h.font = Font.boldSystemFont(item ? 16 : 18);
   h.textColor = Color.white();
   h.lineLimit = 1; h.minimumScaleFactor = 0.7;
   wd.addSpacer(3);
-  const t = wd.addText(detail(d, stale));
+  if (item) {
+    const it = wd.addText(item);
+    it.font = Font.semiboldSystemFont(12);
+    it.textColor = new Color("#FFFFFF", 0.9);
+    it.lineLimit = 2; it.minimumScaleFactor = 0.85;
+    wd.addSpacer(3);
+  }
+  const t = wd.addText(meet || detail(d, stale, !!item));
   t.font = Font.systemFont(11);
   t.textColor = new Color("#FFFFFF", 0.6);
-  t.lineLimit = 2; t.minimumScaleFactor = 0.8;
+  t.lineLimit = item ? 1 : 2; t.minimumScaleFactor = 0.8;
 }
 
 function medium(wd, d, stale) {
@@ -234,11 +278,32 @@ function medium(wd, d, stale) {
   h.font = Font.boldSystemFont(22);
   h.textColor = Color.white();
   h.lineLimit = 1; h.minimumScaleFactor = 0.7;
+  const item = itemLine(d, stale), meet = meetLine(d, stale);
+  if (item) {
+    col.addSpacer(4);
+    const it = col.addText(item);
+    it.font = Font.semiboldSystemFont(14);
+    it.textColor = new Color("#FFFFFF", 0.92);
+    it.lineLimit = 2; it.minimumScaleFactor = 0.85;
+  }
+  if (meet) {
+    col.addSpacer(item ? 6 : 4);
+    const mr = col.addStack();
+    mr.centerAlignContent();
+    const ic = mr.addImage(SFSymbol.named("calendar").image);
+    ic.imageSize = new Size(11, 11);
+    ic.tintColor = new Color("#FFFFFF", 0.6);
+    mr.addSpacer(5);
+    const mt = mr.addText(meet);
+    mt.font = Font.systemFont(12);
+    mt.textColor = new Color("#FFFFFF", 0.75);
+    mt.lineLimit = 1; mt.minimumScaleFactor = 0.8;
+  }
   col.addSpacer(3);
   const t = col.addText(detail(d, stale));
-  t.font = Font.systemFont(12);
-  t.textColor = new Color("#FFFFFF", 0.6);
-  t.lineLimit = 2; t.minimumScaleFactor = 0.8;
+  t.font = Font.systemFont(11);
+  t.textColor = new Color("#FFFFFF", 0.5);
+  t.lineLimit = item ? 1 : 2; t.minimumScaleFactor = 0.8;
   const drop = dropOf(d, stale);
   if (drop) {
     col.addSpacer(10);
@@ -257,7 +322,9 @@ function medium(wd, d, stale) {
     row.addSpacer();
     return;
   }
-  col.addSpacer(12);
+  // Today's check-ins, when there's room for them.
+  if (item && meet) { row.addSpacer(); return; }
+  col.addSpacer(item || meet ? 8 : 12);
   const hb = col.addImage(heartbeat(170, 14, d));
   hb.imageSize = new Size(170, 14);
   col.addSpacer(3);
@@ -323,7 +390,7 @@ const { d, stale } = await load();
 const family = config.widgetFamily || "medium";
 const wd = new ListWidget();
 // A widget with Parameter "capture" opens the "Tell Brief Me" prompt instead.
-wd.url = args.widgetParameter === "capture" ? CAPTURE_URL : tapURL(d);
+wd.url = OPTS.has("capture") ? CAPTURE_URL : tapURL(d);
 // iOS decides the real cadence; asking for ~10 minutes keeps it close to live.
 wd.refreshAfterDate = new Date(Date.now() + 10 * 60 * 1000);
 

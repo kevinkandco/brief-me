@@ -14,11 +14,12 @@ class DrawContext {
   getImage() { return { src: this.cv.toDataURL() }; } }
 const Font = { boldSystemFont: (s) => `700 ${s}px -apple-system,system-ui,sans-serif`, systemFont: (s) => `400 ${s}px -apple-system,system-ui,sans-serif`,
   semiboldSystemFont: (s) => `600 ${s}px -apple-system,system-ui,sans-serif`, semiboldMonospacedSystemFont: (s) => `600 ${s}px ui-monospace,Menlo,monospace` };
-const SFSymbol = { named: () => ({ image: { src: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M2 1 L9 5 L2 9Z" fill="white"/></svg>'), sym: true } }) };
+const SYM = { "play.fill": '<path d="M2 1 L9 5 L2 9Z" fill="white"/>', calendar: '<rect x="1" y="2" width="8" height="7" rx="1.5" fill="none" stroke="white"/><path d="M1 4.5 H9 M3 1 V3 M7 1 V3" stroke="white"/>' };
+const SFSymbol = { named: (n) => ({ image: { src: "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' + (SYM[n] || SYM["play.fill"]) + '</svg>'), sym: true } }) };
 class El { constructor(tag) { this.el = document.createElement(tag); } }
 class WImage extends El { constructor(img) { super("img"); this.el.src = img.src; this._img = img; }
   set imageSize(s) { this.el.style.width = s.width + "px"; this.el.style.height = s.height + "px"; }
-  set tintColor(c) { if (this._img.sym) this.el.style.filter = c.hex === "#4ADE80" ? "invert(74%) sepia(60%) saturate(500%) hue-rotate(80deg)" : ""; } }
+  set tintColor(c) { if (this._img.sym) { this.el.style.filter = c.hex === "#4ADE80" ? "invert(74%) sepia(60%) saturate(500%) hue-rotate(80deg)" : ""; this.el.style.opacity = c.hex === "#4ADE80" ? 1 : c.a; } } }
 class WText extends El { constructor(t) { super("div"); this.el.textContent = t; this.el.style.whiteSpace = "nowrap"; this.el.style.overflow = "hidden"; this.el.style.textOverflow = "ellipsis"; }
   set font(f) { this.el.style.font = f; } set textColor(c) { this.el.style.color = c.css(); } set textOpacity(o) { this.el.style.opacity = o; }
   set lineLimit(n) { if (n > 1) { this.el.style.whiteSpace = "normal"; this.el.style.display = "-webkit-box"; this.el.style.webkitLineClamp = n; this.el.style.webkitBoxOrient = "vertical"; } } set minimumScaleFactor(x) {} }

@@ -15,6 +15,7 @@ enum Agents {
     static var codexHooks: URL { home.appendingPathComponent(".codex/hooks.json") }
     static var codexConfig: URL { home.appendingPathComponent(".codex/config.toml") }
     static var hookScript: URL { home.appendingPathComponent(".briefme/agent-hook.sh") }
+    static var waitScript: URL { home.appendingPathComponent(".briefme/claude-wait.sh") }
     static let marker = "/api/claude-hook"
 
     // GUI apps don't get the shell's PATH, so check the usual install spots and then ask a login shell.
@@ -42,7 +43,8 @@ enum Agents {
     static func text(_ u: URL) -> String { (try? String(contentsOf: u, encoding: .utf8)) ?? "" }
     static func isWired(_ t: AgentTool) -> Bool {
         // Claude counts as wired only with the Dec 8 hooks (PermissionRequest), so older installs get offered the upgrade.
-        t.id == "claude" ? (text(claudeSettings).contains(marker) && text(claudeSettings).contains("PermissionRequest")) : text(codexHooks).contains("agent-hook.sh")
+        // Dec 11: and the background waiter, so replies from Brief Me reach a session hours later.
+        t.id == "claude" ? (text(claudeSettings).contains(marker) && text(claudeSettings).contains("PermissionRequest") && text(claudeSettings).contains("claude-wait.sh")) : text(codexHooks).contains("agent-hook.sh")
     }
 
     static func readJSON(_ u: URL) -> [String: Any] {
@@ -72,19 +74,70 @@ enum Agents {
     }
 
     static func wireClaude(url: String, token: String) throws {
+        try writeWaitScript(url: url, token: token)
         var s = readJSON(claudeSettings)
-        var hooks = strip((s["hooks"] as? [String: Any]) ?? [:]) { (($0["url"] as? String) ?? "").contains(marker) }
-        // Stop and PermissionRequest may wait (only while Kevin is away) for his answer from Brief Me; the rest return at once.
-        let plan: [(String, String?, Int)] = [("UserPromptSubmit", nil, 5), ("Stop", nil, 295), ("SessionEnd", nil, 5), ("PermissionRequest", nil, 295),
+        var hooks = strip((s["hooks"] as? [String: Any]) ?? [:]) { (($0["url"] as? String) ?? "").contains(marker) || (($0["command"] as? String) ?? "").contains("claude-wait.sh") }
+        // PermissionRequest may wait (only while Kevin is away) for his tap in Brief Me; the rest return at once.
+        // x-bm-v 2: questions don't hold the request any more, the waiter below carries the reply instead.
+        let plan: [(String, String?, Int)] = [("UserPromptSubmit", nil, 5), ("Stop", nil, 20), ("SessionEnd", nil, 5), ("PermissionRequest", nil, 295),
                                                ("Notification", "permission_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input", 5)]
         for (ev, matcher, timeout) in plan {
-            let h: [String: Any] = ["type": "http", "url": url, "headers": ["x-hook-token": token], "timeout": timeout]
+            let h: [String: Any] = ["type": "http", "url": url, "headers": ["x-hook-token": token, "x-bm-v": "2"], "timeout": timeout]
             var g: [String: Any] = ["hooks": [h]]
             if let m = matcher { g["matcher"] = m }
             hooks[ev] = ((hooks[ev] as? [[String: Any]]) ?? []) + [g]
         }
+        // After Claude stops on a question, wait in the background (up to 12 hours) for Kevin's reply from
+        // Brief Me, then wake the session with it (asyncRewake). Exits at once when there's nothing to wait for.
+        let w: [String: Any] = ["type": "command", "command": "'\(waitScript.path)'", "asyncRewake": true, "timeout": 43200]
+        hooks["Stop"] = ((hooks["Stop"] as? [[String: Any]]) ?? []) + [["hooks": [w]]]
         s["hooks"] = hooks
         try writeJSON(s, claudeSettings)
+        UserDefaults.standard.set(url, forKey: "hookURL")
+        UserDefaults.standard.set(token, forKey: "hookToken")
+    }
+
+    /// The background waiter. Asks Brief Me every 20 seconds whether Kevin replied to this session's question.
+    /// A reply: print it to stderr and exit 2, which wakes the idle session with his words. Nothing to wait for: exit 0.
+    static func writeWaitScript(url: String, token: String) throws {
+        let script = """
+        #!/bin/bash
+        # Brief Me: after Claude Code stops, wait for Kevin's reply from Brief Me and bring it back here.
+        body=$(cat)
+        sid=$(printf '%s' "$body" | /usr/bin/sed -n 's/.*"session_id"[[:space:]]*:[[:space:]]*"\\([A-Za-z0-9_-]*\\)".*/\\1/p' | head -1)
+        [ -z "$sid" ] && exit 0
+        sleep 15
+        while true; do
+          r=$(curl -s -m 15 -X POST '\(url)/wait' -H 'content-type: application/json' -H 'x-hook-token: \(token)' --data '{"session_id":"'"$sid"'"}' 2>/dev/null)
+          case "$r" in
+            *'"done":true'*) exit 0 ;;
+            *'"answer"'*)
+              a=$(/usr/bin/osascript -l JavaScript -e 'function run(x){return JSON.parse(x[0]).answer}' "$r" 2>/dev/null)
+              [ -z "$a" ] && exit 0
+              echo "Kevin replied from Brief Me (he's away from this Mac): $a" >&2
+              exit 2 ;;
+          esac
+          sleep 20
+        done
+
+        """
+        try FileManager.default.createDirectory(at: waitScript.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try script.write(to: waitScript, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: waitScript.path)
+    }
+
+    /// The hook URL and token from Claude Code's settings, for installs wired before the app kept them.
+    static func creds() -> (url: String, token: String)? {
+        if let u = UserDefaults.standard.string(forKey: "hookURL"), let t = UserDefaults.standard.string(forKey: "hookToken") { return (u, t) }
+        guard let hooks = readJSON(claudeSettings)["hooks"] as? [String: Any] else { return nil }
+        for (_, v) in hooks {
+            for g in (v as? [[String: Any]]) ?? [] {
+                for h in (g["hooks"] as? [[String: Any]]) ?? [] {
+                    if let u = h["url"] as? String, u.contains(marker), let t = (h["headers"] as? [String: Any])?["x-hook-token"] as? String { return (u, t) }
+                }
+            }
+        }
+        return nil
     }
 
     /// Codex hooks run commands, not URLs, so a tiny script forwards the event. It prints {} after Stop,
@@ -122,7 +175,7 @@ enum Agents {
     static func unwire() {
         var s = readJSON(claudeSettings)
         if let h = s["hooks"] as? [String: Any] {
-            let k = strip(h) { (($0["url"] as? String) ?? "").contains(marker) }
+            let k = strip(h) { (($0["url"] as? String) ?? "").contains(marker) || (($0["command"] as? String) ?? "").contains("claude-wait.sh") }
             if k.isEmpty { s.removeValue(forKey: "hooks") } else { s["hooks"] = k }
             try? writeJSON(s, claudeSettings)
         }

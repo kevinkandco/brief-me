@@ -112,3 +112,20 @@ export async function batchLine(sinceIso: string): Promise<string> {
   const need = s.needs ? ` ${s.needs === 1 ? "One left you a question" : `${s.needs} left you questions`}, in Needs you.` : " None needed you.";
   return `${finished}.${still}${need}${s.done ? " Read the results below." : ""}`;
 }
+
+/** Claude Code on the Mac while Kevin was out (Paper Pa1E A): what finished, and what waits on a short answer. */
+export async function macWhileAwayLine(sinceIso: string, untilIso: string): Promise<string> {
+  const [r] = await sql()<{ done: number; asks: number; kept: number }[]>`
+    select count(*) filter (where status = 'closed' and closed_reason = 'finished' and closed_at between ${new Date(sinceIso)} and ${new Date(untilIso)})::int as done,
+           count(*) filter (where status = 'open' and context->'mac_ask'->>'kind' = 'question' and last_seen_at > ${new Date(sinceIso)})::int as asks,
+           count(*) filter (where exists (select 1 from jsonb_array_elements_text(coalesce(context->'nudges','[]'::jsonb)) t where t::timestamptz > ${new Date(sinceIso)}))::int as kept
+    from loops where user_id = ${USER_ID} and source = 'claude' and context->>'where' = 'mac' and coalesce(context->>'auto','') <> '1'`.catch(() => [{ done: 0, asks: 0, kept: 0 }]);
+  if (!r || (!r.done && !r.asks && !r.kept)) return "";
+  const bits = [
+    r.kept ? `Claude Code kept going on your Mac while you were out` : null,
+    r.done ? `${r.done === 1 ? "one session" : `${r.done} sessions`} finished` : null,
+    r.asks ? `${r.asks === 1 ? "one waits" : `${r.asks} wait`} on a short answer you can send from here` : null,
+  ].filter(Boolean) as string[];
+  const s = bits.join(", ");
+  return `${s.charAt(0).toUpperCase()}${s.slice(1)}. It was told not to send, merge or delete anything.`;
+}

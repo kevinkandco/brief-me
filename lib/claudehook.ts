@@ -67,7 +67,7 @@ function toolWhat(e: HookEvent): string {
  * hold: Kevin is away, so the route keeps this hook open for a few minutes and he can answer from Brief Me.
  * Only PermissionRequest and a Stop that ends on a question are held. Everything else returns at once.
  */
-export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { hold?: boolean; holdMs?: number } = {}): Promise<{ ok: boolean; did: string; hold?: Hold }> {
+export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { hold?: boolean; holdMs?: number; late?: boolean } = {}): Promise<{ ok: boolean; did: string; hold?: Hold }> {
   const sid = e.session_id?.trim();
   const ev = e.hook_event_name;
   if (!sid || !ev || !/^[\w-]{6,80}$/.test(sid)) return { ok: false, did: "missing session" };
@@ -117,13 +117,16 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
     const q = msg ? endingQuestion(msg) : null;
     if (q) {
       const hold = opts.hold && !e.stop_hook_active;
-      const ask = hold ? { kind: "question", at: now, until: new Date(Date.now() + (opts.holdMs ?? 0)).toISOString() } : null;
+      // Newer Mac hooks (opts.late) leave a waiter running in the background, so a reply from Brief Me can land
+      // hours later (lib/claudewait.ts). The waiter keeps mac_ask.until fresh while it's there.
+      const ask = hold ? { kind: "question", at: now, until: new Date(Date.now() + (opts.holdMs ?? 0)).toISOString() }
+        : opts.late ? { kind: "question", at: now, until: new Date(Date.now() + 60_000).toISOString(), late: true } : null;
       await upsert("you_owe", "open", `Answer ${AG}: ${clip(q, 110)}`, {
         needs: clip(q, 280), did: firstSentences(msg), change: `${AG} asked you something`, change_at: now,
-        next: hold ? `${AG} waits a few minutes for your reply here, then asks on your Mac` : `${AG} waits for your answer in ${TOOL} on your Mac`,
+        next: hold ? `${AG} waits a few minutes for your reply here, then asks on your Mac` : ask ? `${AG} waits for you. Reply here any time and it picks up on your Mac` : `${AG} waits for your answer in ${TOOL} on your Mac`,
         ...(ask ? { mac_ask: ask } : {}),
       }, clip(msg, 600));
-      if (!ask) return { ok: true, did: "question" };
+      if (!hold) return { ok: true, did: ask ? "question (reply any time)" : "question" };
       const [row] = await db<{ id: string }[]>`select id from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
       return { ok: true, did: "question (held)", hold: { key, at: now, kind: "question", loopId: row.id } };
     }

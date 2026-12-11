@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { endFocusForPrep, keepFocus, setMode } from "./actions";
+import { stepAwayNow } from "./actions/leave";
 import { BackButton } from "./back";
 import type { PeekMeeting } from "./calpeek";
 import "./timesup.css";
@@ -89,7 +90,7 @@ export function TimesUp({ meetings, now, untilLabel, holding, capped, prepLead, 
       ) : null}
       <div className="tu-row">
         <form action={setMode}><input type="hidden" name="mode" value="" /><BackButton label="Back to my brief" /></form>
-        <form action={setMode}><input type="hidden" name="mode" value="away" /><button type="submit" className="tu-p quiet" disabled={busy}>Step away</button></form>
+        <form action={stepAwayNow}><input type="hidden" name="keep" value="1" /><button type="submit" className="tu-p quiet" disabled={busy}>Step away</button></form>
       </div>
       <p className="tu-foot">{foot}</p>
     </div>

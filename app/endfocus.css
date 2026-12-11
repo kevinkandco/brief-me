@@ -1,0 +1,34 @@
+/* End focus ▾ (Paper Pa1E E). The split keeps the guard's outline pill; the caret is its right end. */
+.ef-split{position:relative;display:flex;align-items:stretch}
+.guard .g-pair .ef-split form button,html[data-theme=dark] .guard .g-pair .ef-split form button{border-top-right-radius:0;border-bottom-right-radius:0;border-right-width:0;padding-right:20px;min-width:0}
+.ef-caret{all:unset;cursor:pointer;display:flex;align-items:center;justify-content:center;width:42px;height:46px;box-sizing:border-box;border:1.5px solid rgba(255,255,255,.7);border-left:1px solid rgba(255,255,255,.25);border-radius:0 999px 999px 0;color:#fff}
+.ef-caret:hover,.ef-caret[aria-expanded=true]{background:rgba(255,255,255,.08)}
+.ef-caret:focus-visible{outline:2px solid rgba(255,255,255,.8);outline-offset:2px}
+.ef-pop{position:absolute;top:calc(100% + 10px);right:0;z-index:30;width:360px;max-width:calc(100vw - 32px);animation:ef-in .16s cubic-bezier(.2,.8,.2,1)}
+@keyframes ef-in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.ef-list{display:flex;flex-direction:column;padding:6px;border-radius:14px;background:#1C1E21;border:1px solid rgba(255,255,255,.12);box-shadow:0 18px 40px rgba(0,0,0,.45);text-align:left}
+.ef-list form{display:block}
+.guard .g-pair .ef-list form button.ef-choice,.ef-choice{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:3px;width:100%;padding:10px 12px;border-radius:10px;height:auto;min-width:0}
+.ef-choice b{font-size:14px;font-weight:500;color:#fff}
+.ef-choice span{font-size:12.5px;line-height:17px;color:rgba(255,255,255,.56)}
+.ef-choice:hover,.ef-choice.hot:hover,.ef-choice:focus-visible{background:rgba(255,255,255,.06)}
+.ef-choice[disabled]{opacity:.6;cursor:default}
+@media (max-width:640px){.ef-pop{right:auto;left:50%;transform:translateX(-50%);animation:none}}
+
+/* "Where you were" (Paper Pa1E F) */
+.rs{max-width:620px;margin:0 auto;padding:40px 0 8px;display:flex;flex-direction:column;gap:22px}
+.rs-eye{font-family:var(--font-mono),ui-monospace,monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.rs h1{font-size:32px;line-height:38px;font-weight:800;margin:6px 0 0;color:var(--ink)}
+.rs-were{display:flex;flex-direction:column;gap:12px;border-left:2px solid var(--green);padding-left:16px}
+.rs-were .rs-eye{color:var(--green)}
+.rs-were p{margin:0;font-size:14.5px;line-height:22px;color:var(--sub)}
+.rs-were a{color:var(--green);text-decoration:none}
+.rs-next span{display:block;font-size:13px;color:var(--mute)}
+.rs-next b{display:block;font-size:16px;line-height:22px;color:var(--ink);font-weight:600;margin-top:4px}
+.rs-acts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.rs-acts form{display:flex}
+.rs-acts .rs-go{all:unset;cursor:pointer;background:var(--green);color:#fff;border-radius:999px;padding:10px 18px;font-size:14px;font-weight:500}
+.rs-acts .rs-alt{all:unset;cursor:pointer;border:1px solid var(--line2);border-radius:999px;padding:9px 17px;font-size:14px;color:var(--sub)}
+.rs-acts .rs-skip{all:unset;cursor:pointer;font-size:13px;color:var(--faint);padding:0 4px}
+.rs-acts .rs-skip:hover{color:var(--sub)}
+.rs-foot{margin:0;font-size:12.5px;line-height:18px;color:var(--faint)}

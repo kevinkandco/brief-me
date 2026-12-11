@@ -338,8 +338,9 @@ export async function setMode(formData: FormData) {
     revalidatePath("/");
     revalidatePath("/brief");
     const { redirect } = await import("next/navigation");
-    // Coming back always opens the latest brief, rewritten or not.
-    redirect("/brief?back");
+    // Left mid-Focus with time left: home shows "Where you were" first (lib/leave.ts). Otherwise the latest brief.
+    const resume = await (await import("@/lib/leave")).resumeOffer().catch(() => null);
+    redirect(resume ? "/" : "/brief?back");
   }
   revalidatePath("/away");
   revalidatePath("/");

@@ -26,7 +26,7 @@ import { activeGoals, goalMatcher, listGoals } from "@/lib/goals";
 import { loadFyi } from "@/lib/fyi";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
-import { batchLine } from "@/lib/awaybatch";
+import { batchLine, macWhileAwayLine } from "@/lib/awaybatch";
 import { renderMarkdown } from "@/lib/md";
 import { sql, USER_ID } from "@/lib/db";
 import { TZ, ago, clock, loadToday, partOfDay, plural, closedByKevin } from "@/lib/today";
@@ -179,7 +179,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
            (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${moment.recapFrom})::int as quiet`.catch(() => []) : [];
   // Where you were while away: your calendar for that stretch, at the top of "what changed".
   // The batch Kevin handed Claude before leaving (lib/awaybatch.ts): one line, and its results stand in for the generic agent line.
-  const claudeLine = away && !away.live ? await batchLine(new Date(away.session.started_at).toISOString()).catch(() => "") : "";
+  const claudeLine = away && !away.live ? [
+    await batchLine(new Date(away.session.started_at).toISOString()).catch(() => ""),
+    await macWhileAwayLine(new Date(away.session.started_at).toISOString(), new Date(away.end).toISOString()).catch(() => ""),
+  ].filter(Boolean).join(" ") : "";
   const awayWorthOpening = !!away && !away.live && (!!claudeLine || away.needs.length > 0 || away.interrupts > 0 || away.updated.length > 0 || t.agentDone.length > 0)
     && (!away.end || Date.now() - new Date(away.end).getTime() < 3 * 3600_000);
   const cal = away && !away.live ? await calendarWhileAway(new Date(away.session.started_at), away.end).catch(() => null) : null;

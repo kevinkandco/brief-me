@@ -6,8 +6,8 @@ APP="Brief Me.app"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # One module: top-level code is only allowed in main.swift, so join the sources into it.
 SRC="$(mktemp -d)/main.swift"
-cat Agents.swift BriefMe.swift > "$SRC"
-swiftc -O -o "$APP/Contents/MacOS/BriefMe" "$SRC" -framework AppKit -framework Carbon -framework WebKit
+cat Agents.swift Presence.swift BriefMe.swift > "$SRC"
+swiftc -O -o "$APP/Contents/MacOS/BriefMe" "$SRC" -framework AppKit -framework Carbon -framework WebKit -framework IOKit
 # The Dock icon (the signal tile), from icon.png.
 ICONSET="$(mktemp -d)/AppIcon.iconset"; mkdir -p "$ICONSET"
 for s in 16 32 128 256 512; do

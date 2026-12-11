@@ -527,7 +527,7 @@ html[data-theme=dark] .b-changed .h{color:#4FAF83}
 .calmhome{min-height:calc(100vh - 190px);min-height:calc(100dvh - 190px);justify-content:center;padding:0 0 6vh}
 
 /* guard: focus / away / offline / vacation (Lovable guardian mode) */
-.guard{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;overflow:hidden;animation:fadein .4s ease}
+.guard{position:fixed;inset:0;z-index:50;display:flex;align-items:center;justify-content:center;overflow:hidden;overflow:clip;animation:fadein .4s ease}
 @keyframes fadein{from{opacity:0}to{opacity:1}}
 .g-bg{position:absolute;inset:0;background-size:cover;background-position:center;transform:scale(1.03);animation:drift 40s ease-in-out infinite alternate}
 @keyframes drift{to{transform:scale(1.09) translate(-1%,-1%)}}
@@ -1640,9 +1640,19 @@ nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family
 .ft-alt{display:flex;gap:18px;padding:12px 14px;margin-top:4px;border-top:1px solid rgba(255,255,255,.07);font-size:14px}
 .ft-alt form{display:inline-flex}
 .guard .ft-alt .fp-link{color:rgba(255,255,255,.8)}
-.ft-ownwrap{display:flex;flex-direction:column;align-items:center;gap:10px;width:min(460px,100%);margin-top:8px}
-.ft-own{display:flex;gap:8px;width:100%}
-.ft-own input[name=title]{flex:1;border-radius:999px;background:rgba(14,18,20,.6);border:1px solid rgba(255,255,255,.2);color:#fff;padding:11px 16px}
+/* Write my own (Dec 11 polish): the input takes the title's place at the title's size, one quiet rule under it. */
+.ft-ownwrap{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(620px,100%);margin-top:2px}
+.guard .ft-ownin{all:unset;box-sizing:border-box;width:100%;text-align:center;font-size:40px;line-height:46px;font-weight:800;letter-spacing:-.03em;color:#fff;padding:0 0 10px;border-bottom:1.5px solid rgba(255,255,255,.22);caret-color:#7FD1B3}
+.guard .ft-ownin::placeholder{color:rgba(255,255,255,.3)}
+.guard .ft-ownin:focus{border-bottom-color:rgba(127,209,179,.7)}
+.ft-ownacts{display:flex;align-items:center;justify-content:center;gap:18px;font-size:15px}
+.ft-set{all:unset;cursor:pointer;color:#7FD1B3;font-size:15px}
+.ft-set span{color:rgba(127,209,179,.6)}
+.ft-set:disabled{cursor:default;color:rgba(255,255,255,.3)}
+.ft-set:disabled span{color:inherit}
+.ft-set:not(:disabled):hover{text-decoration:underline}
+.guard .ft-ownacts .fp-link{color:rgba(255,255,255,.7);font-size:15px}
+@media (max-width:640px){.guard .ft-ownin{font-size:28px;line-height:33px}}
 .ft-go{border-radius:999px;background:#206C6B;color:#fff;border:0;padding:0 20px;font-weight:600}
 .g-acts{display:flex;flex-direction:column;align-items:center;gap:16px;margin-top:32px}
 .g-pair{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}

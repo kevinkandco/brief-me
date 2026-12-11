@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { takeBackClaudeAction } from "./actions";
+import { chooseWork, takeBackClaudeAction } from "./actions";
 import { HandPanel } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
 import type { ClaudeItem } from "@/lib/claudeline";
-import type { PickT } from "./focuspick";
+import type { CheckedT, PickT } from "./focuspick";
 import "./focusblock.css";
 
 /**
@@ -14,7 +14,9 @@ import "./focusblock.css";
  * the ones that are yours, and the ones Claude is on, each saying where it stands. No cards.
  */
 
-export type BlockT = { tasks: PickT[] };
+/** done: what you checked off in this focus session (keys or titles). The page passes it because once you check a
+ * task off nothing is "being worked on", so `working` itself doesn't reach Focus. */
+export type BlockT = { tasks: PickT[]; done?: string[] };
 
 /** A block task and who has it now. */
 export type BlockRow = { task: PickT; who: "you" | "claude" | "person"; done: boolean; hand: TaskHand | null; ask: ClaudeItem | null };
@@ -74,7 +76,7 @@ export function TakeBack({ hand }: { hand: TaskHand }) {
 }
 
 /** The block's tasks under the title: Yours, then what Claude is on. */
-export function BlockList({ rows, curKey, peek, onPeek }: { rows: BlockRow[]; curKey: string | null; peek: string | null; onPeek: (key: string | null) => void }) {
+export function BlockList({ rows, curKey, peek, onPeek, checked = null }: { rows: BlockRow[]; curKey: string | null; peek: string | null; onPeek: (key: string | null) => void; checked?: CheckedT | null }) {
   const yours = rows.filter((r) => r.who !== "claude");
   const claude = rows.filter((r) => r.who === "claude");
   const openMin = yours.filter((r) => !r.done && r.who === "you").reduce((s, r) => s + (r.task.minutes ?? 0), 0);
@@ -95,7 +97,15 @@ export function BlockList({ rows, curKey, peek, onPeek }: { rows: BlockRow[]; cu
               <div key={r.task.key} className={`fb-r${now ? " now" : ""}${r.done ? " done" : ""}`}>
                 <span className="fb-m" aria-hidden>{r.done ? <Check /> : null}</span>
                 <span className="fb-t">{r.task.title}</span>
-                {r.done ? <span className="fb-s">Done{r.task.source ? ` in ${r.task.source}` : ""}</span>
+                {r.done ? (
+                  <span className="fb-s">{checked && checked.title === r.task.title
+                    ? <>{checked.state === "pending" ? `Marking it done in ${r.task.source ?? "your task tool"}…` : checked.state === "failed" ? "Done here, not in your task tool yet" : `Done${r.task.source ? ` in ${r.task.source}` : ""}`}
+                      <form action={chooseWork} className="fb-inline fb-undo">
+                        <input type="hidden" name="op" value="undo" /><input type="hidden" name="source" value={checked.source} />
+                        <input type="hidden" name="id" value={checked.id ?? ""} /><input type="hidden" name="title" value={checked.title} />
+                        <button type="submit" className="fp-link">Undo</button>
+                      </form></>
+                    : `Done${r.task.source ? ` in ${r.task.source}` : ""}`}</span>)
                   : r.who === "person" && r.hand ? <HandLink hand={r.hand} task={r.task} label={r.hand.line.split(" · ")[0]} className="fb-s fb-sl" />
                     : now ? <span className="fb-s on">On it now</span>
                       : r.task.minutes ? <span className="fb-s">{r.task.minutes} min</span> : null}

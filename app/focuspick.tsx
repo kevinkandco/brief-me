@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { chooseWork, setMode } from "./actions";
 import { HandOffMenu, TaskHandLine } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
@@ -44,15 +44,16 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const mine: PickT[] = owns.map((t) => ({ key: `own:${t}`, title: t, why: null, source: null, url: null, own: true }));
   // A focus block with several tasks (Paper Pa1D): its tasks are what this focus is about. The ones Claude (or a person)
   // has, and the ones you've done, leave the arrows; the arrows step through what's still yours in the block.
-  const rows = block ? blockRows(block, hands, new Set(working?.done ?? []), cnow?.needs ?? []) : [];
+  // Anything you type during the block joins it, under Yours, and can be handed off like the rest.
+  const rows = block ? blockRows({ ...block, tasks: [...block.tasks, ...mine.filter((m) => !block.tasks.some((t) => t.title === m.title))] }, hands, new Set([...(block?.done ?? []), ...(working?.done ?? [])]), cnow?.needs ?? []) : [];
   const inBlock = new Set(rows.flatMap((r) => [r.task.key, r.task.title.toLowerCase()]));
   const yoursOpen = rows.filter((r) => r.who === "you" && !r.done).map((r) => r.task);
   const others = picks.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()));
   const list: (PickT & { pick?: boolean })[] = block
-    ? [...mine, ...yoursOpen, ...others.map((p) => ({ ...p, pick: true })), ...rest.rest]
+    ? [...yoursOpen, ...others.map((p) => ({ ...p, pick: true })), ...rest.rest]
     : [...mine, ...picks.map((p) => ({ ...p, pick: true })), ...rest.rest];
-  // In a block the arrows only go round your part of it (and anything you typed); Something else still has the whole day.
-  const ring = block && mine.length + yoursOpen.length > 0 ? mine.length + yoursOpen.length : list.length;
+  // In a block the arrows only go round your part of it (typed tasks included); Something else still has the whole day.
+  const ring = block && yoursOpen.length > 0 ? yoursOpen.length : list.length;
   // A block task you were on that's now done, or handed to Claude, doesn't hold the screen.
   const gone = !!block && !!working?.title && rows.some((r) => (r.task.key === working.key || r.task.title === working.title) && (r.done || r.who !== "you"));
   const kept = working?.title && !gone ? list.findIndex((p) => (working.key && p.key === working.key) || p.title === working.title) : -1;
@@ -65,7 +66,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const at = Math.max(0, Math.min(local, ring - 1));
   const i = saved ? kept : at;
   // Your part of the block is done: nothing of yours left in it, and you haven't picked something else.
-  const blockDone = !!block && !saved && !working?.none && mine.length === 0 && yoursOpen.length === 0;
+  const blockDone = !!block && !saved && !working?.none && yoursOpen.length === 0;
   const cur = blockDone ? null : saved ? (kept >= 0 ? list[kept] : null) : list[at] ?? null;
   const title = saved && kept < 0 ? working!.title : cur?.title ?? null;
   const total = ring;
@@ -98,8 +99,8 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
     : block && saved ? `Something else · your block has ${rows.length} things`
     : working?.none ? "No task, just focus" : saved ? "You're working on" : total ? `What's first?${total > 1 ? ` · ${i + 1} of ${total}` : ""}` : "What are you working on?";
   const why = !saved && cur?.why ? cur.why.split(/(?<=[.!?])\s+/)[0]?.replace(/[.!?]$/, "") : null;
-  // Hand off: any task from a task tool, or a pick that is already an item. Your own typed tasks stay yours.
-  const handTask = title && !working?.none && cur && !cur.own && (cur.key.startsWith("task:") || cur.key.startsWith("loop:"))
+  // Hand off: any task from a task tool, or a pick that is already an item. Tasks you typed too.
+  const handTask = title && !working?.none && cur && (cur.key.startsWith("task:") || cur.key.startsWith("loop:") || !!cur.own)
     ? { key: cur.key, title: cur.title, source: cur.source, url: cur.url, minutes: cur.minutes ?? null } : null;
   const handId = cur?.key.startsWith("task:") ? cur.key.slice(5) : null;
   const hand = handTask ? (handId ? hands[`id:${handId}`] : null) ?? hands[`t:${handTask.title.trim().toLowerCase()}`] ?? null : null;
@@ -107,14 +108,14 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
     : [cur?.source ? `From ${cur.source}` : null, why ? why.charAt(0).toLowerCase() + why.slice(1) : cur?.minutes ? `${cur.minutes} min` : null];
 
   const claudeRows = rows.filter((r) => r.who === "claude");
-  const firstYours = yoursOpen[0] ?? mine[0] ?? null;
+  const firstYours = yoursOpen[0] ?? null;
   const outside: ClaudeNow | null = block && cnow ? (() => {
     const loops = new Set(rows.map((r) => r.hand?.loop_id).filter(Boolean));
     return { needs: cnow.needs.filter((x) => !x.loop_id || !loops.has(x.loop_id)), moving: cnow.moving.filter((x) => !x.loop_id || !loops.has(x.loop_id)), done: cnow.done };
   })() : null;
   const tail = block ? (
     <>
-      <BlockList rows={rows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} />
+      <BlockList rows={rows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} checked={checked && recent ? checked : null} />
       {outside && outside.needs.length + outside.moving.length > 0 ? <ClaudeInPlace now={outside} where="focus" outside /> : null}
     </>
   ) : null;
@@ -158,7 +159,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
             <form action={setMode} className="fb-inline"><input type="hidden" name="mode" value="" /><button type="submit" className="fp-link q">End focus early</button></form>
           </div>
         </div>
-        {checked && recent && !open ? <CheckedLine checked={checked} tool={tool} /> : null}
+        {checked && recent && !open && !inBlock.has(checked.title.toLowerCase()) ? <CheckedLine checked={checked} tool={tool} /> : null}
         {open ? <AllList list={list} i={-1} more={rest.more} source={rest.source} onPick={() => setOpen(false)} onOwn={() => { setOwn(true); setOpen(false); }} /> : null}
         {own ? <OwnForm cancel={() => setOwn(false)} /> : null}
         {tail}
@@ -169,7 +170,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   return (
     <div className="ft">
       <div className="ft-label">{label}</div>
-      {title && !working?.none ? (
+      {title && !working?.none && !own ? (
         <div className="ft-row">
           {flip("l")}
           <h1>{(cur?.url ?? working?.url) ? <a href={(cur?.url ?? working?.url)!} target="_blank" rel="noreferrer">{title}</a> : title}</h1>
@@ -192,7 +193,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
         </div>
       ) : null}
       {hand && handTask && !open && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
-      {checked && recent && !open && !own ? <CheckedLine checked={checked} tool={tool} /> : null}
+      {checked && recent && !open && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} tool={tool} /> : null}
       {own || (!title && !working?.none) ? <OwnForm cancel={title ? () => setOwn(false) : null} /> : null}
       {open && !own ? <AllList list={list} i={i} more={rest.more} source={rest.source} onPick={() => setOpen(false)} onOwn={() => { setOwn(true); setOpen(false); }} /> : null}
       {tail}
@@ -218,15 +219,20 @@ function CheckedLine({ checked, tool }: { checked: CheckedT; tool: string }) {
 
 /** Type what you're working on. Cancel goes back to the task; with no task, "No task, just focus". */
 function OwnForm({ cancel }: { cancel: (() => void) | null }) {
+  // The words you type take the title's place, at the title's size, so it reads like the task it becomes.
+  // Focus without scrolling: the guard is a fixed full-screen layer and a scroll would shift the whole column.
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus({ preventScroll: true }); }, []);
+  const [text, setText] = useState("");
   return (
-    <div className="ft-ownwrap">
-      <form action={chooseWork} className="ft-own">
-        <input type="hidden" name="op" value="own" />
-        <input name="title" placeholder="What are you working on?" autoFocus aria-label="What you're working on" maxLength={200} />
-        <button type="submit" className="ft-go">Set</button>
-      </form>
-      {cancel ? <button type="button" className="fp-link" onClick={cancel}>Cancel</button> : <form action={chooseWork}><input type="hidden" name="op" value="none" /><button type="submit" className="fp-link">No task, just focus</button></form>}
-    </div>
+    <form action={chooseWork} className="ft-ownwrap">
+      <input ref={ref} name="title" className="ft-ownin" placeholder="What are you working on?" aria-label="What you're working on" maxLength={200}
+        value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape" && cancel) cancel(); }} autoComplete="off" />
+      <div className="ft-ownacts">
+        <button type="submit" name="op" value="own" className="ft-set" disabled={!text.trim()}>Set it<span aria-hidden> ↵</span></button>
+        {cancel ? <button type="button" className="fp-link" onClick={cancel}>Cancel</button> : <button type="submit" name="op" value="none" formNoValidate className="fp-link">No task, just focus</button>}
+      </div>
+    </form>
   );
 }
 

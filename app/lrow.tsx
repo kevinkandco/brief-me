@@ -4,6 +4,9 @@ import Link from "next/link";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { draftNudge, saveDraft, triage } from "./actions";
 import { Icon, SourceMark, type IconName } from "./icons";
+import { setUndo } from "./keys";
+
+const KEY = { done: "done", snooze: "later", waiting: "waiting", dismiss: "dismiss" } as const;
 
 /**
  * One row of the list pages (Needs you, Waiting on others, Calendar), in the style Kevin picked from the
@@ -45,14 +48,14 @@ function ActButton({ a, id, onGone, onNudge }: { a: RowAct; id: string; onGone: 
   const [pending, start] = useTransition();
   if (a.kind === "link") {
     return a.external
-      ? <a className="lr-btn" href={a.href} target="_blank" rel="noreferrer" title={a.label} aria-label={a.label}><Icon name={a.icon} size={13} /></a>
+      ? <a className="lr-btn" data-k="source" href={a.href} target="_blank" rel="noreferrer" title={a.label} aria-label={a.label}><Icon name={a.icon} size={13} /></a>
       : <Link className="lr-btn" href={a.href} title={a.label} aria-label={a.label}><Icon name={a.icon} size={13} /></Link>;
   }
   if (a.kind === "nudge") {
-    return <button type="button" className="lr-btn" title={a.label} aria-label={a.label} onClick={onNudge}><Icon name={a.icon} size={13} /></button>;
+    return <button type="button" className="lr-btn" data-k="reply" title={a.label} aria-label={a.label} onClick={onNudge}><Icon name={a.icon} size={13} /></button>;
   }
   return (
-    <button type="button" className="lr-btn" title={a.label} aria-label={a.label} disabled={pending}
+    <button type="button" className="lr-btn" data-k={KEY[a.action]} title={a.label} aria-label={a.label} disabled={pending}
       onClick={() => start(async () => { const r = await triage(id, a.action, a.snooze); if (r.ok) onGone(a.doneLabel ?? "Done"); })}>
       <Icon name={a.icon} size={13} />
     </button>
@@ -86,7 +89,9 @@ function NudgeBox({ id, onClose }: { id: string; onClose: () => void }) {
 }
 
 export function LRow(p: LRowProps) {
-  const [gone, setGone] = useState<string | null>(null);
+  const [gone, setGone0] = useState<string | null>(null);
+  // Z puts a row back after a Done / Later / Waiting / Dismiss from the list.
+  const setGone = (msg: string) => { setGone0(msg); setUndo(() => { setGone0(null); triage(p.id, "reopen").catch(() => null); }); };
   const [nudging, setNudging] = useState(false);
   if (gone) return <li className="lr gone"><span className="lr-gone">{gone} · {p.subject}</span></li>;
   const text = (
@@ -96,11 +101,11 @@ export function LRow(p: LRowProps) {
     </span>
   );
   return (
-    <li className={`lr${p.dim ? " dim" : ""}${p.wide ? " wide" : ""}${p.selected ? " sel" : ""}`}>
+    <li data-kr={p.id} className={`lr${p.dim ? " dim" : ""}${p.wide ? " wide" : ""}${p.selected ? " sel" : ""}`}>
       <div className="lr-main">
         {p.lead ?? <SourceMark source={p.source} />}
-        {p.onOpen ? <button type="button" className="lr-t" onClick={p.onOpen} aria-haspopup="dialog" aria-expanded={!!p.selected}>{text}</button>
-          : p.href ? (p.href.startsWith("http") ? <a className="lr-t" href={p.href} target="_blank" rel="noreferrer">{text}</a> : <Link className="lr-t" href={p.href}>{text}</Link>) : <span className="lr-t">{text}</span>}
+        {p.onOpen ? <button type="button" className="lr-t" data-k="open" onClick={p.onOpen} aria-haspopup="dialog" aria-expanded={!!p.selected}>{text}</button>
+          : p.href ? (p.href.startsWith("http") ? <a className="lr-t" data-k="open" href={p.href} target="_blank" rel="noreferrer">{text}</a> : <Link className="lr-t" data-k="open" href={p.href}>{text}</Link>) : <span className="lr-t">{text}</span>}
         <span className="lr-acts">
           {p.acts.map((a, i) => (a ? <ActButton key={i} a={a} id={p.id} onGone={setGone} onNudge={() => setNudging((n) => !n)} /> : <span key={i} className="lr-btn ghost" aria-hidden />))}
         </span>

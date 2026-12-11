@@ -11,7 +11,8 @@ import "./itempanel.css";
  * While open, <body> gets the class "has-ipanel" so pages can make room (the brief shifts left; the left rail
  * folds to its closed width under 1440px).
  *
- * Keys: Esc closes; ↑/↓ (or k/j) step through the list when nothing is being typed in.
+ * Keys: Esc closes; ↑/↓ step through the list when nothing is being typed in. The item keys (C done, R reply…)
+ * come from app/keys.tsx.
  */
 export type PanelNav = { pos: number; total: number; prev?: () => void; next?: () => void; label?: string };
 
@@ -75,8 +76,9 @@ export function ItemPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") { if (!document.querySelector(".tri-pop")) { e.preventDefault(); close(); } return; }
       if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
-      if ((e.key === "ArrowDown" || e.key === "j") && nav?.next) { e.preventDefault(); nav.next(); }
-      else if ((e.key === "ArrowUp" || e.key === "k") && nav?.prev) { e.preventDefault(); nav.prev(); }
+      if (e.shiftKey) return;
+      if (e.key === "ArrowDown" && nav?.next) { e.preventDefault(); nav.next(); }
+      else if (e.key === "ArrowUp" && nav?.prev) { e.preventDefault(); nav.prev(); }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); document.body.classList.remove("has-ipanel"); };

@@ -958,7 +958,7 @@ export function registerTools(server: McpServer) {
       if (d && status === "done") await (await import("./taskhand")).queueAttach(dispatch_id).catch(() => null);
       if (d?.loop_id && status === "done") {
         await db`update loops set status = 'open', snooze_until = null, urgency = case when urgency = 'later' then 'today' else urgency end,
-          context = coalesce(context, '{}'::jsonb) || ${db.json({ change: `Claude Code finished: ${result ?? "result ready"}`, change_at: new Date().toISOString() })}
+          context = coalesce(context, '{}'::jsonb) || ${db.json({ change: `Claude Code finished: ${result ?? "result ready"}`, change_at: new Date().toISOString(), claude_question: /^\s*Question:/i.test(user_part ?? "") })}
           where id = ${d.loop_id}`;
       }
       return json({ ok: !!d });

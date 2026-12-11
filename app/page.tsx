@@ -24,6 +24,7 @@ import { vapidPublicKey } from "@/lib/notify";
 import { fmtTime } from "@/lib/away";
 import { callAfter, focusPicks, todayRest, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
+import { ClaudeInPlace } from "./claudenow";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
 
 const dur = (s: number, e: number) => { const m = Math.round((e - s) / 60_000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
@@ -79,6 +80,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
     const batch = await (await import("@/lib/awaybatch")).batchState(new Date(away.session.started_at).toISOString()).catch(() => ({ on: 0, done: 0, needs: 0 }));
     const hands = m === "focus" ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
+    const cnow = await (await import("@/lib/claudenow")).claudeNow().catch(() => ({ needs: [], moving: [], done: 0 }));
     const done = new Set(working?.done ?? []);
     // A block with several tasks: they lead the list, in the order you picked them, so ‹ › steps through them.
     const blockNow = m === "focus" ? (await heldToday().catch(() => [])).find((h) => h.tasks.length > 1 && new Date(h.start).getTime() <= Date.now() && new Date(h.end).getTime() > Date.now()) : undefined;
@@ -92,7 +94,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),
@@ -159,6 +161,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         ? { eyebrow: focusRank(top.context) !== null ? "Where to focus" : top.urgency === "now" ? "Needs you now" : "Next up", title: top.title, detail: (top.context?.focus?.why ?? top.why ?? "").split(/(?<=[.!?])\s/)[0] || `${plural(n, "thing")} in Needs you.`, href: `/triage?item=${top.id}`, cta: "Open it" }
         : null;
 
+  const homeClaude = await (await import("@/lib/claudenow")).claudeNow().catch(() => null);
   return (
     <main className="shell home2">
       <Nav on="today" profile={profile} score={score} counts={{ needs: n, waiting: waitingRows.length, next: nextMeeting ? listTime(nextMeeting.start) : null }} />
@@ -173,6 +176,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           </div>
         ) : null}
         {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : null}
+        {homeClaude ? <ClaudeInPlace now={homeClaude} where="home" /> : null}
 
         {/* The one next step: the only dark card on the page. */}
         {next ? (

@@ -908,7 +908,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Update agent work",
       description:
-        "Record progress on a dispatch: running (with session_url; after each step also progress = one line on where you are and steps_done = how many steps of the plan are done), done (result in 1-2 sentences, result_url such as the PR, user_part = what's left for the user), or failed (error). When done, the item comes back in the next brief for the user to keep, change or throw out. Never interrupt for agent results unless the user's part is itself urgent.",
+        "Record progress on a dispatch: running (with session_url; after each step also progress = one line on where you are and steps_done = how many steps of the plan are done), done (result in 1-2 sentences, result_url such as the PR, user_part = what's left for the user, result_title and result_body = the full thing you made as Markdown, read back from where you saved it, so the user can read it inside Brief Me without leaving), or failed (error). When done, the item comes back in the next brief for the user to keep, change or throw out. Never interrupt for agent results unless the user's part is itself urgent.",
       inputSchema: {
         dispatch_id: z.string().uuid(),
         status: z.enum(["running", "done", "failed"]),
@@ -916,17 +916,21 @@ export function registerTools(server: McpServer) {
         session_url: z.string().optional(),
         result: z.string().optional(),
         result_url: z.string().optional(),
+        result_title: z.string().max(300).optional(),
+        result_body: z.string().max(60000).optional(),
         user_part: z.string().optional(),
         error: z.string().optional(),
         progress: z.string().optional(),
         steps_done: z.number().int().min(0).max(10).optional(),
       },
     },
-    async ({ dispatch_id, status, session_id, session_url, result, result_url, user_part, error, progress, steps_done }) => {
+    async ({ dispatch_id, status, session_id, session_url, result, result_url, result_title, result_body, user_part, error, progress, steps_done }) => {
       const db = sql();
       const [d] = await db<{ loop_id: string | null }[]>`
         update dispatches set status = ${status}, session_id = coalesce(${session_id ?? null}, session_id), session_url = coalesce(${session_url ?? null}, session_url),
           result = coalesce(${result ?? null}, result), result_url = coalesce(${result_url ?? null}, result_url), user_part = coalesce(${user_part ?? null}, user_part),
+          result_title = coalesce(${result_title ?? null}, result_title), result_body = coalesce(${result_body ?? null}, result_body),
+          result_body_at = case when ${result_body ?? null}::text is not null then now() else result_body_at end,
           error = ${error ?? null}, progress = coalesce(${progress ?? null}, progress), steps_done = coalesce(${steps_done ?? null}, steps_done),
           started_at = case when ${status} = 'running' then coalesce(started_at, now()) else started_at end,
           finished_at = case when ${status} in ('done','failed') then now() else finished_at end

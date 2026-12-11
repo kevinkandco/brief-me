@@ -29,7 +29,7 @@ function useMenu() {
  * opens the block in the right panel (Pa18 E–G). Undo for 10 seconds after you made it, and Edit ▾ as a
  * shortcut to change tasks, start now or remove it.
  */
-export function HeldRow({ h, time, canWrite, tasks, from, roomEnd }: { h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number }) {
+export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false }: { on?: boolean; h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number }) {
   const [undo, setUndo] = useState(false);
   const [change, setChange] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd }: { h: HeldT;
   const future = h.start > Date.now();
   const many = h.mode === "focus" && h.tasks.length > 1;
   const one = h.mode === "focus" && h.tasks.length === 1 ? h.tasks[0].title : h.mode === "focus" && !h.tasks.length ? h.title : null;
-  const when = future ? "starts by itself" : "on now";
+  const when = future ? "starts by itself" : on ? "on now" : "not on right now";
 
   return (
     <li className={`h2-r k-block m-${h.mode}${many ? " has-tasks" : ""}`} data-blk={h.id}>
@@ -66,7 +66,7 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd }: { h: HeldT;
       {/* The row opens the block in the right panel (Pa18 E–G): tasks, what it holds, Start now, Change time. */}
       <Link className="tx bp-open" href={`/?blk=${encodeURIComponent(h.id)}`} scroll={false}>
         {many ? <b>Focus, {h.tasks.length} tasks</b> : h.mode === "focus" ? <b>{one ? `Focus: ${one}` : "Focus, no task"}</b> : <b>Away</b>}
-        <span className="n"> · {h.mode === "away" ? (future ? "only what can't wait reaches you" : "on now") : one || many ? when : "I'll hold what can wait"}</span>
+        <span className="n"> · {h.mode === "away" ? (future ? "only what can't wait reaches you" : when) : one || many ? when : "I'll hold what can wait"}</span>
       </Link>
       {undo ? <button type="button" className="h2-undo" disabled={pending} onClick={remove}>Undo</button> : null}
       {err ? <span className="bm-err">{err}</span> : null}
@@ -76,7 +76,7 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd }: { h: HeldT;
         {m.open ? (
           <div className="h2-menu" role="menu">
             {h.mode === "focus" && future ? <button type="button" role="menuitem" className="h2-mi" onClick={() => { m.setOpen(false); setChange(true); }}>Change tasks<small>Pick again from your list</small></button> : null}
-            {future ? <button type="button" role="menuitem" className="h2-mi" onClick={() => { m.setOpen(false); start(async () => { const r = await startNow(h.id); if (!r.ok) setErr("error" in r ? r.error : "Couldn't start it"); }); }}>Start now<small>{h.mode === "focus" ? "Focus" : "Away"} turns on now, until it ends</small></button> : null}
+            {future || !on ? <button type="button" role="menuitem" className="h2-mi" onClick={() => { m.setOpen(false); start(async () => { const r = await startNow(h.id); if (!r.ok) setErr("error" in r && r.error ? r.error : "Couldn't start it"); else window.location.href = "/"; }); }}>Start now<small>{h.mode === "focus" ? "Focus" : "Away"} turns on now, until it ends</small></button> : null}
             <button type="button" role="menuitem" className="h2-mi danger" onClick={() => { m.setOpen(false); remove(); }}>Remove<small>Takes it off your calendars too</small></button>
           </div>
         ) : null}

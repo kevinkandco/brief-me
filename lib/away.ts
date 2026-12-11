@@ -53,6 +53,8 @@ export async function endAway() {
   try {
     await sql()`update away_sessions set ended_at = least(now(), coalesce(planned_until, now())) where user_id = ${USER_ID} and ended_at is null`;
   } catch { /* migration not applied yet */ }
+  // A held block that was running ends with the mode, so its row stops saying "on now".
+  await import("./blocks").then((m) => m.endRunningBlocks()).catch(() => null);
   await import("./spotify").then((m) => m.musicStop()).catch(() => null);
 }
 

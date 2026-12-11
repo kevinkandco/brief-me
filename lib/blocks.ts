@@ -18,7 +18,7 @@ export const CAL_WRITE = "https://www.googleapis.com/auth/calendar.events";
 export type BlockMode = "focus" | "away";
 /** A task in a block. Several tasks in one block are stored as JSON in task_key (like event_id holds several events). */
 export type BlockTask = { key: string; title: string; url: string | null; minutes: number | null; source: string | null };
-export type Held = { id: string; mode: BlockMode; start: string; end: string; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null; tasks: BlockTask[]; created: string | null };
+export type Held = { id: string; mode: BlockMode; start: string; end: string; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null; tasks: BlockTask[]; created: string | null; started: string | null };
 
 /** The tasks in a block: a JSON list for several, else the one task from title + task_key. */
 function tasksOf(r: { title: string | null; task_key: string | null; task_url: string | null }): BlockTask[] {
@@ -99,13 +99,13 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
   return { ok: true as const, id: row.id, onCalendar: made.length > 0, calendars: made.length, calendarError, needsAccess: accts.length === 0 };
 }
 
-type BlockRow = { id: string; mode: BlockMode; starts_at: Date; ends_at: Date; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null; created_at?: Date | null };
-const toHeld = (r: BlockRow): Held => ({ id: r.id, mode: r.mode, start: new Date(r.starts_at).toISOString(), end: new Date(r.ends_at).toISOString(), title: r.title, task_key: r.task_key, task_url: r.task_url, event_id: r.event_id, acct: r.acct, tasks: tasksOf(r), created: r.created_at ? new Date(r.created_at).toISOString() : null });
+type BlockRow = { id: string; mode: BlockMode; starts_at: Date; ends_at: Date; title: string | null; task_key: string | null; task_url: string | null; event_id: string | null; acct: string | null; created_at?: Date | null; started_at?: Date | null };
+const toHeld = (r: BlockRow): Held => ({ id: r.id, mode: r.mode, start: new Date(r.starts_at).toISOString(), end: new Date(r.ends_at).toISOString(), title: r.title, task_key: r.task_key, task_url: r.task_url, event_id: r.event_id, acct: r.acct, tasks: tasksOf(r), created: r.created_at ? new Date(r.created_at).toISOString() : null, started: r.started_at ? new Date(r.started_at).toISOString() : null });
 
 /** Blocks held for today that haven't ended. */
 export async function heldToday(now = new Date()): Promise<Held[]> {
   const rows = await sql()<BlockRow[]>`
-    select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct, created_at from blocks
+    select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct, created_at, started_at from blocks
     where user_id = ${USER_ID} and cancelled_at is null and ends_at > ${now} and starts_at < ${new Date(now.getTime() + 24 * 3600_000)}
     order by starts_at limit 20`.catch(() => []);
   const today = now.toLocaleDateString("en-CA", { timeZone: TZ });
@@ -137,14 +137,16 @@ async function deleteEvents(h: { event_id: string | null; acct: string | null })
  * Turn on the mode for a block that has started, once. Called from home, the brief and /api/pulse (the
  * Mac app and phone widget poll it), so a block starts within about a minute of its time without a cron.
  */
-export async function startDueBlock(now = new Date()): Promise<Held | null> {
+export async function startDueBlock(now = new Date(), only?: string): Promise<Held | null> {
   const held = await heldToday(now);
-  const due = held.find((h) => new Date(h.start).getTime() <= now.getTime() + 30_000 && new Date(h.end).getTime() > now.getTime());
+  // A block that already started (and maybe was ended early) is skipped, so a later one can still start.
+  // "Start now" names its block and starts it even if it started before.
+  const due = held.find((h) => (only ? h.id === only : !h.started) && new Date(h.start).getTime() <= now.getTime() + 30_000 && new Date(h.end).getTime() > now.getTime());
   if (!due) return null;
   const db = sql();
   // Claim it: only one caller starts a block.
   const [claimed] = await db<{ id: string }[]>`
-    update blocks set started_at = now() where id = ${due.id} and user_id = ${USER_ID} and started_at is null and cancelled_at is null
+    update blocks set started_at = now() where id = ${due.id} and user_id = ${USER_ID} and (started_at is null or ${!!only}) and cancelled_at is null
     returning id`.catch(() => []);
   if (!claimed) return null;
   if (!(await eventStillThere(due))) {
@@ -153,7 +155,8 @@ export async function startDueBlock(now = new Date()): Promise<Held | null> {
     return null;
   }
   const profile = await getProfile();
-  if (activeMode(profile)) return null; // already in a mode: don't stack one on top
+  if (activeMode(profile) && !only) return null; // already in a mode: don't stack one on top (Start now replaces it)
+  if (only) await endRunningBlocks(now, due.id);
   const until = new Date(due.end);
   await db`update profiles set mode = ${due.mode}, mode_until = ${until} where user_id = ${USER_ID}`;
   const { startAway } = await import("./away");
@@ -182,8 +185,9 @@ export async function startBlockNow(id: string) {
     }).catch(() => null)));
     forgetCalendar();
   }
-  const started = await startDueBlock(now);
-  return { ok: true as const, started: !!started };
+  const started = await startDueBlock(now, id);
+  if (!started) return { ok: false as const, error: "Couldn't start it. Try again in a minute." };
+  return { ok: true as const, started: true };
 }
 
 /** Cancel a held block (and its calendar event). */
@@ -447,4 +451,13 @@ export async function endBlockNow(id: string) {
   await sql()`update blocks set ends_at = ${now} where id = ${id}`;
   await patchEvents(r, { end: { dateTime: now.toISOString(), timeZone: TZ } });
   return { ok: true as const };
+}
+
+/** The mode ended early (End now, Back, or ended from the Mac/phone): the running block ends with it, here and on the calendar. */
+export async function endRunningBlocks(now = new Date(), except: string | null = null) {
+  const rows = await sql()<BlockRow[]>`
+    update blocks set ends_at = ${now} where user_id = ${USER_ID} and cancelled_at is null and started_at is not null
+      and starts_at <= ${now} and ends_at > ${now} and id::text <> ${except ?? ""}
+    returning id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct`.catch(() => []);
+  await Promise.all(rows.map((r) => patchEvents(r, { end: { dateTime: now.toISOString(), timeZone: TZ } })));
 }

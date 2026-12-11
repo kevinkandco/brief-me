@@ -189,7 +189,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <li key={`b-${r.held.id}`} className="lr wide held" data-blk={r.held.id}>
           <div className="lr-main">
             {lead}
-            <Link className="lr-t ev-open" href={blkHref(r.held.id)} scroll={false}><span className="lr-text"><b>{r.held.mode === "focus" ? (r.held.tasks.length > 1 ? `Focus, ${r.held.tasks.length} tasks` : `Focus${r.held.title ? `: ${r.held.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">{r.start <= now ? "on now" : `${r.held.event_id ? "on your calendar, " : ""}starts by itself`}</span></span></Link>
+            <Link className="lr-t ev-open" href={blkHref(r.held.id)} scroll={false}><span className="lr-text"><b>{r.held.mode === "focus" ? (r.held.tasks.length > 1 ? `Focus, ${r.held.tasks.length} tasks` : `Focus${r.held.title ? `: ${r.held.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">{r.start <= now ? (t.away?.live && t.away.session.mode === r.held.mode ? "on now" : "not on right now") : `${r.held.event_id ? "on your calendar, " : ""}starts by itself`}</span></span></Link>
             <span className="lr-acts"><UnblockButton id={r.held.id} /><span className="lr-btn ghost" aria-hidden /></span>
             <span className="lr-pill t-teal">{r.held.mode === "focus" ? "Auto focus" : "Auto away"}</span>
             <span className="lr-time">{dur(r.start, r.end)}</span>
@@ -226,7 +226,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       {day.connected && !day.rows.length ? <p className="lp-empty">Nothing on your calendar {day.isToday ? "today" : "this day"}.</p> : null}
       {day.tomorrowLine ? <p className="lp-tom">{day.tomorrowLine}</p> : null}
       <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
-      <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(day.rows)} shared={blockShared} /></Suspense>
+      <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(day.rows, t.away?.live ? t.away.session.mode : null)} shared={blockShared} /></Suspense>
       <Suspense fallback={null}><EventFromQuery events={day.rows.flatMap((r) => (r.kind === "meeting" ? [toPanel(r)] : []))} preps={mp} /></Suspense>
       <p className="lp-foot">{day.canWrite ? "Blocks go on each connected Google calendar as busy. Focus or Away starts by itself; delete the event from any of them to cancel." : <>Blocks are held here and start by themselves. <a href="/api/google/connect">Reconnect Google</a> once to put them on your calendar too.</>}</p>
     </main>

@@ -5,7 +5,7 @@ import { hm } from "./day";
 export type PanelBlockData = {
   id: string; mode: "focus" | "away"; start: number; end: number; title: string | null;
   tasks: { key: string; title: string; minutes: number | null; url: string | null; source: string | null }[];
-  onCalendar: boolean; after: string | null; stretches: { start: number; end: number }[];
+  onCalendar: boolean; on: boolean; after: string | null; stretches: { start: number; end: number }[];
 };
 
 const len = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m} min`);
@@ -25,11 +25,13 @@ function afterLine(rows: DayRow[], end: number): string | null {
   return gap >= 10 ? `${len(gap)} open, then ${say(first)}.` : `${say(first)}, right after.`;
 }
 
-export function panelBlocks(rows: DayRow[]): PanelBlockData[] {
+/** `mode` is the mode running right now (null if none): a block only counts as running when its mode is on. */
+export function panelBlocks(rows: DayRow[], mode: string | null = null): PanelBlockData[] {
+  const now = Date.now();
   const stretches = rows.filter((r) => r.kind === "suggest").map((r) => ({ start: r.start, end: r.end }));
   return rows.flatMap((r) => r.kind !== "block" ? [] : [{
     id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title,
     tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes, url: t.url, source: t.source })),
-    onCalendar: !!r.held.event_id, after: afterLine(rows, r.end), stretches,
+    onCalendar: !!r.held.event_id, on: mode === r.held.mode && r.start <= now && r.end > now, after: afterLine(rows, r.end), stretches,
   }]);
 }

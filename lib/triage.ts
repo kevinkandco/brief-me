@@ -60,6 +60,8 @@ export async function getQueue(limit = 30): Promise<QueueItem[]> {
     select * from loops
     where user_id = ${USER_ID} and kind <> 'they_owe'
       and (status = 'open' or (status = 'snoozed' and snooze_until <= now()))
+      -- A sign-in code or link that has stopped working is no use to anyone: it leaves the brief.
+      and not (coalesce(context->>'otp', '') = 'true' and coalesce(context->>'expires_at', '') ~ '^\d{4}-' and (context->>'expires_at')::timestamptz < now())
     order by case when context->'focus'->>'rank' is null then 1
                   when coalesce(context->'focus'->>'at', '') !~ '^\d{4}-\d{2}-\d{2}T' then 1
                   when (context->'focus'->>'at')::timestamptz > now() - interval '24 hours' then 0 else 1 end,

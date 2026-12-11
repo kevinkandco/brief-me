@@ -123,3 +123,15 @@ html[data-theme=dark] .ip-seg button[aria-pressed=true]{background:rgba(255,255,
 .ip textarea.ip-draft{display:block;width:100%;min-height:0;box-sizing:border-box;resize:vertical;border:1px solid var(--line2);border-radius:12px;padding:14px 16px;background:var(--bg2);color:var(--ink);font:14px/22px Inter,ui-sans-serif,system-ui,sans-serif;letter-spacing:-.01em}
 html[data-theme=dark] .ip textarea.ip-draft{background:rgba(255,255,255,.035)}
 .ip textarea.ip-draft:focus{outline:none;border-color:var(--ring)}
+
+/* Sign-in emails: the code or link first, big enough to use at a glance (no green surfaces, only the button) */
+.ip-otp{display:flex;flex-direction:column;gap:8px}
+.ip-otp-code,.ip-otp-link{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:12px;border:1px solid var(--line2);background:transparent;color:var(--ink);text-decoration:none;cursor:pointer;font:inherit;text-align:left}
+.ip-otp em{display:flex;flex-direction:column;gap:3px;min-width:0;font-style:normal}
+.ip-otp em small{font-size:12px;color:var(--mute)}
+.ip-otp-code b{font:600 26px/32px ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.12em}
+.ip-otp-link b{font-size:15px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ip-otp-code span,.ip-otp-link span{flex:none;padding:7px 14px;border-radius:999px;background:var(--green);color:var(--bg);font-size:13px;font-weight:600;white-space:nowrap}
+.ip-otp-code:hover span,.ip-otp-link:hover span{filter:brightness(1.1)}
+.ip-otp.gone .ip-otp-code,.ip-otp.gone .ip-otp-link{opacity:.5}
+.ip-otp.gone .ip-otp-code span,.ip-otp.gone .ip-otp-link span{background:var(--line2);color:var(--sub)}

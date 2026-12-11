@@ -11,6 +11,9 @@ import { Suspense } from "react";
 import { PrepFromQuery } from "../prep";
 import { EventFromQuery, type PanelEvent } from "../eventpanel";
 import { evKey } from "@/lib/evkey";
+import { BlockFromQuery, type BlockShared } from "../blockpanel";
+import { panelBlocks } from "@/lib/blockpanel";
+import type { ListTask } from "../blockmenu";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +45,26 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const now = Date.now();
   const nextToday = day?.isToday ? day.rows.find((r) => r.kind === "meeting" && !r.free && r.start > now) : null;
   const counts = { needs: items.length, waiting: waitingRows.length, next: nextToday ? clock(nextToday.start) : null };
+  // The block panel (Pa18 E–G): your list for "+ Add from your list", what you've ticked off, what's held so far.
+  const blockRows = day ? day.rows.filter((r) => r.kind === "block") : [];
+  const blockShared: BlockShared = { done: [], heldSoFar: null, hands: {}, tasks: [], from: null, canWrite: !!day?.canWrite };
+  if (blockRows.length) {
+    const { focusPicks, todayRest, getWorking } = await import("@/lib/modes");
+    const picks = day!.isToday ? await focusPicks(null).catch(() => []) : [];
+    const restL = day!.isToday ? await todayRest(picks, 80).catch(() => ({ rest: [], more: 0, source: null })) : { rest: [], more: 0, source: null };
+    const toTask = (p: (typeof picks)[number], pick: boolean): ListTask => ({ key: p.key, title: p.title, minutes: p.minutes ?? null, url: p.url, source: p.source, project: p.project ?? null, rolled: p.rolled ?? null, pick });
+    blockShared.tasks = [...picks.map((p) => toTask(p, true)), ...restL.rest.map((p) => toTask(p, false))];
+    blockShared.from = blockShared.tasks.length ? { n: picks.filter((p) => p.key.startsWith("task:")).length + restL.rest.length + restL.more, source: restL.source ?? picks.find((p) => p.key.startsWith("task:"))?.source ?? null, href: null } : null;
+    blockShared.hands = await (await import("@/lib/taskhand")).taskHands().catch(() => ({}));
+    const live = blockRows.some((r) => r.start <= now && r.end > now);
+    if (live) {
+      const w = await getWorking().catch(() => null);
+      blockShared.done = (w?.done ?? []).map((x: string) => x.toLowerCase().startsWith("task:") ? x : x.toLowerCase());
+      const a = t.away?.live ? t.away : null;
+      if (a) blockShared.heldSoFar = a.watched || a.held ? `${plural(a.watched, "new message")} came in, ${a.held ? `${a.held} worth a look later` : "none worth a look"}. Nothing that couldn't wait reached you.` : null;
+    }
+  }
+  const blkHref = (id: string) => { const b = q(sel); return `${b}${b.includes("?") ? "&" : "?"}blk=${encodeURIComponent(id)}`; };
   const shift = (n: number) => ymdOf(dayStart(sel, n).getTime() + 12 * 3600_000);
   const q = (d: string, w = week) => { const p = new URLSearchParams(); if (d !== todayYmd) p.set("d", d); if (w) p.set("view", "week"); const s = p.toString(); return `/calendar${s ? `?${s}` : ""}`; };
   const step = week ? 7 : 1;
@@ -88,7 +111,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <li key={`b-${h.id}`} className="lr wide held">
           <div className="lr-main">
             <span className="lr-when">{time(new Date(h.start).getTime())}</span>
-            <span className="lr-t"><span className="lr-text"><b>{h.mode === "focus" ? `Focus${h.title ? `: ${h.title}` : ""}` : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">starts by itself</span></span></span>
+            <Link className="lr-t ev-open" href={(() => { const b = q(d.ymd, false); return `${b}${b.includes("?") ? "&" : "?"}blk=${encodeURIComponent(h.id)}`; })()}><span className="lr-text"><b>{h.mode === "focus" ? (h.tasks.length > 1 ? `Focus, ${h.tasks.length} tasks` : `Focus${h.title ? `: ${h.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">starts by itself</span></span></Link>
             <span className="lr-acts"><UnblockButton id={h.id} /><span className="lr-btn ghost" aria-hidden /></span>
             <span className="lr-pill t-teal">{h.mode === "focus" ? "Auto focus" : "Auto away"}</span>
             <span className="lr-time">{dur(new Date(h.start).getTime(), new Date(h.end).getTime())}</span>
@@ -163,10 +186,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
     }
     if (r.kind === "block") {
       return (
-        <li key={`b-${r.held.id}`} className="lr wide held">
+        <li key={`b-${r.held.id}`} className="lr wide held" data-blk={r.held.id}>
           <div className="lr-main">
             {lead}
-            <span className="lr-t"><span className="lr-text"><b>{r.held.mode === "focus" ? `Focus${r.held.title ? `: ${r.held.title}` : ""}` : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">{r.held.event_id ? "on your calendar, " : ""}starts by itself</span></span></span>
+            <Link className="lr-t ev-open" href={blkHref(r.held.id)} scroll={false}><span className="lr-text"><b>{r.held.mode === "focus" ? (r.held.tasks.length > 1 ? `Focus, ${r.held.tasks.length} tasks` : `Focus${r.held.title ? `: ${r.held.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">{r.start <= now ? "on now" : `${r.held.event_id ? "on your calendar, " : ""}starts by itself`}</span></span></Link>
             <span className="lr-acts"><UnblockButton id={r.held.id} /><span className="lr-btn ghost" aria-hidden /></span>
             <span className="lr-pill t-teal">{r.held.mode === "focus" ? "Auto focus" : "Auto away"}</span>
             <span className="lr-time">{dur(r.start, r.end)}</span>
@@ -203,6 +226,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       {day.connected && !day.rows.length ? <p className="lp-empty">Nothing on your calendar {day.isToday ? "today" : "this day"}.</p> : null}
       {day.tomorrowLine ? <p className="lp-tom">{day.tomorrowLine}</p> : null}
       <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
+      <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(day.rows)} shared={blockShared} /></Suspense>
       <Suspense fallback={null}><EventFromQuery events={day.rows.flatMap((r) => (r.kind === "meeting" ? [toPanel(r)] : []))} preps={mp} /></Suspense>
       <p className="lp-foot">{day.canWrite ? "Blocks go on each connected Google calendar as busy. Focus or Away starts by itself; delete the event from any of them to cancel." : <>Blocks are held here and start by themselves. <a href="/api/google/connect">Reconnect Google</a> once to put them on your calendar too.</>}</p>
     </main>

@@ -1,0 +1,56 @@
+/* Focus / Away block in the shared right panel (Paper Pa18 E–G, Dec 11). No tinted surfaces: lines and type only. */
+.bp-p{margin:0;font-size:14px;line-height:22px;color:var(--sub)}
+.bp-bar{height:3px;border-radius:2px;background:var(--line);overflow:hidden;margin-top:-6px}
+.bp-bar i{display:block;height:100%;background:var(--green);border-radius:2px;transition:width .3s}
+.bp-tasks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.bp-tasks>li{border-bottom:1px solid var(--line)}
+.bp-tasks>li:last-child{border-bottom:0}
+.bp-tasks>li.drag{opacity:.4}
+.bp-tasks>li[draggable=true]{cursor:grab}
+.bp-t{position:relative;display:flex;align-items:center;gap:12px;min-height:40px;padding:4px 0}
+.bp-grip{width:10px;font-size:11px;letter-spacing:-2px;color:var(--faint);opacity:0}
+.bp-tasks>li:hover .bp-grip{opacity:1}
+.bp-n{width:12px;font:400 12px/16px var(--mono);color:var(--faint);text-align:right}
+.bp-tt{flex:1;min-width:0;font-size:14.5px;line-height:20px;color:var(--ink);text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+a.bp-tt:hover{text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:3px}
+.bp-tasks>li.done .bp-tt{color:var(--faint);text-decoration:line-through}
+.bp-tasks>li.now .bp-tt{font-weight:600}
+.bp-now{font:500 10.5px/14px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--green)}
+.bp-src{font:500 10.5px/14px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.bp-min{width:34px;text-align:right;font:400 12px/16px var(--mono);color:var(--mute)}
+.bp-ck{all:unset;box-sizing:border-box;flex-shrink:0;width:18px;height:18px;border-radius:4px;border:1.5px solid var(--line2);display:grid;place-items:center;font-size:11px;font-weight:700;color:#fff;cursor:pointer}
+.bp-ck:hover{border-color:var(--green)}
+.bp-ck.on{background:var(--green);border-color:var(--green);cursor:default}
+/* Hover tools sit over the right edge, on the panel's own background */
+.bp-hov{position:absolute;right:0;top:50%;transform:translateY(-50%);display:none;align-items:center;gap:2px;padding-left:16px;background:linear-gradient(90deg,transparent,var(--ipbg,var(--bg)) 14px)}
+.bp-tasks>li:hover .bp-hov,.bp-hov:focus-within{display:flex}
+.bp-cl,.bp-x{all:unset;cursor:pointer;width:26px;height:26px;display:grid;place-items:center;border-radius:6px;font-size:13px;color:var(--mute)}
+.bp-cl:hover,.bp-x:hover{color:var(--ink);background:var(--mint2)}
+html[data-theme=dark] .bp-cl:hover,html[data-theme=dark] .bp-x:hover{background:rgba(255,255,255,.06)}
+.bp-hov .th-dots{width:26px;height:26px}
+.bp-hand{padding:0 0 8px 34px}
+.bp-tasks.run .bp-hand{padding-left:30px}
+.bp-add{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin-top:2px}
+.bp-link{all:unset;cursor:pointer;font-size:13px;color:var(--sub)}
+.bp-link:hover{color:var(--ink)}
+.bp-hint{margin:0;font-size:12px;line-height:16px;color:var(--faint)}
+/* Footer */
+.bp-foot{position:relative}
+.bp-go{display:inline-flex;align-items:center;padding:8px 16px;border-radius:999px;border:0;background:var(--green);color:#fff;font:inherit;font-size:13.5px;font-weight:600;line-height:18px;text-decoration:none;cursor:pointer}
+html[data-theme=dark] .bp-go{background:#206C6B}
+.bp-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 14px;border-radius:999px;border:1px solid var(--line2);background:transparent;color:var(--ink);font:inherit;font-size:13.5px;font-weight:500;line-height:18px;cursor:pointer}
+.bp-btn:hover{border-color:var(--mute)}
+.bp-btn span{font-size:9px;color:var(--mute)}
+.bp-dots{padding:7px 11px;letter-spacing:1px}
+.bp-go:disabled,.bp-btn:disabled{opacity:.55;cursor:default}
+.bp-mw{position:relative}
+.bp-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:40;min-width:240px;background:var(--card);border:1px solid var(--line2);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:5px}
+/* Block rows open the panel */
+a.bp-open{all:unset;cursor:pointer}
+.h2-r.k-block{cursor:pointer}
+.h2-r.k-block:hover{background:var(--mint2);border-radius:8px}
+.bp-dot{display:inline-block;width:6px;height:6px;border-radius:3px;background:var(--green);margin:0 6px 1px 0;vertical-align:middle}
+.bp-foot{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bp-hov .th-dots{opacity:1;display:grid;place-items:center;padding:0;color:var(--mute)}
+@media (hover:none){.bp-hov{display:flex;position:static;transform:none;background:none;padding-left:0}}
+@media (max-width:600px),(hover:none){.bp-src,.bp-hint{display:none}}

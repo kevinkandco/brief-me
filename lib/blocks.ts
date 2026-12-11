@@ -176,7 +176,7 @@ export async function startBlockNow(id: string) {
   if (new Date(r.ends_at).getTime() <= now.getTime()) return { ok: false as const, error: "That block has ended" };
   if (new Date(r.starts_at).getTime() > now.getTime()) {
     await sql()`update blocks set starts_at = ${now} where id = ${id}`;
-    await Promise.all(eventsOf(r).map(async (e) => fetch(eventUrl(e.id), {
+    await Promise.all(eventsOf(r).map(async (e) => fetch(eventUrl(e.id, e.cal), {
       method: "PATCH", headers: { Authorization: `Bearer ${await accessToken(e.acct)}`, "Content-Type": "application/json" },
       body: JSON.stringify({ start: { dateTime: now.toISOString(), timeZone: TZ } }),
     }).catch(() => null)));
@@ -366,4 +366,85 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
     days.push({ ymd: d, meetings, held: mine, openMin: Math.round(open / 60_000) });
   }
   return { monday, days, connected: evs.source === "google" };
+}
+
+// ---- Changing a held block from its panel (Paper Pa18 E–G) -----------------------------------------------
+
+async function patchEvents(r: { event_id: string | null; acct: string | null }, body: Record<string, unknown>) {
+  await Promise.all(eventsOf(r).map(async (e) => fetch(eventUrl(e.id, e.cal), {
+    method: "PATCH", headers: { Authorization: `Bearer ${await accessToken(e.acct)}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => null)));
+  forgetCalendar();
+}
+
+async function oneBlock(id: string) {
+  const [r] = await sql()<(BlockRow & { started_at: Date | null })[]>`
+    select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct, started_at from blocks
+    where id = ${id} and user_id = ${USER_ID} and cancelled_at is null`;
+  return r ?? null;
+}
+
+/** Is this block's mode the one running right now? Then its end is the mode's end too. */
+async function isLive(r: { mode: BlockMode; started_at: Date | null; starts_at: Date; ends_at: Date }) {
+  const now = Date.now();
+  if (!r.started_at || new Date(r.starts_at).getTime() > now || new Date(r.ends_at).getTime() <= now) return false;
+  const p = await getProfile();
+  return activeMode(p) === r.mode;
+}
+
+/**
+ * Change time: move a block's start and end (and its calendar events). A running block keeps its start;
+ * only its end moves, and the mode's end moves with it.
+ */
+export async function moveBlock(id: string, start: Date, end: Date) {
+  const r = await oneBlock(id);
+  if (!r) return { ok: false as const, error: "That block is gone" };
+  const live = await isLive(r);
+  const s = live ? new Date(r.starts_at) : start;
+  if (!(end.getTime() > s.getTime() + 5 * 60_000)) return { ok: false as const, error: "That leaves no time" };
+  if (end.getTime() <= Date.now()) return { ok: false as const, error: "That time has passed" };
+  await sql()`update blocks set starts_at = ${s}, ends_at = ${end} where id = ${id}`;
+  await patchEvents(r, { start: { dateTime: s.toISOString(), timeZone: TZ }, end: { dateTime: end.toISOString(), timeZone: TZ } });
+  if (live) {
+    await sql()`update profiles set mode_until = ${end} where user_id = ${USER_ID}`;
+    await sql()`update away_sessions set planned_until = ${end} where user_id = ${USER_ID} and ended_at is null`.catch(() => null);
+    await import("./slackstatus").then((m) => m.slackGoQuiet(r.mode, end)).catch(() => null);
+  }
+  return { ok: true as const };
+}
+
+/** ··· › Make it Away / Make it Focus. Tasks stay stored, so switching back keeps them. */
+export async function switchBlockMode(id: string) {
+  const r = await oneBlock(id);
+  if (!r) return { ok: false as const, error: "That block is gone" };
+  if (await isLive(r)) return { ok: false as const, error: "It's on now. End it and start the other one instead." };
+  const mode: BlockMode = r.mode === "focus" ? "away" : "focus";
+  await sql()`update blocks set mode = ${mode} where id = ${id}`;
+  await patchEvents(r, { summary: label(mode, mode === "focus" ? r.title : null), extendedProperties: { private: { briefme: "block", briefme_mode: mode } } });
+  return { ok: true as const, mode };
+}
+
+/** Reorder or remove tasks in a block, in place (no new calendar events). */
+export async function setBlockTasks(id: string, keys: string[]) {
+  const r = await oneBlock(id);
+  if (!r) return { ok: false as const, error: "That block is gone" };
+  const have = tasksOf(r);
+  const tasks = keys.map((k) => have.find((t) => t.key === k)).filter((t): t is BlockTask => !!t);
+  const title = tasks.length > 1 ? `${tasks[0].title.slice(0, 120)} +${tasks.length - 1}` : tasks[0]?.title ?? null;
+  const task_key = tasks.length > 1 ? JSON.stringify(tasks) : tasks[0]?.key ?? null;
+  await sql()`update blocks set title = ${title}, task_key = ${task_key}, task_url = ${tasks[0]?.url ?? null} where id = ${id}`;
+  if (title !== r.title && r.mode === "focus") await patchEvents(r, { summary: label("focus", title) });
+  return { ok: true as const };
+}
+
+/** End now on a running block: it ends here and on the calendar. The caller turns the mode off. */
+export async function endBlockNow(id: string) {
+  const r = await oneBlock(id);
+  if (!r) return { ok: false as const };
+  const now = new Date();
+  if (new Date(r.starts_at).getTime() >= now.getTime()) return { ok: false as const };
+  await sql()`update blocks set ends_at = ${now} where id = ${id}`;
+  await patchEvents(r, { end: { dateTime: now.toISOString(), timeZone: TZ } });
+  return { ok: true as const };
 }

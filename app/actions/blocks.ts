@@ -2,6 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { plainError } from "@/lib/plainerror";
 import { cancelBlock, endBlockNow, holdBlock, moveBlock, setBlockTasks, startBlockNow, switchBlockMode, type BlockMode, type BlockTask } from "@/lib/blocks";
 import { setEventMark } from "@/lib/eventmarks";
 
@@ -17,7 +18,7 @@ export async function blockTime(b: { mode: BlockMode; start: string; end: string
     const r = await holdBlock({ ...b, start: new Date(b.start), end: new Date(b.end) });
     fresh();
     return r;
-  } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+  } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 /** Take a block back off the calendar. */
@@ -29,7 +30,7 @@ export async function unblock(id: string) {
 
 /** Edit ▾ › Start now. */
 export async function startNow(id: string) {
-  const r = await startBlockNow(id).catch((e) => ({ ok: false as const, error: (e as Error).message.slice(0, 160) }));
+  const r = await startBlockNow(id).catch((e) => ({ ok: false as const, error: plainError(e) }));
   fresh();
   return r;
 }
@@ -47,7 +48,7 @@ export async function pinRail(pinned: boolean) {
 }
 
 const safe = async <T,>(f: () => Promise<T>) => {
-  try { const r = await f(); fresh(); return r; } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+  try { const r = await f(); fresh(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 };
 
 /** Block panel › Change time ▾ (and +15 min while it runs). */

@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useState, useTransition } from "react";
-import { dropHandoffAction, editHandoffAction, planHandoffAction, startHandoffAction } from "./actions";
+import { dropHandoffAction, editHandoffAction, placesAction, planHandoffAction, startHandoffAction } from "./actions";
 import type { Plan } from "@/lib/handoff";
+import { placeLine, runsLabel, type Places } from "@/lib/placeline";
 
 /**
  * Hand to Claude Code (Paper "Claude Code hand-off (Dec 9)", artboards A and B). Before anything runs,
@@ -16,6 +17,9 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
   const [words, setWords] = useState(false);
   const [busy, start] = useTransition();
   const [copied, setCopied] = useState(false);
+  const [places, setPlaces] = useState<Places | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [keep, setKeep] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -39,12 +43,16 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
     if (state && editable) void dropHandoffAction(state.id);
     onClose();
   };
-  const edit = (e: { toggle?: string; change?: string }) => {
+  const openPicker = () => {
+    setPicking(!picking);
+    if (!places) placesAction().then(setPlaces).catch(() => null);
+  };
+  const edit = (e: { toggle?: string; change?: string; place?: string; remember?: boolean }) => {
     if (!state) return;
     if (e.toggle) setState({ ...state, plan: { ...state.plan, sources: state.plan.sources.map((s) => (s.key === e.toggle ? { ...s, on: !s.on } : s)) } });
     start(async () => {
       const r = await editHandoffAction(state.id, e);
-      if (r.ok) { setState((s) => (s ? { ...s, plan: r.plan, prompt: r.prompt } : s)); if (e.change) { setChanging(false); setChange(""); } }
+      if (r.ok) { setState((s) => (s ? { ...s, plan: r.plan, prompt: r.prompt } : s)); if (e.change) { setChanging(false); setChange(""); } if (e.place) setPicking(false); }
       else setErr(r.error);
     });
   };
@@ -75,8 +83,34 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
             <section className="ho-sec">
               <h3>What it will do</h3>
               <ol className="ho-steps">{p!.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
-              <p className="ho-faint">Done when {p!.done_when.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}. {p!.repo ? `Works in ${p!.repo} on a new branch. ` : ""}It won&apos;t send, merge, deploy or message anyone.</p>
+              <p className="ho-faint">Done when {p!.done_when.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}. {p!.repo && !p!.place ? `Works in ${p!.repo} on a new branch. ` : ""}It won&apos;t send, merge, deploy or message anyone.</p>
             </section>
+            {p!.place ? (
+              <section className="ho-sec ho-where">
+                <div className="ho-h"><h3>Works in</h3>{editable ? <button type="button" className="link" aria-expanded={picking} onClick={openPicker}>Change ▾</button> : null}</div>
+                <p className="ho-where-l">{placeLine(p!.place)}</p>
+                <p className="ho-faint">{p!.place.from === "you" ? "You picked this." : p!.place.from === "project" ? <>From your {p!.place.name} settings in <a href="/settings?claude=1">Settings › Claude</a>.</> : <>Not in any project, so no repo{p!.place.repo ? " except the one it links to" : ""}. Set projects in <a href="/settings?claude=1">Settings › Claude</a>.</>}</p>
+                {picking ? (
+                  <div className="ho-pick" role="listbox" aria-label="Where Claude works">
+                    {!places ? <p className="ho-faint">Loading…</p> : (
+                      <>
+                        {places.projects.map((x) => (
+                          <button key={x.id} type="button" role="option" aria-selected={p!.place?.id === x.id} disabled={busy} onClick={() => edit({ place: x.id, remember: keep })}>
+                            <b>{x.name}</b><small>{runsLabel(x.runs, places.seen?.envs)} · {x.repo ?? "no repo"}</small>
+                          </button>
+                        ))}
+                        <button type="button" role="option" aria-selected={p!.place?.id === null} disabled={busy} onClick={() => edit({ place: "none" })}>
+                          <b>No project</b><small>Cloud · no repo</small>
+                        </button>
+                        {p!.task?.project ? (
+                          <label className="ho-keep"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Use it for {p!.task.project} from now on</label>
+                        ) : null}
+                      </>
+                    )}
+                  </div>
+                ) : null}
+              </section>
+            ) : null}
             {editable && changing ? (
               <section className="ho-sec">
                 <h3>Tell it what you want different</h3>

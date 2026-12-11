@@ -19,6 +19,8 @@ import { getMusic, spotifyReady } from "@/lib/spotify";
 import { MusicSettings } from "./music";
 import { CalendarsRow } from "./calendars";
 import { calendars as loadCalendars } from "@/lib/calprefs";
+import { getPlaces } from "@/lib/places";
+import { PlacesRow } from "./places";
 
 // Live token checks against Notion, GitHub, Slack and the rest: good for five minutes, so Settings opens fast.
 const toolsOnce = remember(5 * 60_000, () => toolStatus());
@@ -73,10 +75,11 @@ function Row({ label, value, warn, open, id, children }: { label: string; value:
 
 type Conn = { name: string; line: string; state: "ok" | "warn" | "off"; action?: ReactNode; more?: ReactNode };
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string; live?: string; music?: string; cal?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string; live?: string; music?: string; cal?: string; claude?: string }> }) {
   const sp = await searchParams;
   const { alert, live } = sp;
   const music = await getMusic().catch(() => null);
+  const places = await getPlaces().catch(() => ({ projects: [], seen: null }));
   const [gmail, tools, slackSt, cals] = await Promise.all([gmailConnected().catch(() => null), toolsOnce().catch(() => []), slackOnce().catch(() => "no_token" as const), loadCalendars().catch(() => ({ cals: [], needsList: [], targets: [] }))]);
   const profile = await getProfile();
   const sorting = await pipeline().catch(() => "agent" as const);
@@ -297,6 +300,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               </Row>
 
               <CalendarsRow cals={cals.cals} needsList={cals.needsList} targets={cals.targets} open={!!sp.cal} />
+
+              <PlacesRow places={places} open={!!sp.claude} />
 
               <Row label="Sorting" value={sorting === "code" ? "In code, Claude judges what's new" : sorting === "shadow" ? "Testing the code path" : "Claude check-in"} id="sorting">
                 <form action={savePipeline} className="sched">

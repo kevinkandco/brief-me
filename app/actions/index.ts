@@ -404,7 +404,7 @@ export async function planHandoffAction(loopId: string) {
   return planHandoff(loopId);
 }
 
-export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string }) {
+export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean }) {
   const { editHandoff } = await import("@/lib/handoff");
   return editHandoff(id, edit);
 }
@@ -974,4 +974,16 @@ export async function taskResultAction(loopId: string) {
 export async function awaySuggestAction() {
   const { awaySuggest } = await import("@/lib/awaybatch");
   try { return await awaySuggest(); } catch { return { picks: [], left: null, needYou: 0 }; }
+}
+
+/** Settings › Claude and the hand-off panel's "Works in ▾" (lib/places.ts). */
+export async function placesAction() {
+  const { getPlaces } = await import("@/lib/places");
+  return getPlaces();
+}
+export async function savePlacesAction(projects: import("@/lib/places").Place[]) {
+  const { savePlaces } = await import("@/lib/places");
+  const saved = await savePlaces(projects);
+  revalidatePath("/settings");
+  return saved;
 }

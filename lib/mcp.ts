@@ -807,6 +807,20 @@ export function registerTools(server: McpServer) {
   );
 
   server.registerTool(
+    "places_seen",
+    {
+      title: "Report the environments and connectors this session can see",
+      description:
+        "Once per check-in: pass what list_environments returns (id, name, kind) and the names of the connectors this session has (Gmail, Granola, Notion…). Brief Me shows them in Settings › Where Claude works, so the user can send a project's hand-offs to a Mac folder or limit what Claude reads.",
+      inputSchema: {
+        environments: z.array(z.object({ id: z.string(), name: z.string(), kind: z.string() })).max(40),
+        connectors: z.array(z.string()).max(60),
+      },
+    },
+    async ({ environments, connectors }) => { await (await import("./places")).saveSeen(environments, connectors); return json({ ok: true }); }
+  );
+
+  server.registerTool(
     "capture",
     {
       title: "Remember something for the user",

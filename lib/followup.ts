@@ -164,6 +164,22 @@ export async function finishThread(dispatchId: string) {
   if (!["done", "failed", "accepted", "edited"].includes(d.status)) return { ok: false as const, error: "Claude is still on it." };
   if (d.status === "done") await db`update dispatches set status = 'accepted', reviewed_at = now() where id = ${dispatchId}`;
   if (d.loop_id) await db`update loops set status = 'closed', closed_at = now(), closed_reason = 'Done (you finished the Claude hand-off)' where id = ${d.loop_id} and status <> 'dropped'`;
+  // Kevin (Dec 11): "I marked the cara and tim task as done, but it didn't mark it off". Done on the result is done on
+  // the task: checked off here at once and in the task tool by the check-in (same path as Done in Focus), with Undo.
+  let queued = false;
+  const t = d.plan?.task;
+  if (t && (t.id || t.title)) {
+    const { markDone } = await import("./taskdone");
+    const { workingAlsoDone } = await import("./modes");
+    const key = t.id ? `task:${t.id}` : null;
+    const r = await markDone(key, t.title ?? null).catch(() => null);
+    if (r?.source) {
+      queued = r.queued;
+      await db`update dispatches set plan = plan || jsonb_build_object('task_done', ${db.json({ source: r.source, id: r.id, title: r.title })}) where id = ${dispatchId}`.catch(() => null);
+    }
+    await workingAlsoDone(key ?? t.title ?? "", t.title ?? null).catch(() => null);
+  }
+  if (queued) { const { fireNow } = await import("./opencheck"); await fireNow().catch(() => false); }
   const rounds = d.loop_id ? await roundsFor(d.loop_id) : [];
   const replies = rounds.map((r) => r.reply).filter((x): x is string => !!x);
   if (replies.length && !d.plan?.lesson) {
@@ -188,9 +204,18 @@ export async function finishThread(dispatchId: string) {
 /** Done by mistake: back to an open result, as it was before the tap. */
 export async function undoDone(dispatchId: string) {
   const db = sql();
-  const [d] = await db<{ loop_id: string | null }[]>`
-    update dispatches set status = 'done', reviewed_at = null where id = ${dispatchId} and user_id = ${USER_ID} and status in ('accepted','edited') returning loop_id`;
+  const [d] = await db<{ loop_id: string | null; plan: Plan | null }[]>`
+    update dispatches set status = 'done', reviewed_at = null where id = ${dispatchId} and user_id = ${USER_ID} and status in ('accepted','edited') returning loop_id, plan`;
   if (!d) return { ok: false as const };
+  const td = (d as { plan?: Plan | null }).plan?.task_done;
+  if (td) {
+    const { undoDone: reopenTask } = await import("./taskdone");
+    const { workingUndo } = await import("./modes");
+    const r = await reopenTask(td.source, td.id, td.title).catch(() => false);
+    await workingUndo(td.id ? `task:${td.id}` : td.title, td.title).catch(() => null);
+    await db`update dispatches set plan = plan - 'task_done' where id = ${dispatchId}`.catch(() => null);
+    if (r) { const { fireNow } = await import("./opencheck"); await fireNow().catch(() => false); }
+  }
   if (d.loop_id) await db`update loops set status = 'snoozed', closed_at = null, closed_reason = null, snooze_until = greatest(coalesce(snooze_until, now()), now() + interval '30 days') where id = ${d.loop_id} and status = 'closed'`;
   return { ok: true as const };
 }

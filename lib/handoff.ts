@@ -47,6 +47,8 @@ export type Plan = {
   /** What Brief Me took from Kevin's replies when he tapped Done (Pa1C F). pending until he says Right or corrects it. */
   /** Lessons from earlier hand-offs (Done → Right), read into every new prompt. */
   habits?: string[] | null;
+  /** Done on the result also checked the task off (Kevin, Dec 11); what Undo needs to reopen it. */
+  task_done?: { source: string; id: string | null; title: string } | null;
   lesson?: { text: string; state: "pending" | "saved" | "dismissed"; id?: string | null } | null;
 };
 

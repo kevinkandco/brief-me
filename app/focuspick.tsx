@@ -70,7 +70,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const cur = blockDone ? null : saved ? (kept >= 0 ? list[kept] : null) : list[at] ?? null;
   const title = saved && kept < 0 ? working!.title : cur?.title ?? null;
   const total = ring;
-  const peekRow = peek ? rows.find((r) => r.task.key === peek && r.who === "claude") ?? null : null;
+  const peekRow = peek ? rows.find((r) => r.task.key === peek && r.who === "claude" && !r.done) ?? null : null;
   const curInBlock = !!cur && inBlock.has(cur.key);
 
   // Arrows: before you've chosen, flip in place; once you're on something, an arrow switches what you're on.
@@ -107,7 +107,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const meta = saved ? [cur?.source ? `From ${cur.source}` : null]
     : [cur?.source ? `From ${cur.source}` : null, why ? why.charAt(0).toLowerCase() + why.slice(1) : cur?.minutes ? `${cur.minutes} min` : null];
 
-  const claudeRows = rows.filter((r) => r.who === "claude");
+  const claudeRows = rows.filter((r) => r.who === "claude" && !r.done);
   const firstYours = yoursOpen[0] ?? null;
   const outside: ClaudeNow | null = block && cnow ? (() => {
     const loops = new Set(rows.map((r) => r.hand?.loop_id).filter(Boolean));

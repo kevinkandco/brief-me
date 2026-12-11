@@ -77,8 +77,9 @@ export function TakeBack({ hand }: { hand: TaskHand }) {
 
 /** The block's tasks under the title: Yours, then what Claude is on. */
 export function BlockList({ rows, curKey, peek, onPeek, checked = null }: { rows: BlockRow[]; curKey: string | null; peek: string | null; onPeek: (key: string | null) => void; checked?: CheckedT | null }) {
-  const yours = rows.filter((r) => r.who !== "claude");
-  const claude = rows.filter((r) => r.who === "claude");
+  // A Claude task you've called done is just done: it joins Yours as checked off and leaves Claude's count.
+  const yours = rows.filter((r) => r.who !== "claude" || r.done);
+  const claude = rows.filter((r) => r.who === "claude" && !r.done);
   const openMin = yours.filter((r) => !r.done && r.who === "you").reduce((s, r) => s + (r.task.minutes ?? 0), 0);
   const allDone = yours.length > 0 && yours.every((r) => r.done);
   const states = claude.map(claudeState);

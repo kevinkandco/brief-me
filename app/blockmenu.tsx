@@ -5,8 +5,17 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { createPortal } from "react-dom";
 import { blockTime } from "./actions/blocks";
 import { Icon } from "./icons";
+import { HandOffMenu, TaskHandLine } from "./taskhand";
+import type { TaskHand } from "@/lib/taskhand";
 
 /** One task you could put in a block. `pick` = the brief's (or task tool's) best fit. */
+const canHand = (t: { key: string }) => t.key.startsWith("task:") || t.key.startsWith("loop:");
+const handFor = (hands: Record<string, TaskHand> | undefined, t: { key: string; title: string }) => {
+  if (!hands) return null;
+  const id = t.key.startsWith("task:") ? t.key.slice(5) : null;
+  return (id ? hands[`id:${id}`] : null) ?? hands[`t:${t.title.trim().toLowerCase()}`] ?? null;
+};
+
 export type ListTask = { key: string; title: string; minutes: number | null; url: string | null; source: string | null; project?: string | null; rolled?: number | null; pick?: boolean };
 export type BlockOption = { key: string; title: string; sub: string | null; minutes: number | null; url: string | null };
 export type BlockSlot = { start: number; end: number; mode: "focus" | "away"; options?: BlockOption[] };
@@ -32,8 +41,10 @@ function markFresh(id: string) {
  * them in one go. Clicking a title blocks that task alone. Under ~1200px (and on the phone) the same list
  * opens as a bottom sheet. Read only: the tasks stay in your task tool.
  */
-export function BlockMenu({ slot, canWrite, label = "Block it", compact = false, tasks, from, replace, initial, open: openProp, onClose, hideButton = false }: {
+export function BlockMenu({ slot, canWrite, label = "Block it", compact = false, tasks, from, replace, initial, open: openProp, onClose, hideButton = false, hands }: {
   slot: BlockSlot; canWrite: boolean; label?: string; compact?: boolean; tasks?: ListTask[]; from?: ListFrom | null;
+  /** Where handed-off tasks stand (lib/taskhand taskHands), for the one line under each row. */
+  hands?: Record<string, TaskHand>;
   /** Edit ▾ › Change tasks: swap this block for the new one. */
   replace?: string; initial?: string[]; open?: boolean; onClose?: () => void; hideButton?: boolean;
 }) {
@@ -69,7 +80,7 @@ export function BlockMenu({ slot, canWrite, label = "Block it", compact = false,
           {pending ? "Blocking…" : label} <Icon name="chev" size={12} />
         </button>
       )}
-      {open ? <BlockList slot={slot} list={list} from={from ?? null} canWrite={canWrite} anchor={btn} pending={pending} err={err} onClose={close} onHold={hold} initial={initial} /> : null}
+      {open ? <BlockList slot={slot} list={list} from={from ?? null} canWrite={canWrite} anchor={btn} pending={pending} err={err} onClose={close} onHold={hold} initial={initial} hands={hands} /> : null}
       {err && !open ? <span className="bm-err">{err}</span> : null}
     </div>
   );
@@ -77,7 +88,8 @@ export function BlockMenu({ slot, canWrite, label = "Block it", compact = false,
 
 type Place = { kind: "side"; left: number; top: number } | { kind: "sheet" };
 
-function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, onHold, initial }: {
+function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, onHold, initial, hands }: {
+  hands?: Record<string, TaskHand>;
   slot: BlockSlot; list: ListTask[]; from: ListFrom | null; canWrite: boolean; anchor: React.RefObject<HTMLButtonElement | null>; pending: boolean; err: string | null;
   onClose: () => void; onHold: (mode: "focus" | "away", picked: ListTask[], whole?: boolean) => void; initial?: string[];
 }) {
@@ -115,7 +127,8 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
     const off = (e: MouseEvent) => {
       const t = e.target as Node;
       if (panel.current?.contains(t) || anchor.current?.contains(t)) return;
-      if ((t as HTMLElement).closest?.(".bl-keep")) return;
+      // A hand-off panel opened from a row lives outside the list: working in it keeps the list open.
+      if ((t as HTMLElement).closest?.(".bl-keep, [role=dialog], .tr-scrim, .ip-root")) return;
       onClose();
     };
     window.addEventListener("keydown", esc);
@@ -194,11 +207,18 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
               const on = sel.includes(t.key);
               const sub = [t.project, t.source].filter(Boolean).join(" · ");
               return (
-                <div key={t.key} className={`bl-r${on ? " on" : ""}`}>
+                <div key={t.key} className="bl-rw">
+                <div className={`bl-r${on ? " on" : ""}`}>
                   <button type="button" className="bl-c" role="checkbox" aria-checked={on} aria-label={`${on ? "Untick" : "Tick"} ${t.title}`} onClick={() => toggle(t.key)}>{on ? <Icon name="check" size={11} /> : null}</button>
                   <button type="button" className="bl-t" title={`Block ${t.minutes ? len(t.minutes) : "this stretch"} for this one${sub ? ` · ${sub}` : ""}`} disabled={pending} onClick={() => onHold("focus", [t])}>{t.title}</button>
                   {t.rolled && t.rolled >= 2 ? <span className="bl-old">{t.rolled} days</span> : null}
+                  {canHand(t) && !handFor(hands, t) ? (
+                    <HandOffMenu variant="dots" task={{ key: t.key, title: t.title, source: t.source, url: t.url, minutes: t.minutes }}
+                      extra={t.url ? <a role="menuitem" href={t.url} target="_blank" rel="noreferrer"><span>Open in {t.source ? t.source.charAt(0).toUpperCase() + t.source.slice(1) : "your list"} ↗</span></a> : null} />
+                  ) : null}
                   <span className="bl-m">{t.minutes ? len(t.minutes) : ""}</span>
+                </div>
+                {handFor(hands, t) ? <TaskHandLine hand={handFor(hands, t)!} task={{ key: t.key, title: t.title, source: t.source, url: t.url, minutes: t.minutes }} /> : null}
                 </div>
               );
             })}

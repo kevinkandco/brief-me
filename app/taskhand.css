@@ -1,0 +1,43 @@
+/* Hand off a task (app/taskhand.tsx, Paper "Hand off a task (Dec 11)") */
+.th-menu{position:relative;display:inline-flex;align-items:center}
+.th-pop{position:absolute;z-index:60;top:calc(100% + 8px);left:50%;transform:translateX(-50%);min-width:220px;display:flex;flex-direction:column;padding:5px;border-radius:12px;
+  background:var(--card);border:1px solid var(--line2);box-shadow:0 12px 32px rgba(0,0,0,.18);text-align:left;animation:th-in .16s cubic-bezier(.2,.8,.2,1)}
+html[data-theme=dark] .th-pop{background:#1C1E21;box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.guard .th-pop{background:rgba(28,30,33,.96);border-color:rgba(255,255,255,.12);box-shadow:0 12px 32px rgba(0,0,0,.45)}
+.th-dots .th-pop{left:auto;right:0;transform:none}
+@keyframes th-in{from{opacity:0;margin-top:-4px}to{opacity:1;margin-top:0}}
+.th-pop button,.th-pop a{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 10px;border-radius:8px;font-size:13.5px;line-height:18px;color:var(--sub);white-space:nowrap}
+.th-pop button:hover,.th-pop a:hover,.th-pop button:focus-visible{background:var(--mint2);color:var(--ink)}
+.guard .th-pop button,.guard .th-pop a{color:rgba(255,255,255,.82);font-size:14px}
+.guard .th-pop button:hover,.guard .th-pop a:hover{background:rgba(255,255,255,.07);color:#fff}
+.th-pop i{font-style:normal;color:var(--agent)}
+.th-pop kbd{font:500 11px/14px var(--mono);color:var(--faint);background:none;border:0;padding:0}
+.guard .th-pop kbd{color:rgba(255,255,255,.34)}
+.th-dots{all:unset;cursor:pointer;padding:0 5px;border-radius:6px;font-size:13px;letter-spacing:1px;line-height:20px;color:var(--faint);opacity:0;transition:opacity .12s}
+.th-dots:hover,.th-dots[aria-expanded=true]{color:var(--ink);background:var(--mint2);opacity:1}
+.bl-row:hover .th-dots,.bl-r:hover .th-dots,.bl-r:focus-within .th-dots{opacity:1}
+@media (hover:none){.th-dots{opacity:1}}
+
+/* The status line under a task */
+.th-line{all:unset;box-sizing:border-box;cursor:pointer;display:block;font-size:12px;line-height:16px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.th-line.v-line{padding:0 0 4px 25px}
+.th-line.k-claude{color:var(--agent)}
+.th-line.k-claude.t-done{color:var(--mute)}
+.th-line.t-asked,.th-line.t-quiet{color:var(--away)}
+.th-line:hover span{text-decoration:underline;text-underline-offset:3px}
+.th-line i{font-style:normal}
+
+/* In Focus: a sub-row under the task, like the task tool's own */
+.th-line.v-row{display:flex;align-items:center;gap:12px;width:min(520px,100%);margin:20px auto 0;padding:10px 14px;border-left:2px solid var(--agent);background:rgba(255,255,255,.04);text-align:left;white-space:normal;color:#fff}
+.th-line.v-row.k-person{border-left-color:rgba(255,255,255,.34)}
+.th-line.v-row:hover{background:rgba(255,255,255,.07)}
+.th-line.v-row:hover span{text-decoration:none}
+.th-mark{flex:none;color:var(--agent);font-size:14px}
+.k-person .th-mark{color:rgba(255,255,255,.56)}
+.th-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.th-txt b{font-size:14px;line-height:18px;font-weight:500;color:#fff}
+.th-txt small{font-size:12.5px;line-height:16px;color:rgba(255,255,255,.56);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th-go{flex:none;color:rgba(255,255,255,.34)}
+.th-saved{color:var(--green)}
+html[data-theme=dark] .th-saved{color:#3FA89A}
+.th-foot{margin-top:18px;color:var(--faint)}

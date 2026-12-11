@@ -75,6 +75,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     ]);
     const { lastDone } = await import("@/lib/taskdone");
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
+    const hands = m === "focus" ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
     const done = new Set(working?.done ?? []);
     // A block with several tasks: they lead the list, in the order you picked them, so ‹ › steps through them.
     const blockNow = m === "focus" ? (await heldToday().catch(() => [])).find((h) => h.tasks.length > 1 && new Date(h.start).getTime() <= Date.now() && new Date(h.end).getTime() > Date.now()) : undefined;
@@ -88,7 +89,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} owns={working?.owns ?? []} checked={checked} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),
@@ -123,6 +124,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const toTask = (p: (typeof listPicks)[number], pick: boolean): ListTask => ({ key: p.key, title: p.title, minutes: p.minutes ?? null, url: p.url, source: p.source, project: p.project ?? null, rolled: p.rolled ?? null, pick });
   const listTasks: ListTask[] = [...listPicks.map((p) => toTask(p, true)), ...listRest.rest.map((p) => toTask(p, false))];
   const fromSrc = listRest.source ?? listPicks.find((p) => p.key.startsWith("task:"))?.source ?? null;
+  const hands = listTasks.length ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
   const listFrom: ListFrom | null = listTasks.length ? { n: listPicks.filter((p) => p.key.startsWith("task:")).length + listRest.rest.length + listRest.more, source: fromSrc, href: null } : null;
 
   // The one next step, chosen for right now (Kevin: "this should be contextual"): prep for a call that's
@@ -182,7 +184,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
             <span className="e">Open until {hm(free.end)}</span>
             <span className="t">Nothing needs you. Protect this stretch?</span>
             <span className="d">I&apos;ll hold everything that can wait.</span>
-            <BlockMenu slot={{ start: Math.ceil(now / 300_000) * 300_000, end: nowSuggest?.end ?? free.end, mode: "focus" }} tasks={listTasks} from={listFrom} canWrite={!!day?.canWrite} label="Block it" />
+            <BlockMenu slot={{ start: Math.ceil(now / 300_000) * 300_000, end: nowSuggest?.end ?? free.end, mode: "focus" }} tasks={listTasks} from={listFrom} canWrite={!!day?.canWrite} label="Block it" hands={hands} />
           </div>
         ) : (
           <form action={setMode} className="rec-form">
@@ -214,7 +216,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                     <span className="tx"><b>{r.s.title}</b><span className="n"> — {r.s.detail}</span></span>
                   )}
                   {r.kind === "suggest" ? <span className="dur sg-dur">{dur(r.start, r.end)}</span> : null}
-                  {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} /> : <span className="dur">{dur(r.start, r.end)}</span>}
+                  {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} hands={hands} /> : <span className="dur">{dur(r.start, r.end)}</span>}
                   {r.kind === "meeting" ? <EventMenu title={r.title} start={r.start} free={!!r.free} every={false} /> : null}
                 </li>
               ))}

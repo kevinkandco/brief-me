@@ -936,3 +936,29 @@ export async function setItemGoal(loopId: string, goalId: string | null, always:
   revalidatePath("/brief"); revalidatePath("/needs");
   return r;
 }
+
+// ---------- Hand off a task from the task tool (lib/taskhand.ts, Paper "Hand off a task (Dec 11)") ----------
+
+/** Give a task its quiet item so the Claude or person panel can open on it. Nothing runs or sends here. */
+export async function taskLoopAction(ref: { key: string | null; id: string | null; title: string; source: string | null; url: string | null; minutes?: number | null }) {
+  const { loopForTask } = await import("@/lib/taskhand");
+  try { return await loopForTask(ref); } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+}
+
+/** The panel closed: if nothing was started or sent, the task's item goes away again. */
+export async function settleTaskLoopAction(loopId: string) {
+  const { settleTaskLoop } = await import("@/lib/taskhand");
+  await settleTaskLoop(loopId).catch(() => null);
+  revalidatePath("/");
+  return { ok: true as const };
+}
+
+/** A finished task hand-off, to read in the panel. */
+export async function taskResultAction(loopId: string) {
+  const db = sql();
+  const [d] = await db<{ id: string; status: string; result: string | null; result_url: string | null; user_part: string | null; result_title: string | null; plan: import("@/lib/handoff").Plan | null; steps_done: number | null; error: string | null; finished_at: Date | null }[]>`
+    select id, status, result, result_url, user_part, result_title, plan, steps_done, error, finished_at from dispatches
+    where loop_id = ${loopId} and user_id = ${USER_ID} and status in ('done','failed','accepted','edited') order by created_at desc limit 1`;
+  if (!d) return null;
+  return { ...d, finished_at: d.finished_at ? new Date(d.finished_at).toISOString() : null };
+}

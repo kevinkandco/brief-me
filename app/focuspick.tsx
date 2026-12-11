@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { chooseWork } from "./actions";
+import { HandOffMenu, TaskHandLine } from "./taskhand";
+import type { TaskHand } from "@/lib/taskhand";
 
 export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean };
 export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string } | null;
@@ -34,7 +36,7 @@ const Check = () => (
  * today's list. No start button: whatever is showing is what you're on. "Something else" opens the whole
  * list (picks first), plus "Write my own" and "No task, just focus".
  */
-export function FocusTask({ picks, rest, working, owns = [], checked = null }: { picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null }) {
+export function FocusTask({ picks, rest, working, owns = [], checked = null, hands = {} }: { picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null; hands?: Record<string, TaskHand> }) {
   // Tasks you typed come first and stay until you mark them done.
   const mine: PickT[] = owns.map((t) => ({ key: `own:${t}`, title: t, why: null, source: null, url: null, own: true }));
   const list: (PickT & { pick?: boolean })[] = [...mine, ...picks.map((p) => ({ ...p, pick: true })), ...rest.rest];
@@ -68,6 +70,11 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null }: {
   const recent = checked && (checked.state === "failed" || checked.state === "pending" || Date.now() - new Date(checked.at).getTime() < 10 * 60_000);
   const label = working?.none ? "No task, just focus" : saved ? "You're working on" : total ? `What's first?${total > 1 ? ` · ${i + 1} of ${total}` : ""}` : "What are you working on?";
   const why = !saved && cur?.why ? cur.why.split(/(?<=[.!?])\s+/)[0]?.replace(/[.!?]$/, "") : null;
+  // Hand off: any task from a task tool, or a pick that is already an item. Your own typed tasks stay yours.
+  const handTask = title && !working?.none && cur && !cur.own && (cur.key.startsWith("task:") || cur.key.startsWith("loop:"))
+    ? { key: cur.key, title: cur.title, source: cur.source, url: cur.url, minutes: cur.minutes ?? null } : null;
+  const handId = cur?.key.startsWith("task:") ? cur.key.slice(5) : null;
+  const hand = handTask ? (handId ? hands[`id:${handId}`] : null) ?? hands[`t:${handTask.title.trim().toLowerCase()}`] ?? null : null;
   const meta = saved ? [cur?.source ? `From ${cur.source}` : null]
     : [cur?.source ? `From ${cur.source}` : null, why ? why.charAt(0).toLowerCase() + why.slice(1) : cur?.minutes ? `${cur.minutes} min` : null];
 
@@ -92,9 +99,11 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null }: {
             </form>
           ) : null}
           {meta.filter(Boolean).map((m, k) => <span key={k}>{m}</span>)}
+          {handTask && !hand ? <HandOffMenu task={handTask} /> : null}
           <button type="button" className="fp-link" aria-expanded={open} onClick={() => setOpen(!open)}><span className="fp-u">{working?.none ? "Pick something" : "Something else"}</span></button>
         </div>
       ) : null}
+      {hand && handTask && !open && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
       {checked && recent && !open && !own ? (
         <div className={`ft-checked s-${checked.state}`} role="status">
           <span className="ft-ck" aria-hidden><Check /></span>

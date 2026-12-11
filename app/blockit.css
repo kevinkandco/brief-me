@@ -99,3 +99,5 @@ html[data-theme=dark] .h2-r::before{border-left-color:rgba(255,255,255,.45)}
   .h2-r.k-suggest:hover .sg-dur,.h2-r.k-suggest:focus-within .sg-dur,.h2-r.k-suggest:has(.bm-btn.on) .sg-dur{display:none}
 }
 @media (hover:none){.h2-r .sg-dur{display:none}}
+.bl-rw{display:flex;flex-direction:column}
+.bl-rw .th-line.v-line{padding-left:25px;margin-top:-4px}

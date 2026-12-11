@@ -3,6 +3,7 @@ import { timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
 import { ingestHook, settleHeld, type HookEvent } from "@/lib/claudehook";
 import { awayLive, draftClaudeReply, MAC_HOLD_MS, waitForMacAnswer } from "@/lib/claudeanswer";
+import { keepGoingNote } from "@/lib/claudewait";
 
 export const dynamic = "force-dynamic";
 // A held hook waits up to MAC_HOLD_MS (275s) for Kevin's tap.
@@ -26,13 +27,27 @@ export async function POST(req: NextRequest) {
   const agent = new URL(req.url).searchParams.get("agent") === "codex" ? "codex" : "claude";
   if (!body) return NextResponse.json({});
 
+  // Hooks from the Dec 11 Mac app (x-bm-v 2) come with a background waiter for questions (lib/claudewait.ts),
+  // so a question never holds this request: Kevin can reply hours later. Permission requests still hold.
+  const late = agent === "claude" && req.headers.get("x-bm-v") === "2";
+  if (late && body.hook_event_name === "Stop") {
+    // Kevin has left: tell Claude, and it keeps going instead of stopping on its question.
+    const note = await keepGoingNote(body).catch(() => null);
+    if (note) return NextResponse.json({ decision: "block", reason: note });
+  }
   // Only Claude Code's HTTP hooks can wait (Codex's forwarder gives up after 4s).
-  const holdable = agent === "claude" && (body.hook_event_name === "PermissionRequest" || (body.hook_event_name === "Stop" && !body.stop_hook_active));
+  const holdable = agent === "claude" && (body.hook_event_name === "PermissionRequest" || (!late && body.hook_event_name === "Stop" && !body.stop_hook_active));
   const hold = holdable && (await awayLive());
-  const r = await ingestHook(body, agent, { hold, holdMs: MAC_HOLD_MS }).catch((e) => {
+  const r = await ingestHook(body, agent, { hold, holdMs: MAC_HOLD_MS, late }).catch((e) => {
     console.error("claude-hook", (e as Error).message);
     return null;
   });
+  // A question with the waiter: draft a reply now, so Kevin can send it in one tap whenever he looks.
+  if (late && r?.did.startsWith("question") && !r.hold) {
+    const { after } = await import("next/server");
+    const [row] = await sql()<{ id: string }[]>`select id from loops where dedupe_key = ${`claude-local:${body.session_id}`}`.catch(() => []);
+    if (row) after(async () => { await draftClaudeReply(row.id).catch(() => null); });
+  }
   if (!r?.hold) return NextResponse.json({});
 
   // A question gets a draft reply while it waits, so Kevin can send it in one tap.

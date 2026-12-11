@@ -62,6 +62,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         NSApp.mainMenu = mainMenu()
 
         registerHotKey()
+        Presence.shared.start()  // notices when you leave the Mac (lock or 10 min idle) and when you're back
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.poll() }
     }
@@ -285,7 +286,7 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         let names = tools.map(\.name).joined(separator: " and ")
         let a = NSAlert()
         a.messageText = "Brief Me found \(names) on this Mac"
-        a.informativeText = "Connect so Brief Me knows when \(tools.count > 1 ? "they start work, need you, or finish" : "it starts work, needs you, or finishes"). It treats them like a coworker: they show up under Needs you, Waiting on others and Handled. Brief Me adds hooks to their settings (with a backup). It never answers or approves anything by itself. While you're away, you can tap Allow or reply in Brief Me and it passes your answer on."
+        a.informativeText = "Connect so Brief Me knows when \(tools.count > 1 ? "they start work, need you, or finish" : "it starts work, needs you, or finishes"). It treats them like a coworker: they show up under Needs you, Waiting on others and Handled. Brief Me adds hooks to their settings (with a backup). It never answers or approves anything by itself. When you leave the Mac, it tells Claude you stepped away so it can finish what it safely can, and your reply from Brief Me reaches the session whenever you send it."
         a.addButton(withTitle: "Connect")
         a.addButton(withTitle: "Not now")
         NSApp.activate(ignoringOtherApps: true)

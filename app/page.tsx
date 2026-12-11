@@ -90,8 +90,10 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll]) : { rest: [], more: 0, source: null };
     const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title)) };
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
+    // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.
+    const keep = m === "focus" ? await (await import("@/lib/leave")).keepGoingOffer(working).catch(() => null) : null;
     return (
-      <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
+      <Guard keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
         claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={blockNow ? { tasks: blockPicks, done: [...done] } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
@@ -111,6 +113,17 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     select count(*)::int as n from actions where user_id = ${USER_ID} and via <> 'auto' and created_at > ${new Date(endedAt)}`
     .then(([r]) => r.n > 0).catch(() => false));
   const back = returned && !handled;
+  // Left mid-Focus and came back with time left (Pa1E F): pick up where you were, before the brief.
+  const resume = await (await import("@/lib/leave")).resumeOffer().catch(() => null);
+  if (resume) {
+    const { ResumeCard } = await import("./resume");
+    return (
+      <main className="shell home2">
+        <Nav on="today" profile={profile} score={score} counts={{ needs: n, waiting: waitingRows.length, next: null }} />
+        <ResumeCard r={resume} />
+      </main>
+    );
+  }
   // Coming back from a focus or away block (scheduled or not) opens straight into the latest brief.
   // Opening it marks it read, so the next visit to home is calm again.
   if (back && brief) redirect("/brief?back");

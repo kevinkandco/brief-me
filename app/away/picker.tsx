@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useFormStatus } from "react-dom";
 import { setMode } from "../actions";
+import { ClaudeWhileAway } from "./batch";
+import "./batch.css";
 
 type Win = { until: string; label: string; reason: string };
 export type PickerProps = { stamp: string; initial: "focus" | "away"; focus: Win; away: Win; tomorrow: string; nextMonday: string; suggestSmall: boolean; slackReady: boolean; evening?: boolean; smallN?: number; smallEx?: string | null };
@@ -25,6 +27,12 @@ function Go({ label }: { label: string }) {
   return <button type="submit" className="ss-go" disabled={pending}>{pending ? "Starting…" : label}</button>;
 }
 
+/** Step away without handing anything to Claude, when the sheet suggested some. */
+function JustGo({ label }: { label: string }) {
+  const { pending } = useFormStatus();
+  return <button type="submit" name="nobatch" value="1" className="ss-just" disabled={pending}>{label}</button>;
+}
+
 /**
  * Step away, as one start sheet: three mode tiles (opened on the likely one), How long chips with the
  * smart default first, and one button. Used as the /away page and as the window the dock opens.
@@ -34,6 +42,7 @@ export function ModePicker({ stamp, initial, focus, away, tomorrow, nextMonday, 
   const [mins, setMins] = useState<number | null>(null); // null = the smart default
   const [awayTimed, setAwayTimed] = useState(!!away.until);
   const [small, setSmall] = useState(suggestSmall);
+  const [batchN, setBatchN] = useState(0); // tasks ticked for Claude while you're away
   const go = mode === "focus" ? (mins ? `Start focus for ${DURATIONS.find((x) => x[0] === mins)?.[1]}` : `Start focus ${focus.label.toLowerCase()}`)
     : mode === "away" ? (awayTimed && away.until ? `Step away ${away.label.toLowerCase()}` : "Step away") : "Start vacation";
   const note = mode === "focus" ? (mins ? null : focus.reason)
@@ -83,7 +92,11 @@ export function ModePicker({ stamp, initial, focus, away, tomorrow, nextMonday, 
         </label>
       ) : null}
 
-      <Go label={go} />
+      {mode === "away" ? <ClaudeWhileAway backAt={awayTimed && away.until ? away.label.replace(/^until\s+/i, "") : null} onCount={setBatchN} /> : null}
+
+      {mode === "away" && batchN ? (
+        <div className="ss-gos"><Go label={`Hand off ${batchN} and step away`} /><JustGo label="Just step away" /></div>
+      ) : <Go label={go} />}
       {mode === "away" && evening ? <p className="ss-foot">I&apos;ll remember your choice for evenings.</p>
         : slackReady ? <p className="ss-foot">Your Slack status and Do Not Disturb follow along.</p> : null}
     </form>

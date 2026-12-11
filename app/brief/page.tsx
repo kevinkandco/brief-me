@@ -26,6 +26,7 @@ import { activeGoals, goalMatcher, listGoals } from "@/lib/goals";
 import { loadFyi } from "@/lib/fyi";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
+import { batchLine } from "@/lib/awaybatch";
 import { renderMarkdown } from "@/lib/md";
 import { sql, USER_ID } from "@/lib/db";
 import { TZ, ago, clock, loadToday, partOfDay, plural, closedByKevin } from "@/lib/today";
@@ -177,7 +178,9 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
            (select count(*) from loops where user_id = ${USER_ID} and status in ('closed','dropped') and closed_at > ${moment.recapFrom} and coalesce(closed_reason, '') !~ ${KEV})::int as auto,
            (select count(*) from events where user_id = ${USER_ID} and type = 'handled' and created_at > ${moment.recapFrom})::int as quiet`.catch(() => []) : [];
   // Where you were while away: your calendar for that stretch, at the top of "what changed".
-  const awayWorthOpening = !!away && !away.live && (away.needs.length > 0 || away.interrupts > 0 || away.updated.length > 0 || t.agentDone.length > 0)
+  // The batch Kevin handed Claude before leaving (lib/awaybatch.ts): one line, and its results stand in for the generic agent line.
+  const claudeLine = away && !away.live ? await batchLine(new Date(away.session.started_at).toISOString()).catch(() => "") : "";
+  const awayWorthOpening = !!away && !away.live && (!!claudeLine || away.needs.length > 0 || away.interrupts > 0 || away.updated.length > 0 || t.agentDone.length > 0)
     && (!away.end || Date.now() - new Date(away.end).getTime() < 3 * 3600_000);
   const cal = away && !away.live ? await calendarWhileAway(new Date(away.session.started_at), away.end).catch(() => null) : null;
   const calLine = cal?.events.length ? `On your calendar while you were out: ${cal.events.slice(0, 4).map((e) => phrase(e)).join("; ")}${cal.events.length > 4 ? `, and ${cal.events.length - 4} more` : ""}.` : "";
@@ -270,8 +273,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           // Open on its own when something happened while away (needs you, an interruption, Claude finished
           // something), and only in the first few hours back. "Nothing came in" stays one line.
           <details className="awayline b-awayline" open={awayWorthOpening || undefined}>
-            <summary>{awayWhere}: {awayBits(away).join(", ")}<span className="more"> · Details</span></summary>
-            <AwayBlock r={away} agentDone={t.agentDone} extra={[calLine, since ? movedLine : ""].filter(Boolean)} />
+            <summary>{awayWhere}: {[...awayBits(away), ...(claudeLine ? [claudeLine.split(".")[0]] : [])].join(", ")}<span className="more"> · Details</span></summary>
+            <AwayBlock r={away} agentDone={claudeLine ? [] : t.agentDone} extra={[claudeLine, calLine, since ? movedLine : ""].filter(Boolean)} />
           </details>
         ) : (summary && since) || calLine ? (
           <details className="awayline b-awayline">

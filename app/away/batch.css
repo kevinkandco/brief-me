@@ -1,0 +1,34 @@
+/* Claude while you're away, in the Step away sheet (Paper Pa1A, D) */
+.cw{display:flex;flex-direction:column;padding:14px 0 4px;border-top:1px solid var(--line)}
+.cw-h{display:flex;flex-direction:column;gap:3px;padding-bottom:8px}
+.cw-h b{font-size:14px;font-weight:600;color:var(--ink)}
+.cw-h small,.cw-wait{font-size:12.5px;line-height:17px;color:var(--mute)}
+.cw-wait{margin:12px 0 4px;padding-top:12px;border-top:1px solid var(--line)}
+.cw-r{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid var(--line)}
+.cw-c{flex:none;width:17px;height:17px;margin-top:1px;border-radius:50%;border:1.5px solid var(--line2);background:transparent;padding:0;display:inline-flex;align-items:center;justify-content:center;color:#fff;cursor:pointer}
+.cw-r.on .cw-c{background:var(--green);border-color:var(--green)}
+html[data-theme=dark] .cw-r.on .cw-c{background:#206C6B;border-color:#206C6B}
+.cw-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cw-t b{font-size:13.5px;line-height:18px;font-weight:600;color:var(--ink)}
+.cw-t small{font-size:12.5px;line-height:17px;color:var(--mute)}
+.cw-r:not(.on) .cw-t b,.cw-r.left .cw-t b{font-weight:400;color:var(--mute)}
+.cw-r.left .cw-t small{color:var(--faint)}
+.cw-r.left .cw-c{cursor:default}
+.cw-plan{flex:none;border:0;background:transparent;padding:0 2px;font:inherit;font-size:12px;color:var(--faint);cursor:pointer}
+.cw-plan:hover{color:var(--ink)}
+.cw-skip{font-size:12px;color:var(--faint);margin:6px 0 0}
+.cw-promise{margin:10px 0 2px;padding:11px 13px;border-radius:10px;background:var(--mint2);font-size:12.5px;line-height:18px;color:var(--sub)}
+.ss-gos{display:flex;align-items:center;gap:10px}
+.ss-gos .ss-go{flex:1}
+.ss-just{flex:none;border:0;background:transparent;color:var(--mute);font:inherit;font-size:14px;padding:0 6px;cursor:pointer;box-shadow:none;width:auto}
+.ss-just:hover{color:var(--ink)}
+.cw-ask{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.cw-q{font-size:12.5px;line-height:17px;color:var(--sub)}
+.cw-q i{font-style:normal;color:var(--green)}
+.cw-chips{display:flex;flex-wrap:wrap;gap:6px}
+.cw-chip{border:1px solid var(--line2);background:transparent;border-radius:999px;padding:3px 10px;font:inherit;font-size:12px;line-height:16px;color:var(--sub);cursor:pointer;width:auto;box-shadow:none}
+.cw-chip:hover{color:var(--ink);border-color:var(--faint)}
+.cw-chip.on{background:var(--mint2);border-color:var(--green);color:var(--ink)}
+.cw-note{margin-top:6px;width:100%;border:1px solid var(--line2);border-radius:8px;background:transparent;padding:6px 9px;font:inherit;font-size:12.5px;color:var(--ink)}
+.cw-note:focus{outline:none;border-color:var(--green)}
+.cw-acts{flex:none;display:flex;gap:8px}

@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { sql, USER_ID } from "./db";
 import { accessToken, gmailAccounts } from "./gmail";
+import { calendars, calKey, readSet } from "./calprefs";
 
 const TZ_ = "America/Los_Angeles";
 
@@ -14,6 +15,10 @@ export type Away = {
   title: string; start: Date; end: Date | null; location: string | null; allDay: boolean; kind: "meeting" | "event" | "ooo" | "place";
   /** First names of the other people on it ("Steve"), when the calendar lists them. */
   people?: string[];
+  /** From a calendar you only show (Settings › Calendars): you see it, but it never takes your time. */
+  shown?: boolean;
+  /** Which calendar it came from: "primary" or Google's calendar id. */
+  cal?: string;
 };
 
 type Attendee = { self?: boolean; resource?: boolean; responseStatus?: string; email?: string; displayName?: string };
@@ -52,10 +57,12 @@ async function readGoogle(from: Date, to: Date, max: number): Promise<Read | nul
   const accounts = (await gmailAccounts().catch(() => [])).filter((a) => a.canCalendar);
   if (!accounts.length) return null;
   let ok = false;
-  const per = await Promise.all(accounts.map(async (a) => {
+  // Every calendar you haven't turned off in Settings › Calendars, on every account, side by side.
+  const jobs = (await Promise.all(accounts.map(async (a) => (await readSet(a.acct)).map((c) => ({ a, c }))))).flat();
+  const per = await Promise.all(jobs.map(async ({ a, c }) => {
     try {
       const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: "true", orderBy: "startTime", maxResults: String(max) });
-      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` }, signal: AbortSignal.timeout(6000) });
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(c.id)}/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` }, signal: AbortSignal.timeout(6000) });
       if (!res.ok) return [];
       ok = true;
       const j = (await res.json()) as { items?: GEvent[] };
@@ -72,14 +79,14 @@ async function readGoogle(from: Date, to: Date, max: number): Promise<Read | nul
         if (e.eventType === "workingLocation") {
           const w = e.workingLocationProperties;
           const where = w?.type === "homeOffice" ? "home" : w?.officeLocation?.label ?? w?.customLocation?.label ?? null;
-          if (where) out.push({ ev: { title: where, start, end, location: where, allDay, kind: "place" }, s, e: en });
+          if (where && c.busy) out.push({ ev: { title: where, start, end, location: where, allDay, kind: "place", cal: c.id }, s, e: en });
           continue;
         }
         const title = (e.summary ?? "").trim();
         if (!title) continue;
         const meeting = (e.attendees?.length ?? 0) > 1;
         const people = [...new Set((e.attendees ?? []).filter((x) => !x.self && !x.resource && x.responseStatus !== "declined").map(firstName).filter((x): x is string => !!x))];
-        out.push({ ev: { title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event", people }, s, e: en });
+        out.push({ ev: { title, start, end, location: e.location?.split("\n")[0].trim() || null, allDay, kind: e.eventType === "outOfOffice" ? "ooo" : meeting ? "meeting" : "event", people, cal: c.id, ...(c.busy ? {} : { shown: true }) }, s, e: en });
       }
       return out;
     } catch { return []; }
@@ -128,18 +135,31 @@ function wideWindow(now = Date.now()) {
   return { key: `wide:${today}`, from: ptMidnight(day(-7)), to: ptMidnight(day(9)) };
 }
 
-export async function calendarWhileAway(from: Date, to: Date): Promise<{ events: Away[]; source: "google" | "check-in" | "none" }> {
+/** A short fingerprint of which calendars are read and how, so a change in Settings misses the cache. */
+async function prefsSig(): Promise<string> {
+  const { cals } = await calendars().catch(() => ({ cals: [] }));
+  return cals.filter((c) => c.choice !== "off").map((c) => `${calKey(c)}:${c.choice[0]}`).join(",");
+}
+
+/**
+ * What's on the calendar between two times. Only busy calendars by default: everything that plans around your
+ * time (free time, Block it, focus, prep, the greeting, the widget) reads it this way. Pass { shown: true } to
+ * also get events from calendars you only show; those carry shown: true and must never take your time.
+ */
+export async function calendarWhileAway(from: Date, to: Date, opts: { shown?: boolean } = {}): Promise<{ events: Away[]; source: "google" | "check-in" | "none" }> {
   if (to.getTime() - from.getTime() < 10 * 60_000) return { events: [], source: "none" };
   const f = from.getTime(), tt = to.getTime();
   const w = wideWindow();
+  const sig = await prefsSig();
   const read = f >= w.from && tt <= w.to
-    ? await load(w.key, w.from, w.to, 2500)
-    : await load(`${f}-${tt}`, f, tt, 250);
+    ? await load(`${w.key}|${sig}`, w.from, w.to, 2500)
+    : await load(`${f}-${tt}|${sig}`, f, tt, 250);
   if (read?.ok) {
-    // The same event on two calendars counts once.
+    // The same event on two calendars counts once, and busy if any calendar it's on is busy.
     const seen = new Set<string>();
     const events = read.slots.filter((x) => x.e > f && x.s < tt).map((x) => x.ev)
-      .sort((x, y) => x.start.getTime() - y.start.getTime()).filter((e) => {
+      .filter((e) => opts.shown || !e.shown)
+      .sort((x, y) => x.start.getTime() - y.start.getTime() || Number(!!x.shown) - Number(!!y.shown)).filter((e) => {
         const k = `${e.title.toLowerCase()}|${e.start.getTime()}`;
         if (seen.has(k)) return false;
         seen.add(k);

@@ -17,6 +17,8 @@ import { slackStatusCheck } from "@/lib/slackstatus";
 import { WhoMatters } from "./know";
 import { getMusic, spotifyReady } from "@/lib/spotify";
 import { MusicSettings } from "./music";
+import { CalendarsRow } from "./calendars";
+import { calendars as loadCalendars } from "@/lib/calprefs";
 
 // Live token checks against Notion, GitHub, Slack and the rest: good for five minutes, so Settings opens fast.
 const toolsOnce = remember(5 * 60_000, () => toolStatus());
@@ -71,11 +73,11 @@ function Row({ label, value, warn, open, id, children }: { label: string; value:
 
 type Conn = { name: string; line: string; state: "ok" | "warn" | "off"; action?: ReactNode; more?: ReactNode };
 
-export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string; live?: string; music?: string }> }) {
+export default async function Settings({ searchParams }: { searchParams: Promise<{ alert?: string; live?: string; music?: string; cal?: string }> }) {
   const sp = await searchParams;
   const { alert, live } = sp;
   const music = await getMusic().catch(() => null);
-  const [gmail, tools, slackSt] = await Promise.all([gmailConnected().catch(() => null), toolsOnce().catch(() => []), slackOnce().catch(() => "no_token" as const)]);
+  const [gmail, tools, slackSt, cals] = await Promise.all([gmailConnected().catch(() => null), toolsOnce().catch(() => []), slackOnce().catch(() => "no_token" as const), loadCalendars().catch(() => ({ cals: [], needsList: [], targets: [] }))]);
   const profile = await getProfile();
   const sorting = await pipeline().catch(() => "agent" as const);
   const prepLead = profile.prep_lead_min === undefined ? 10 : profile.prep_lead_min;
@@ -130,7 +132,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           ? { name: "Calendar", state: "warn" as const, line: `Reconnect ${names(needsCalendar)} once so your welcome-back brief can say where you were. Read only.`, action: reconnect }
           : needsBlock.length
             ? { name: "Calendar", state: "warn" as const, line: `Reconnect ${names(needsBlock)} (pick that account on Google) so Block it can put busy time on that calendar too.`, action: reconnect }
-            : { name: "Calendar", state: "ok" as const, line: "Reads your day; Block it puts busy time on your calendar." }]
+            : { name: "Calendar", state: "ok" as const, line: "Reads the calendars you pick under Calendars; Block it puts busy time on the ones you choose." }]
       : []),
     process.env.SLACK_SIGNING_SECRET
       ? { name: "Slack", state: "ok", line: "Listening for DMs and mentions." }
@@ -293,6 +295,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   <button className="primary" type="submit">Save</button>
                 </form>
               </Row>
+
+              <CalendarsRow cals={cals.cals} needsList={cals.needsList} targets={cals.targets} open={!!sp.cal} />
 
               <Row label="Sorting" value={sorting === "code" ? "In code, Claude judges what's new" : sorting === "shadow" ? "Testing the code path" : "Claude check-in"} id="sorting">
                 <form action={savePipeline} className="sched">

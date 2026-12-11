@@ -2089,3 +2089,8 @@ html[data-theme=dark] .h2-next{background:#1C1E21;border:1px solid rgba(255,255,
 @media (min-width:900px) and (max-width:1439px){
   body.has-rail.rail-pinned.has-ipanel .shell > nav.has-crumbs{left:84px}
 }
+
+/* Events from calendars you only show (Settings › Calendars): faded, dashed rule, never take your time. */
+.lr.cal-shown{box-shadow:inset 2px 0 0 0 transparent;border-left:2px dashed var(--line2)}
+.lr.cal-shown .lr-text,.lr.cal-shown .lr-when,.lr.cal-shown .lr-time{opacity:.6}
+.lr.cal-shown .lr-text b{font-weight:400}

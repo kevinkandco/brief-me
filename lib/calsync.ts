@@ -4,6 +4,7 @@ import { accessToken, gmailAccounts } from "./gmail";
 import { listKnowledge } from "./knowledge";
 import { getIntegration, saveIntegration } from "./realtime";
 import { pipeline } from "./pipeline";
+import { readSet } from "./calprefs";
 
 /**
  * The calendar listener (cost plan, layer 1). Reads every connected Google calendar in code and does the
@@ -26,17 +27,19 @@ type GEvent = {
   start?: { dateTime?: string; date?: string }; end?: { dateTime?: string; date?: string };
   attendees?: Att[]; organizer?: { self?: boolean; email?: string };
 };
-type Ev = { id: string; uid: string; title: string; start: Date; end: Date; url: string | null; others: Att[]; mine: boolean; busy: boolean; recurring: boolean; rich: boolean; cancelled: boolean };
+type Ev = { cal: string; id: string; uid: string; title: string; start: Date; end: Date; url: string | null; others: Att[]; mine: boolean; busy: boolean; recurring: boolean; rich: boolean; cancelled: boolean };
 
 async function readCalendars(from: Date, to: Date): Promise<Ev[] | null> {
   const accounts = (await gmailAccounts().catch(() => [])).filter((a) => a.canCalendar);
   if (!accounts.length) return null;
   const out = new Map<string, Ev>();
   let ok = false;
-  for (const a of accounts) {
+  // Only busy calendars (Settings › Calendars): shown ones never get prep or clash alerts.
+  const jobs = (await Promise.all(accounts.map(async (a) => (await readSet(a.acct)).filter((c) => c.busy).map((c) => ({ a, cal: c.id }))))).flat();
+  for (const { a, cal } of jobs) {
     try {
       const q = new URLSearchParams({ timeMin: from.toISOString(), timeMax: to.toISOString(), singleEvents: "true", showDeleted: "true", orderBy: "startTime", maxResults: "250" });
-      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` } });
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal)}/events?${q}`, { headers: { Authorization: `Bearer ${await accessToken(a.acct)}` } });
       if (!res.ok) continue;
       ok = true;
       const j = (await res.json()) as { items?: GEvent[] };
@@ -48,7 +51,7 @@ async function readCalendars(from: Date, to: Date): Promise<Ev[] | null> {
         const others = (e.attendees ?? []).filter((x) => !x.self && !x.resource && x.responseStatus !== "declined");
         const uid = e.iCalUID ?? e.id;
         const ev: Ev = {
-          id: e.id, uid, title: (e.summary ?? "").trim() || "(no title)", start: new Date(e.start.dateTime), end: new Date(e.end.dateTime),
+          cal, id: e.id, uid, title: (e.summary ?? "").trim() || "(no title)", start: new Date(e.start.dateTime), end: new Date(e.end.dateTime),
           url: e.htmlLink ?? null, others, cancelled: e.status === "cancelled",
           mine: !self || self.responseStatus === "accepted" || self.responseStatus === "tentative" || !!e.organizer?.self,
           busy: e.transparency !== "transparent", recurring: !!e.recurringEventId,
@@ -59,7 +62,7 @@ async function readCalendars(from: Date, to: Date): Promise<Ev[] | null> {
         if (!prev || (prev.cancelled && !ev.cancelled)) out.set(uid, ev);
       }
     } catch (e) {
-      console.error("calsync", a.acct, (e as Error).message);
+      console.error("calsync", a.acct, cal, (e as Error).message);
     }
   }
   return ok ? [...out.values()] : null;
@@ -113,7 +116,7 @@ export async function syncCalendar({ force = false } = {}): Promise<{ ran: boole
       insert into loops (user_id, dedupe_key, kind, title, why, category, counterparty, source, source_url, urgency, status, due_at, context)
       values (${USER_ID}, ${`cal:${e.id}`}, 'prep', ${`Prep for ${e.title}`}, ${`${hhmm(e.start)} with ${meeting.with.slice(0, 3).join(", ")}${e.others.length > 3 ? ` and ${e.others.length - 3} more` : ""}.`},
               'scheduling', ${meeting.with[0] ?? null}, 'gcal', ${e.url}, ${urgency}, 'open', ${e.start},
-              ${db.json({ ahead: "meeting", meeting, by: "code", judge: "pending", judge_from: "calendar" })})
+              ${db.json({ ahead: "meeting", meeting, by: "code", judge: "pending", judge_from: "calendar", cal: e.cal })})
       on conflict (user_id, dedupe_key) do update set
         due_at = excluded.due_at,
         urgency = case when loops.status in ('open','snoozed') then excluded.urgency else loops.urgency end,

@@ -27,22 +27,28 @@ export async function calendarWriter(): Promise<string | null> {
   return hit?.provider ?? null;
 }
 
-/** Every Google account that lets Brief Me write calendar events: a block goes on all of them. */
-export async function calendarWriters(): Promise<string[]> {
+/**
+ * Where a block goes: the calendars picked under Settings › Calendars › Block it puts busy time on. Until
+ * something is picked, every account's main calendar Brief Me can write to (as before Dec 11).
+ */
+export async function calendarWriters(): Promise<{ acct: string; cal: string }[]> {
+  const { blockTargets } = await import("./calprefs");
+  const picked = await blockTargets().catch(() => null);
+  if (picked) return picked;
   const rows = await sql()<{ provider: string; scope: string | null }[]>`
     select provider, data->>'scope' as scope from integrations where user_id = ${USER_ID} and (provider = 'google' or provider like 'google:%')
     order by (provider <> 'google'), provider`.catch(() => []);
-  return rows.filter((r) => (r.scope ?? "").split(" ").includes(CAL_WRITE)).map((r) => r.provider);
+  return rows.filter((r) => (r.scope ?? "").split(" ").includes(CAL_WRITE)).map((r) => ({ acct: r.provider, cal: "primary" }));
 }
 
-/** The calendar events behind a block. One event is a plain id; several are stored as JSON [{acct,id}]. */
-type CalEvent = { acct: string; id: string };
+/** The calendar events behind a block. One event on a main calendar is a plain id; otherwise JSON [{acct,id,cal}]. */
+type CalEvent = { acct: string; id: string; cal?: string };
 function eventsOf(h: { event_id: string | null; acct: string | null }): CalEvent[] {
   if (!h.event_id) return [];
   if (h.event_id.startsWith("[")) { try { return JSON.parse(h.event_id) as CalEvent[]; } catch { return []; } }
   return h.acct ? [{ acct: h.acct, id: h.event_id }] : [];
 }
-const eventUrl = (id: string) => `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`;
+const eventUrl = (id: string, cal = "primary") => `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal)}/events/${encodeURIComponent(id)}`;
 
 const label = (mode: BlockMode, title: string | null) => (mode === "focus" ? `Focus${title ? `: ${title}` : ""}` : title ? `Away: ${title}` : "Away, off your phone");
 
@@ -54,9 +60,9 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
   const accts = await calendarWriters();
   const made: CalEvent[] = [];
   let calendarError: string | null = null;
-  await Promise.all(accts.map(async (acct) => {
+  await Promise.all(accts.map(async ({ acct, cal }) => {
     try {
-      const res = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal)}/events`, {
         method: "POST",
         headers: { Authorization: `Bearer ${await accessToken(acct)}`, "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -68,11 +74,11 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
         }),
       });
       const id = res.ok ? ((await res.json()) as { id?: string }).id : null;
-      if (id) made.push({ acct, id }); else calendarError = `calendar ${res.status}`;
+      if (id) made.push(cal === "primary" ? { acct, id } : { acct, id, cal }); else calendarError = `calendar ${res.status}`;
     } catch (e) { calendarError = (e as Error).message.slice(0, 120); }
   }));
   forgetCalendar();
-  const event_id = made.length > 1 ? JSON.stringify(made) : made[0]?.id ?? null;
+  const event_id = made.length > 1 || made[0]?.cal ? JSON.stringify(made) : made[0]?.id ?? null;
   const acct = made[0]?.acct ?? null;
   const [row] = await sql()<{ id: string }[]>`
     insert into blocks (user_id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct)
@@ -96,7 +102,7 @@ export async function heldToday(now = new Date()): Promise<Held[]> {
 
 async function oneStillThere(e: CalEvent): Promise<boolean> {
   try {
-    const res = await fetch(eventUrl(e.id), { headers: { Authorization: `Bearer ${await accessToken(e.acct)}` }, signal: AbortSignal.timeout(3000) });
+    const res = await fetch(eventUrl(e.id, e.cal), { headers: { Authorization: `Bearer ${await accessToken(e.acct)}` }, signal: AbortSignal.timeout(3000) });
     if (res.status === 404 || res.status === 410) return false;
     if (!res.ok) return true;
     return ((await res.json()) as { status?: string }).status !== "cancelled";
@@ -111,7 +117,7 @@ async function eventStillThere(h: Held): Promise<boolean> {
 }
 
 async function deleteEvents(h: { event_id: string | null; acct: string | null }) {
-  await Promise.all(eventsOf(h).map(async (e) => fetch(eventUrl(e.id), { method: "DELETE", headers: { Authorization: `Bearer ${await accessToken(e.acct)}` } }).catch(() => null)));
+  await Promise.all(eventsOf(h).map(async (e) => fetch(eventUrl(e.id, e.cal), { method: "DELETE", headers: { Authorization: `Bearer ${await accessToken(e.acct)}` } }).catch(() => null)));
   forgetCalendar();
 }
 
@@ -217,7 +223,7 @@ export const fmtRange = (s: number, e: number) => `${hm(s)}–${hm(e)}`;
 // ---- One day as rows (home's "Rest of today" and the Calendar page) ------------------------------------
 
 export type DayRow =
-  | { kind: "meeting"; start: number; end: number; title: string; people: string[]; past: boolean }
+  | { kind: "meeting"; start: number; end: number; title: string; people: string[]; past: boolean; shown?: boolean }
   | { kind: "block"; start: number; end: number; held: Held; past: boolean }
   | { kind: "suggest"; start: number; end: number; s: Suggestion; past: false };
 
@@ -247,7 +253,7 @@ export async function calendarDay(now = new Date(), ymd?: string) {
   // For a future day, read its shape as if it were 7 AM there.
   const anchor = isToday ? now : new Date(`${day}T07:00:00${offsetOf(day)}`);
   const [evs, nextDay, plan] = await Promise.all([
-    calendarWhileAway(from, to).catch(() => ({ events: [], source: "none" as const })),
+    calendarWhileAway(from, to, { shown: true }).catch(() => ({ events: [], source: "none" as const })),
     calendarWhileAway(to, after).catch(() => ({ events: [], source: "none" as const })),
     isPast ? Promise.resolve(null) : isToday ? dayPlan(now) : (async () => {
       const [shape, held] = await Promise.all([dayShape(anchor).catch(() => null), heldToday(anchor)]);
@@ -262,7 +268,7 @@ export async function calendarDay(now = new Date(), ymd?: string) {
     if (e.allDay || e.kind === "ooo" || e.kind === "place" || !e.end) continue;
     const s = e.start.getTime(), en = e.end.getTime();
     if (isHeld(s, e.title)) continue;
-    rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t });
+    rows.push({ kind: "meeting", start: s, end: en, title: e.title, people: e.people ?? [], past: en <= t, ...(e.shown ? { shown: true } : {}) });
   }
   for (const h of held) rows.push({ kind: "block", start: new Date(h.start).getTime(), end: new Date(h.end).getTime(), held: h, past: false });
   for (const s of plan?.suggestions ?? []) rows.push({ kind: "suggest", start: s.start, end: s.end, s, past: false });
@@ -273,7 +279,7 @@ export async function calendarDay(now = new Date(), ymd?: string) {
   return { rows, tomorrowLine, connected: evs.source === "google", canWrite: plan?.canWrite ?? false, shape: plan?.shape ?? null, day, isToday, isPast };
 }
 
-export type WeekDay = { ymd: string; meetings: { start: number; end: number; title: string; people: string[]; past: boolean }[]; held: Held[]; openMin: number };
+export type WeekDay = { ymd: string; meetings: { start: number; end: number; title: string; people: string[]; past: boolean; shown?: boolean }[]; held: Held[]; openMin: number };
 
 /** Monday to Sunday around `ymd`: meetings and held blocks per day, plus open time in the workday (8–6). */
 export async function calendarWeek(now = new Date(), ymd?: string) {
@@ -283,7 +289,7 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
   const monday = ymdOf(dayStart(day, -((dow + 6) % 7)).getTime() + 12 * 3600_000);
   const from = dayStart(monday), to = dayStart(monday, 7);
   const [evs, heldRows] = await Promise.all([
-    calendarWhileAway(from, to).catch(() => ({ events: [], source: "none" as const })),
+    calendarWhileAway(from, to, { shown: true }).catch(() => ({ events: [], source: "none" as const })),
     sql()<BlockRow[]>`
       select id, mode, starts_at, ends_at, title, task_key, task_url, event_id, acct from blocks
       where user_id = ${USER_ID} and cancelled_at is null and ends_at > ${from} and starts_at < ${to}
@@ -298,10 +304,10 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
     const meetings = evs.events
       .filter((e) => !e.allDay && e.kind !== "ooo" && e.kind !== "place" && e.end && ymdOf(e.start.getTime()) === d)
       .filter((e) => !mine.some((h) => Math.abs(new Date(h.start).getTime() - e.start.getTime()) < 60_000) && !/^(Focus(:|$)|Away(,|:))/.test(e.title))
-      .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t }))
+      .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t, ...(e.shown ? { shown: true } : {}) }))
       .sort((a, b) => a.start - b.start);
     const ws = new Date(`${d}T08:00:00${offsetOf(d)}`).getTime(), we = new Date(`${d}T18:00:00${offsetOf(d)}`).getTime();
-    const busy = [...meetings.map((m) => [m.start, m.end]), ...mine.map((h) => [new Date(h.start).getTime(), new Date(h.end).getTime()])]
+    const busy = [...meetings.filter((m) => !m.shown).map((m) => [m.start, m.end]), ...mine.map((h) => [new Date(h.start).getTime(), new Date(h.end).getTime()])]
       .map(([s, e]) => [Math.max(s, ws), Math.min(e, we)]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
     let cur = ws, open = 0;
     for (const [s, e] of busy) { if (s > cur) open += s - cur; cur = Math.max(cur, e); }

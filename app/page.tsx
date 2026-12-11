@@ -213,6 +213,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                   ) : (
                     <span className="tx"><b>{r.s.title}</b><span className="n"> — {r.s.detail}</span></span>
                   )}
+                  {r.kind === "suggest" ? <span className="dur sg-dur">{dur(r.start, r.end)}</span> : null}
                   {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} /> : <span className="dur">{dur(r.start, r.end)}</span>}
                   {r.kind === "meeting" ? <EventMenu title={r.title} start={r.start} free={!!r.free} every={false} /> : null}
                 </li>

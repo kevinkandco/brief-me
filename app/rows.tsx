@@ -38,6 +38,8 @@ export type RowItem = {
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
+    /** A sign-in code or link (lib/realtime.ts fileOtp): when it stops working. */
+    otp?: boolean; expires_at?: string;
     change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; session_reply_error?: string; slack_post?: string; slack_post_error?: string; slack_permalink?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise" | "knock_on" | "quiet" | "drift" | "said";
     /** Looking around corners: what Brief Me inferred, and from what. */
     inferred?: { corner?: string; evidence?: string; norm_days?: number; silent_days?: number; rolled_days?: number; because?: string };
@@ -759,6 +761,29 @@ function Original({ it }: { it: RowItem }) {
   );
 }
 
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
+
+/** A sign-in email: the code to copy or the link to sign in with, first, and whether it still works. */
+function SignIn({ it, o }: { it: RowItem; o: OriginalMsg | null }) {
+  const [copied, setCopied] = useState(false);
+  const exp = o?.otp?.expiresAt ?? it.context?.expires_at ?? null;
+  const expired = !!exp && new Date(exp).getTime() < Date.now();
+  const code = o?.otp?.code ?? null;
+  const link = o?.otp?.link ?? null;
+  return (
+    <div className={`ip-otp${expired ? " gone" : ""}`}>
+      {code ? (
+        <button type="button" className="ip-otp-code" onClick={() => { navigator.clipboard?.writeText(code.replace(/[\s-]/g, "")).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600); }).catch(() => null); }}>
+          <em><b>{code}</b><small>The code from {it.counterparty ?? "the email"}</small></em><span>{copied ? "Copied" : "Copy"}</span>
+        </button>
+      ) : link ? (
+        <a className="ip-otp-link" href={link.url} target="_blank" rel="noreferrer noopener"><em><b>{link.label}{it.counterparty ? ` to ${it.counterparty}` : ""}</b><small>The link from the email · goes to {link.host}</small></em><span>Open ↗</span></a>
+      ) : o === null ? null : <p className="ip-note">I couldn&apos;t find the link in this email. It&apos;s below.</p>}
+      <p className="ip-note">{exp ? (expired ? `This stopped working around ${clock(exp)}. If you still need in, ask ${it.counterparty ?? "them"} for a new one.` : `Works until about ${clock(exp)}.`) : ""}{" "}Only use it if you asked for it.</p>
+    </div>
+  );
+}
+
 /** The email inside the panel, as it was sent (HTML in a sandboxed frame), with earlier messages folded. */
 /** The agent's result itself, read in the panel: the page, doc or PR as it is now, so Kevin never has to leave. */
 function AgentResultDoc({ dispatchId, url, place }: { dispatchId: string; url: string | null; place: string | null }) {
@@ -792,21 +817,34 @@ function AgentResultDoc({ dispatchId, url, place }: { dispatchId: string; url: s
 
 function PanelEmail({ it }: { it: RowItem }) {
   const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
+  const mail = it.source === "gmail";
   useEffect(() => {
-    if (it.source !== "gmail") return;
+    if (!mail) return;
     let on = true;
     setO(undefined);
     original(it.id).then((r) => { if (on) setO(r); }).catch(() => { if (on) setO(null); });
     return () => { on = false; };
-  }, [it.id, it.source]);
-  if (it.source !== "gmail") return null;
-  if (o === undefined) return <PanelSection label="The email" rule><p className="ip-note" aria-busy="true">Loading the email…</p></PanelSection>;
-  if (!o) return null;
+  }, [it.id, mail]);
+  if (!mail) return null;
+  const otp = !!it.context?.otp;
+  if (o === undefined) return <><PanelSection label="The email" rule><p className="ip-note" aria-busy="true">Loading the email…</p></PanelSection></>;
+  if (!o) {
+    return (
+      <>
+        {otp ? <SignIn it={it} o={null} /> : null}
+        <PanelSection label="The email" rule>
+          <p className="ip-note">I couldn&apos;t open this email here.{it.source_url ? <> <a href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a></> : null}</p>
+        </PanelSection>
+      </>
+    );
+  }
   const date = o.date ? new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const cc = o.cc ? o.cc.split(/,\s*/).map((c) => c.replace(/\s*<[^>]+>$/, "").replace(/"/g, "").trim()).filter(Boolean) : [];
   return (
+    <>
+    {otp ? <SignIn it={it} o={o} /> : null}
     <PanelSection label="The email" rule>
-      {o.actions.map((a) => (
+      {otp ? null : o.actions.map((a) => (
         <a key={a.url} className="act-link" href={a.url} target="_blank" rel="noreferrer noopener">
           <span><b>{a.label}</b><small>From the email · {a.host}</small></span>
           <i>Open ↗</i>
@@ -825,6 +863,7 @@ function PanelEmail({ it }: { it: RowItem }) {
         </div>
       </div>
     </PanelSection>
+    </>
   );
 }
 
@@ -1057,7 +1096,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       ["You did", it.context?.did], ["Decided", it.context?.decided], ["Needs you", it.context?.needs, true], ["Then", it.context?.next],
     ];
     const hasFacts = !!(it.context?.did || it.context?.needs);
-    const lede = it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
+    const otp = !!it.context?.otp;
+    const lede = otp ? null : it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
     const eyebrow = [it.kind === "waiting" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
     const made = it.dispatch?.status === "done" ? it.dispatch : null;
@@ -1114,7 +1154,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               : prim === "mac" ? null
               : <button type="button" className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
             {prim === "send" ? <button type="button" onClick={() => act(it, "done")}>Done</button> : null}
-            {!macOnly(it) && it.context?.mac_ask?.kind !== "permission" && (it.draft_text || replyable(it)) ? <button type="button" className="ghost" onClick={() => setReplying(it.id)}>{it.draft_text ? "Edit" : "Reply"}</button> : null}
+            {!otp && !macOnly(it) && it.context?.mac_ask?.kind !== "permission" && (it.draft_text || replyable(it)) ? <button type="button" className="ghost" onClick={() => setReplying(it.id)}>{it.draft_text ? "Edit" : "Reply"}</button> : null}
             <span className="ip-pop">
               <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
               {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
@@ -1143,7 +1183,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         )}
       >
         <BackNow it={it} />
-        {hasFacts ? <PanelFacts rows={facts} /> : (it.why && it.summary ? null : <Quote it={it} />)}
+        {hasFacts ? <PanelFacts rows={facts} /> : (otp || (it.why && it.summary) ? null : <Quote it={it} />)}
         <Card it={it} />
         <MacAsk it={it} />
         {macOnly(it) ? <p className="ip-note">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}

@@ -1,5 +1,6 @@
 import { sql, USER_ID } from "./db";
 import { acctFor, gmail } from "./gmail";
+import { detectOtp } from "./otp";
 
 /**
  * The original message behind an item, so Kevin can read it in triage instead of opening Gmail, plus any
@@ -16,6 +17,8 @@ export type Original = {
   earlier: { count: number; from: string | null; date: string | null; snippet: string } | null;
   /** Kevin sent this message himself. */
   mine?: boolean;
+  /** A sign-in code or link: the code itself, or the link to sign in, so it can be used from here. */
+  otp?: { kind: "code" | "link" | "reset"; code: string | null; link: ActionLink | null; expiresAt: string | null } | null;
 };
 
 type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] };
@@ -79,6 +82,29 @@ export function actionLinks(html: string, plain: string): ActionLink[] {
   return found.slice(0, 2);
 }
 
+// For a sign-in email, the link that signs you in. Its label or URL has to say so; otherwise the one
+// prominent button-like link that isn't a footer link.
+const SIGNIN_WORDS = /\b(sign ?in|log ?in|login|magic link|verify|confirm|continue|reset (your )?password|set (a )?new password|access (your )?account|open (the )?app)\b/i;
+const SIGNIN_URL = /(sign.?in|log.?in|login|magic|verify|confirm|auth|token|otp|reset|callback)/i;
+export function signinLink(html: string, plain: string): ActionLink | null {
+  const cands: { url: string; label: string }[] = [];
+  for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) cands.push({ url: decode(m[1].trim()), label: decode(m[2].replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim() });
+  for (const m of plain.matchAll(/<?(https?:\/\/[^\s>]+)>?/g)) cands.push({ url: m[1], label: "" });
+  const ok = cands.filter((c) => /^https?:\/\//i.test(c.url) && !SKIP_LINK.test(c.url) && !SKIP_LINK.test(c.label) && hostOf(c.url));
+  const pick = ok.find((c) => SIGNIN_WORDS.test(c.label)) ?? ok.find((c) => SIGNIN_URL.test(c.url)) ?? null;
+  if (!pick) return null;
+  const raw = pick.label && !pick.label.startsWith("http") && pick.label.length <= 48 ? pick.label : "Sign in";
+  const label = raw[0].toUpperCase() + raw.slice(1).toLowerCase();
+  // Auth links often go through a provider's domain; name where it lands instead (redirect_to=...).
+  let host = hostOf(pick.url);
+  try {
+    const q = new URL(pick.url).searchParams;
+    const to = q.get("redirect_to") ?? q.get("redirect_uri") ?? q.get("continue") ?? q.get("next");
+    if (to && /^https?:\/\//.test(to)) host = hostOf(to) || host;
+  } catch { /* keep the link's own host */ }
+  return { url: pick.url, host, label };
+}
+
 /** Strip what must never run or phone home from inside the frame beyond plain images. */
 function safeHtml(html: string) {
   if (!html.trim()) return null;
@@ -91,19 +117,70 @@ function safeHtml(html: string) {
 
 const nameOf = (v: string | null) => (v ?? "").replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "") || null;
 
+/** The Gmail account a loop's mail lives in: context.account, else the authuser in its Gmail link. */
+function accountOf(context: Record<string, unknown> | null, url: string | null): string | null {
+  const a = context?.account as string | undefined;
+  if (a) return a;
+  const m = url?.match(/[?&]authuser=([^&#]+)/);
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
 export async function loadOriginal(loopId: string, mine = false): Promise<Original | null> {
-  const [row] = await sql()<{ dedupe_key: string | null; context: Record<string, unknown> | null }[]>`
-    select dedupe_key, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
-  const thread = row?.dedupe_key?.startsWith("gmail:") ? row.dedupe_key.slice(6) : null;
-  if (!thread) return null;
-  return loadThread(thread, (row.context?.account as string | undefined) ?? null, null, mine);
+  const [row] = await sql()<{ dedupe_key: string | null; context: Record<string, unknown> | null; source_url: string | null }[]>`
+    select dedupe_key, context, source_url from loops where id = ${loopId} and user_id = ${USER_ID}`;
+  const key = row?.dedupe_key ?? "";
+  const account = accountOf(row?.context ?? null, row?.source_url ?? null);
+  if (key.startsWith("gmail:")) return loadThread(key.slice(6), account, null, mine);
+  // Sign-in codes are keyed by message, not thread (lib/realtime.ts fileOtp).
+  if (key.startsWith("otp:gmail:")) {
+    const msgId = key.slice(10);
+    const acct = await acctFor(account);
+    const m = await gmail<{ threadId?: string }>(acct, `messages/${msgId}?format=minimal`);
+    const o = await loadThread(m.threadId ?? msgId, account, msgId, false, true);
+    if (o?.otp) o.otp.expiresAt = (row?.context?.expires_at as string | undefined) ?? null;
+    return o;
+  }
+  if (key.startsWith("missive:")) return loadMissive(key.slice(8));
+  return null;
+}
+
+// ---------- Missive (only with MISSIVE_API_TOKEN; missiveapp.com/docs/developers/rest-api) ----------
+
+type MMsg = { id: string; subject?: string | null; preview?: string | null; body?: string | null; delivered_at?: number; from_field?: { name?: string | null; address?: string | null } | null; to_fields?: { name?: string | null; address?: string | null }[]; cc_fields?: { name?: string | null; address?: string | null }[] };
+const addr = (f?: { name?: string | null; address?: string | null } | null) => (f ? (f.name ? `${f.name} <${f.address ?? ""}>` : f.address ?? "") : "");
+
+async function loadMissive(conversationId: string): Promise<Original | null> {
+  const token = process.env.MISSIVE_API_TOKEN;
+  if (!token) return null;
+  const get = async <T,>(path: string) => {
+    const r = await fetch(`https://public.missiveapp.com/v1/${path}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    if (!r.ok) throw new Error(`Missive ${r.status}`);
+    return (await r.json()) as T;
+  };
+  const list = await get<{ messages?: MMsg[] }>(`conversations/${conversationId}/messages?limit=10`);
+  const msgs = (list.messages ?? []).sort((a, b) => (a.delivered_at ?? 0) - (b.delivered_at ?? 0));
+  const last = msgs[msgs.length - 1];
+  if (!last) return null;
+  const full = last.body ? last : ((await get<{ messages?: MMsg | MMsg[] }>(`messages/${last.id}`)).messages as MMsg | MMsg[] | undefined);
+  const m = (Array.isArray(full) ? full[0] : full) ?? last;
+  const html = m.body ?? "";
+  const text = tidy(htmlToText(html) || m.preview || "");
+  const prev = msgs.length > 1 ? msgs[msgs.length - 2] : null;
+  return {
+    from: nameOf(addr(m.from_field)) ?? "Unknown sender",
+    to: (m.to_fields ?? []).map(addr).join(", ") || null,
+    cc: (m.cc_fields ?? []).map(addr).join(", ") || null,
+    date: m.delivered_at ? new Date(m.delivered_at * 1000).toISOString() : null,
+    subject: m.subject ?? null, text, actions: actionLinks(html, ""), html: safeHtml(html),
+    earlier: prev ? { count: msgs.length - 1, from: nameOf(addr(prev.from_field)), date: prev.delivered_at ? new Date(prev.delivered_at * 1000).toISOString() : null, snippet: (prev.preview ?? "").slice(0, 120) } : null,
+  };
 }
 
 /**
  * One Gmail thread, read-only. msgId picks that message; otherwise the latest one someone else sent
  * (else the latest). Used by item rows (via loadOriginal) and by kept-out mail that has no loop.
  */
-export async function loadThread(threadId: string, account: string | null, msgId?: string | null, mine = false): Promise<Original | null> {
+export async function loadThread(threadId: string, account: string | null, msgId?: string | null, mine = false, otp = false): Promise<Original | null> {
   const acct = await acctFor(account);
   const t = await gmail<{ messages?: GMsg[] }>(acct, `threads/${threadId}?format=full`);
   const msgs = (t.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
@@ -140,8 +217,15 @@ export async function loadThread(threadId: string, account: string | null, msgId
     };
   }
   const date = latest.internalDate ? new Date(Number(latest.internalDate)).toISOString() : null;
+  // A sign-in email: pull out the code or the link, so Kevin can use it without leaving.
+  let otpInfo: Original["otp"] = null;
+  if (otp) {
+    const d = detectOtp({ from: head("from") ?? "", subject: head("subject") ?? "", text });
+    const kind = d?.kind ?? "link";
+    otpInfo = { kind, code: d?.code ?? null, link: kind === "code" && d?.code ? null : signinLink(html, plain), expiresAt: null };
+  }
   return {
     from: nameOf(head("from")) ?? "Unknown sender", to: head("to"), cc: head("cc"), date, subject: head("subject"),
-    text, actions, html: safeHtml(html), earlier, mine: !!latest.labelIds?.includes("SENT"),
+    text, actions, html: safeHtml(html), earlier, mine: !!latest.labelIds?.includes("SENT"), otp: otpInfo,
   };
 }

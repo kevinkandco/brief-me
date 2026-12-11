@@ -1,0 +1,46 @@
+/* Focus on a block's own tasks (Paper Pa1D): two quiet groups under the title, on the page, no cards. */
+.fb{width:min(560px,100%);display:flex;flex-direction:column;gap:26px;margin-top:36px;text-align:left}
+.fb-g{display:flex;flex-direction:column}
+.fb-h{display:flex;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.08);font:400 10.5px/14px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:rgba(255,255,255,.45)}
+.fb-h i{font-style:normal}
+.fb-h.c>span:first-child{color:var(--agent,#D97757)}
+.fb-hr{color:rgba(255,255,255,.34)}
+.fb-r{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.08);min-height:20px}
+.fb-m{width:14px;height:14px;flex-shrink:0;border-radius:50%;border:1.5px solid rgba(255,255,255,.34);box-sizing:border-box;display:flex;align-items:center;justify-content:center}
+.fb-r.now .fb-m{border:0;background:#7FD1B3;box-shadow:0 0 0 4px rgba(127,209,179,.15)}
+.fb-r.done .fb-m{border:0;background:rgba(127,209,179,.18);color:#7FD1B3}
+.fb-r.c .fb-m{border:0;border-radius:0;color:var(--agent,#D97757);font-size:12px;line-height:14px}
+.fb-t{flex:1;min-width:0;font-size:14px;line-height:18px;color:rgba(255,255,255,.8)}
+.fb-r.now .fb-t{color:#fff;font-weight:600}
+.fb-r.done .fb-t{color:rgba(255,255,255,.45);text-decoration:line-through}
+.fb-s{flex-shrink:0;font-size:12.5px;line-height:16px;color:rgba(255,255,255,.45)}
+.fb-s.on{color:#7FD1B3}
+.fb-sl{all:unset;cursor:pointer;flex-shrink:0;font-size:12.5px;line-height:16px;color:rgba(255,255,255,.6)}
+.fb-sl:hover{color:#fff}
+.fb-tt{all:unset;cursor:pointer;flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.fb-tt small{font-size:12px;line-height:16px;color:rgba(255,255,255,.45);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-tt:hover .fb-t,.fb-r.peek .fb-t{color:#fff}
+.fb-r.peek .fb-t{font-weight:600}
+.fb-tt:focus-visible{outline:2px solid rgba(255,255,255,.4);outline-offset:4px;border-radius:4px}
+.fb-go{all:unset;cursor:pointer;flex-shrink:0;font-size:12.5px;line-height:16px;color:var(--agent,#D97757)}
+.fb-go:hover{text-decoration:underline}
+.fb-dots{display:inline-flex;gap:4px;flex-shrink:0}
+.fb-dots i{width:5px;height:5px;border-radius:50%;background:var(--agent,#D97757);animation:fb-pulse 1.4s ease-in-out infinite}
+.fb-dots i:nth-child(2){animation-delay:.2s}
+.fb-dots i:nth-child(3){animation-delay:.4s}
+@keyframes fb-pulse{0%,100%{opacity:.25}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.fb-dots i{animation:none}.fb-dots i:nth-child(2){opacity:.55}.fb-dots i:nth-child(3){opacity:.3}}
+.fb-inline{display:inline-flex}
+/* The line under the title when you open one of Claude's tasks, or when your part is done */
+.fb-say{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:12px}
+.fb-say p{margin:0;font-size:14px;line-height:20px;color:rgba(255,255,255,.6)}
+.fb-say p b{font-weight:400;color:var(--agent,#D97757)}
+.fb-acts{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px 18px;font-size:14px}
+.guard .fb-acts .fp-link{color:rgba(255,255,255,.8)}
+.guard .fb-acts .fp-link.q{color:rgba(255,255,255,.56)}
+.fb-acts .fb-go{font-size:14px}
+.fb-back{all:unset;cursor:pointer;color:#7FD1B3}
+.fb-back:hover{text-decoration:underline}
+.ft-row h1.fb-claude{color:rgba(255,255,255,.86)}
+.guard .cn.cn-out{margin-top:16px;max-width:560px}
+@media (max-width:640px){.fb{margin-top:26px}.fb-h{font-size:10px}}

@@ -99,8 +99,6 @@ export function TaskHandLine({ hand, task, variant = "line" }: { hand: TaskHand;
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const claude = hand.kind === "claude";
-  // A finished round, or a later round still running, opens the thread with Claude; a first hand-off still running opens its plan.
-  const result = claude && (hand.tone === "ready" || hand.tone === "done" || hand.tone === "failed" || (hand.round ?? 1) > 1);
   const body = variant === "row" ? (
     <>
       <span className="th-mark" aria-hidden>{claude ? "✦" : "→"}</span>
@@ -112,12 +110,22 @@ export function TaskHandLine({ hand, task, variant = "line" }: { hand: TaskHand;
   return (
     <>
       <button type="button" className={`th-line v-${variant} k-${hand.kind} t-${hand.tone}`} onClick={(e) => { e.stopPropagation(); setOpen(true); }}>{body}</button>
-      {open && mounted ? (result
-        ? createPortal(<TaskResultPanel loopId={hand.loop_id} task={task} onClose={() => setOpen(false)} />, document.body)
-        : claude ? createPortal(<HandoffPanel loopId={hand.loop_id} onClose={() => setOpen(false)} onStarted={() => undefined} />, document.body)
-          : createPortal(<DelegatePanel loopId={hand.loop_id} onClose={() => setOpen(false)} />, document.body)) : null}
+      {open && mounted ? <HandPanel hand={hand} task={task} onClose={() => setOpen(false)} /> : null}
     </>
   );
+}
+
+/**
+ * The panel a hand-off opens: what Claude made (and the thread with it), the plan while a first round runs, or the
+ * person's thread. Portaled to the page so it docks on the right wherever the line sits.
+ */
+export function HandPanel({ hand, task, onClose }: { hand: TaskHand; task: TaskLike; onClose: () => void }) {
+  const claude = hand.kind === "claude";
+  const result = claude && (hand.tone === "ready" || hand.tone === "done" || hand.tone === "failed" || (hand.round ?? 1) > 1);
+  return result
+    ? createPortal(<TaskResultPanel loopId={hand.loop_id} task={task} onClose={onClose} />, document.body)
+    : claude ? createPortal(<HandoffPanel loopId={hand.loop_id} onClose={onClose} onStarted={() => undefined} />, document.body)
+      : createPortal(<DelegatePanel loopId={hand.loop_id} onClose={onClose} />, document.body);
 }
 
 const hm = (iso: string | null) => (iso ? new Date(iso).toLocaleString("en-US", { hour: "numeric", minute: "2-digit" }) : null);

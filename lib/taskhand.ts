@@ -78,6 +78,21 @@ export async function settleTaskLoop(loopId: string) {
   return { ok: true as const };
 }
 
+/**
+ * Take a task back from Claude (Focus, Paper Pa1D "B"). Its open round is cancelled, so the check-in won't start it
+ * and a late report from a session already running can't bring it back (dispatch_update skips cancelled rounds).
+ * The task's quiet item is dropped, so the task shows as yours again. Nothing in the task tool changes.
+ */
+export async function takeBackFromClaude(loopId: string) {
+  const db = sql();
+  const rows = await db<{ id: string }[]>`
+    update dispatches set status = 'cancelled', plan = coalesce(plan, '{}'::jsonb) || ${db.json({ taken_back: new Date().toISOString() })}
+    where loop_id = ${loopId} and user_id = ${USER_ID} and status in ('queued','running','done','failed') returning id`;
+  await db`update loops set status = 'dropped', closed_reason = 'Taken back from Claude', closed_at = now()
+    where id = ${loopId} and user_id = ${USER_ID} and coalesce((context->>'from_task')::boolean, false)`;
+  return { ok: true as const, n: rows.length };
+}
+
 export type TaskHand = {
   key: string; loop_id: string; kind: "claude" | "person"; tone: "working" | "ready" | "waiting" | "asked" | "quiet" | "done" | "failed";
   line: string; dispatch_id: string | null; result_title: string | null;

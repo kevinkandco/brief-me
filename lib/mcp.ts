@@ -954,7 +954,7 @@ export function registerTools(server: McpServer) {
           error = ${error ?? null}, progress = coalesce(${progress ?? null}, progress), steps_done = coalesce(${steps_done ?? null}, steps_done),
           started_at = case when ${status} = 'running' then coalesce(started_at, now()) else started_at end,
           finished_at = case when ${status} in ('done','failed') then now() else finished_at end
-        where id = ${dispatch_id} and user_id = ${USER_ID} returning loop_id`;
+        where id = ${dispatch_id} and user_id = ${USER_ID} and status <> 'cancelled' returning loop_id`;
       if (d && status === "done") await (await import("./taskhand")).queueAttach(dispatch_id).catch(() => null);
       if (d?.loop_id && status === "done") {
         await db`update loops set status = 'open', snooze_until = null, urgency = case when urgency = 'later' then 'today' else urgency end,

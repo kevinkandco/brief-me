@@ -2,6 +2,7 @@
 
 import { endAway, startAway } from "@/lib/away";
 import { revalidatePath } from "next/cache";
+import { plainError } from "@/lib/plainerror";
 import { sql, USER_ID } from "@/lib/db";
 import { checkOnOpen, fireNow, lastRun, undoDelivery } from "@/lib/opencheck";
 import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
@@ -20,7 +21,7 @@ export async function triage(loopId: string, action: string, snooze?: string, le
 
 /** Save Kevin's reply on the item. The next check-in puts it in Gmail or Slack drafts; nothing is ever sent. */
 export async function prepareSend(loopId: string) {
-  try { return await sendTarget(loopId); } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 160) }; }
+  try { return await sendTarget(loopId); } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
 /** Sends only with the recipient Kevin just confirmed on screen. */
@@ -33,7 +34,7 @@ export async function sendNow(loopId: string, text: string, confirmedTo: string,
     revalidatePath("/brief");
     return { ...r, now };
   } catch (e) {
-    return { ok: false, error: (e as Error).message.slice(0, 160) };
+    return { ok: false, error: plainError(e) };
   }
 }
 
@@ -45,7 +46,7 @@ export async function chooseCard(loopId: string, index: number) {
     revalidatePath("/");
     return r;
   } catch (e) {
-    return { ok: false, error: (e as Error).message.slice(0, 160) };
+    return { ok: false, error: plainError(e) };
   }
 }
 
@@ -54,7 +55,7 @@ export async function answerClaudeCode(loopId: string, kind: "allow" | "deny" | 
   try {
     return await answerMac(loopId, kind, text);
   } catch (e) {
-    return { ok: false, error: (e as Error).message.slice(0, 160) };
+    return { ok: false, error: plainError(e) };
   }
 }
 
@@ -66,7 +67,7 @@ export async function saveDraft(loopId: string, text: string) {
 
 /** Draft a follow-up for something Kevin is waiting on. Nothing is sent. */
 export async function draftNudge(loopId: string) {
-  try { return await writeNudge(loopId); } catch (e) { return { ok: false, error: (e as Error).message.slice(0, 160) }; }
+  try { return await writeNudge(loopId); } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
 /** Draft a reply now when an API key is set; otherwise ask the next check-in to write one. */
@@ -474,7 +475,7 @@ export async function cleanupAct(ids: string[], act: "archive" | "keep" | "undo"
   const fn = act === "archive" ? approveCleanup : act === "keep" ? keepCleanup : undoCleanup;
   let done = 0; let error: string | null = null;
   for (const id of ids.slice(0, 100)) {
-    try { await fn(id); done++; } catch (e) { error = (e as Error).message.slice(0, 160); }
+    try { await fn(id); done++; } catch (e) { error = plainError(e); }
   }
   revalidatePath("/brief");
   return { ok: !error, done, error };
@@ -584,7 +585,7 @@ export async function rememberWho(name: string, email: string | null, note: stri
   try {
     await rememberPerson(name, email, note || null, p);
   } catch (e) {
-    return { ok: false, error: (e as Error).message.slice(0, 160) };
+    return { ok: false, error: plainError(e) };
   }
   revalidatePath("/brief");
   revalidatePath("/triage");
@@ -729,76 +730,66 @@ const delegateDone = () => { revalidatePath("/"); revalidatePath("/brief"); reva
 
 export async function openDelegateAction(loopId: string) {
   const { openDelegate } = await import("@/lib/delegate");
-  try { return await openDelegate(loopId); } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+  try { return await openDelegate(loopId); } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function trackDelegateAction(loopId: string) {
   const { trackDelegate } = await import("@/lib/delegate");
-  return trackDelegate(loopId);
+  try { return await trackDelegate(loopId); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
 
 export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string }) {
   const { editDelegate } = await import("@/lib/delegate");
-  return editDelegate(id, e);
+  try { return await editDelegate(id, e); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
 
 export async function sendDelegateAction(id: string) {
   const { sendDelegate } = await import("@/lib/delegate");
-  const r = await sendDelegate(id);
-  delegateDone();
-  return r;
+  try { const r = await sendDelegate(id); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function dropDelegateAction(id: string) {
   const { dropDelegate } = await import("@/lib/delegate");
-  return dropDelegate(id);
+  try { return await dropDelegate(id); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
 
 export async function closeDelegateAction(id: string) {
   const { closeDelegate } = await import("@/lib/delegate");
-  const r = await closeDelegate(id);
-  delegateDone();
-  return r;
+  try { const r = await closeDelegate(id); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function waitLongerAction(id: string, until?: string) {
   const { waitLonger } = await import("@/lib/delegate");
-  const r = await waitLonger(id, until);
-  delegateDone();
-  return r;
+  try { const r = await waitLonger(id, until); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function takeBackAction(id: string) {
   const { takeBack } = await import("@/lib/delegate");
-  const r = await takeBack(id);
-  delegateDone();
-  return r;
+  try { const r = await takeBack(id); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function draftNudgeForAction(id: string) {
   const { draftNudgeFor } = await import("@/lib/delegate");
-  try { return await draftNudgeFor(id); } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+  try { return await draftNudgeFor(id); } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function followUpAction(id: string, text: string) {
   const { followUp } = await import("@/lib/delegate");
-  const r = await followUp(id, text);
-  delegateDone();
-  return r;
+  try { const r = await followUp(id, text); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 // ---------- Behind the scenes (FYI): kept-out mail, scored ----------
 
 const fyiSafe = async <T,>(f: () => Promise<T>) => {
   try { const r = await f(); revalidatePath("/brief"); return { ok: true as const, r }; }
-  catch (e) { return { ok: false as const, error: e instanceof Error ? e.message : "Something went wrong" }; }
+  catch (e) { return { ok: false as const, error: plainError(e) }; }
 };
 /** The email itself plus what happens next time this sender writes. */
 export async function fyiMail(id: string) {
   try {
     const [mail, next] = await Promise.all([fyi.mailBody(id).catch(() => null), fyi.nextTimeFor(id).catch(() => "judgment" as const)]);
     return { ok: true as const, mail, next };
-  } catch (e) { return { ok: false as const, error: e instanceof Error ? e.message : "Couldn't load that email" }; }
+  } catch (e) { return { ok: false as const, error: plainError(e, "Couldn't load that email") }; }
 }
 export async function fyiNextTime(id: string, choice: fyi.NextTime) { return fyiSafe(() => fyi.setNextTime(id, choice)); }
 export async function fyiContext(id: string, note: string) { return fyiSafe(() => fyi.addContext(id, note)); }
@@ -895,7 +886,7 @@ export async function undoReply(loopId: string) {
     revalidatePath("/");
     return r;
   } catch (e) {
-    return { ok: false, error: (e as Error).message.slice(0, 160) };
+    return { ok: false, error: plainError(e) };
   }
 }
 
@@ -949,7 +940,7 @@ export async function setItemGoal(loopId: string, goalId: string | null, always:
 /** Give a task its quiet item so the Claude or person panel can open on it. Nothing runs or sends here. */
 export async function taskLoopAction(ref: { key: string | null; id: string | null; title: string; source: string | null; url: string | null; minutes?: number | null }) {
   const { loopForTask } = await import("@/lib/taskhand");
-  try { return await loopForTask(ref); } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+  try { return await loopForTask(ref); } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 /** The panel closed: if nothing was started or sent, the task's item goes away again. */

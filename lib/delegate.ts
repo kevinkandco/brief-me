@@ -1,4 +1,5 @@
 import { sql, USER_ID } from "./db";
+import { plainError } from "./plainerror";
 import { ask } from "./reply";
 import { acctFor, gmail, gmailAccounts } from "./gmail";
 import { listKnowledge } from "./knowledge";
@@ -301,8 +302,8 @@ export async function sendDelegate(id: string): Promise<{ ok: true; to: string; 
   let ref: { thread: string; message: string | null };
   try { ref = d.channel === "missive" ? await sendMissive(d, loop) : await sendEmail(d, loop); }
   catch (e) {
-    await db`update people_handoffs set error = ${(e as Error).message.slice(0, 300)} where id = ${id}`;
-    return { ok: false, error: (e as Error).message.slice(0, 200) };
+    await db`update people_handoffs set error = ${plainError(e, "Couldn't send it. Nothing went out.")} where id = ${id}`;
+    return { ok: false, error: plainError(e, "Couldn't send it. Nothing went out. Try again in a minute.") };
   }
   const now = new Date();
   await db`update people_handoffs set state = 'sent', sent_at = ${now}, thread_ref = ${ref.thread}, message_ref = ${ref.message}, error = null, checked_at = ${now} where id = ${id}`;
@@ -395,7 +396,7 @@ export async function followUp(id: string, text: string) {
       ].join("\r\n");
       await gmail(acct, "messages/send", { method: "POST", body: JSON.stringify({ raw: b64url(raw), threadId: d.thread_ref }) });
     }
-  } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 200) }; }
+  } catch (e) { return { ok: false as const, error: plainError(e, "Couldn't send it. Try again in a minute.") }; }
   const now = new Date();
   await db`update people_handoffs set state = 'moving', question = null, answers = null, quiet_at = ${workdaysFrom(2)}, checked_at = ${now} where id = ${id}`;
   await syncLoop(id, `You wrote back to ${first(d.person_name)}`);

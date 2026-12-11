@@ -186,6 +186,17 @@ export async function workingUndo(key: string | null, title: string | null) {
   await db`update away_sessions set working = ${db.json({ ...prev, done } as never)}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }
+/** A task finished somewhere other than the Focus title (Done on a Claude result): add it to this session's done list.
+ * Only clears what you're on when it is that same task. */
+export async function workingAlsoDone(key: string, title: string | null) {
+  const prev = await getWorking();
+  if (prev && (prev.key === key || (!!title && prev.title === title))) return workingDone(key);
+  if (!prev) return;
+  if ((prev.done ?? []).includes(key)) return;
+  const db = sql();
+  await db`update away_sessions set working = ${db.json({ ...prev, done: [...(prev.done ?? []), key] } as never)}
+           where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
+}
 /** Done with the current task in this session: remember it so the picks move on. The task tool write is lib/taskdone. */
 export async function workingDone(key?: string | null) {
   const db = sql();

@@ -184,8 +184,8 @@ function Lesson({ d, reload }: { d: Round; reload: () => Promise<unknown> }) {
  * What Claude made for a task, read in the panel, and the thread with Claude (Paper "Follow up on a hand-off (Dec 11)", Pa1C).
  * Reply to Claude starts the next round right away with what this one made; earlier rounds fold to a line.
  * Kevin (Dec 11): "it should learn from what I do. the main interaction is just to reply until I'm done and consider it done".
- * So no grading buttons: reply until it's right, then one quiet Done (Pa1C E). Done closes it here, never the task in the
- * task tool, and shows what Brief Me took from the replies for a one-tap Right (Pa1C F). Reply reopens; Undo for a slip.
+ * So no grading buttons: reply until it's right, then one quiet Done (Pa1C E). Done closes it here and checks off the task in the
+ * task tool too (Dec 11, Cara and Tim), and shows what Brief Me took from the replies for a one-tap Right (Pa1C F). Reply reopens; Undo for a slip.
  */
 export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; task: TaskLike; onClose: () => void }) {
   const router = useRouter();
@@ -280,11 +280,11 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
         <div className="th-foot-col">
           {replyBox}
           {kept ? (
-            <p className="ip-note th-donebar"><span>Done by mistake? <button type="button" className="th-link" disabled={busy} onClick={undo}>Undo</button></span><span>Gone from your Claude list</span></p>
+            <p className="ip-note th-donebar"><span>Done by mistake? <button type="button" className="th-link" disabled={busy} onClick={undo}>Undo</button></span><span>{d.plan?.task_done ? `Checked off in ${t}` : "Gone from your Claude list"}</span></p>
           ) : (
             <div className="th-verdicts">
               <button type="button" disabled={busy} onClick={finish}>✓ Done</button>
-              <span className="ip-note">Closes it here. Your {t} task stays open.</span>
+              <span className="ip-note">{d.plan?.task ? `Checks the task off here and in ${t}.` : "Closes it here."}</span>
             </div>
           )}
         </div>

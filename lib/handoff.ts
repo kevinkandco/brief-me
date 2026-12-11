@@ -288,8 +288,8 @@ export async function startHandoff(id: string) {
   const db = sql();
   const [d] = await db<{ id: string }[]>`update dispatches set status = 'queued' where id = ${id} and user_id = ${USER_ID} and status = 'proposed' returning id`;
   if (!d) return { ok: false as const, fired: false };
-  const { fireNow } = await import("./opencheck");
-  const fired = await fireNow().catch(() => false);
+  const { fireAgent, fireNow } = await import("./opencheck");
+  const fired = (await fireAgent(id).catch(() => false)) || (await fireNow().catch(() => false));
   return { ok: true as const, fired };
 }
 

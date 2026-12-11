@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { EventFromQuery } from "./eventpanel";
+import { BlockFromQuery } from "./blockpanel";
+import { panelBlocks } from "@/lib/blockpanel";
 import { evKey } from "@/lib/evkey";
 import { PrepFromQuery } from "./prep";
 import { cookies } from "next/headers";
@@ -230,6 +232,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         triage={n ? { total: n, urgent: urgentN, urgentLabel: nextMeeting ? `The ${urgentN} before ${hmFull(nextMeeting.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null} />
       {vapidKey ? <div style={{ marginTop: 16, marginBottom: 96 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
       <Suspense fallback={null}><PrepFromQuery preps={todayPreps} /></Suspense>
+      <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(rest)} shared={{ done: [], heldSoFar: null, hands, tasks: listTasks, from: listFrom, canWrite: !!day?.canWrite }} /></Suspense>
       <Suspense fallback={null}><EventFromQuery preps={todayPreps} events={rest.flatMap((r) => (r.kind === "meeting" ? [{ key: evKey(r), title: r.title, start: r.start, end: r.end, location: r.location, people: r.people, detail: r.detail }] : []))} /></Suspense>
     </main>
   );

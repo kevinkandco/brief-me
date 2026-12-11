@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { cancelBlock, holdBlock, startBlockNow, type BlockMode, type BlockTask } from "@/lib/blocks";
+import { cancelBlock, endBlockNow, holdBlock, moveBlock, setBlockTasks, startBlockNow, switchBlockMode, type BlockMode, type BlockTask } from "@/lib/blocks";
 import { setEventMark } from "@/lib/eventmarks";
 
 const fresh = () => { revalidatePath("/"); revalidatePath("/calendar"); };
@@ -44,4 +44,25 @@ export async function markEvent(m: { title: string; start: number; how: "free" |
 /** Keep the left nav open (pinned) or let it fold back to icons. */
 export async function pinRail(pinned: boolean) {
   (await cookies()).set("bm_rail", pinned ? "pinned" : "", { path: "/", maxAge: 365 * 86400, sameSite: "lax" });
+}
+
+const safe = async <T,>(f: () => Promise<T>) => {
+  try { const r = await f(); fresh(); return r; } catch (e) { return { ok: false as const, error: (e as Error).message.slice(0, 160) }; }
+};
+
+/** Block panel › Change time ▾ (and +15 min while it runs). */
+export async function moveBlockAction(id: string, start: number, end: number) { return safe(() => moveBlock(id, new Date(start), new Date(end))); }
+
+/** Block panel › ··· › Make it Away / Make it Focus. */
+export async function switchBlockAction(id: string) { return safe(() => switchBlockMode(id)); }
+
+/** Block panel: drag to reorder, ✕ to take a task out. */
+export async function blockTasksAction(id: string, keys: string[]) { return safe(() => setBlockTasks(id, keys.slice(0, 12))); }
+
+/** Block panel › End now: the block ends here and on the calendar, then the mode ends as usual (opens the brief). */
+export async function endBlockAction(id: string) {
+  await endBlockNow(id).catch(() => null);
+  const { setMode } = await import("./index");
+  const f = new FormData(); f.set("mode", "");
+  await setMode(f);
 }

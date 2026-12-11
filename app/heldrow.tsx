@@ -1,6 +1,7 @@
 "use client";
 
 import "./blockit.css";
+import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { markEvent, startNow, unblock } from "./actions/blocks";
 import { BlockMenu, FRESH_KEY, type ListFrom, type ListTask } from "./blockmenu";
@@ -24,12 +25,11 @@ function useMenu() {
 }
 
 /**
- * A blocked stretch in Rest of today (Pa17 D/E). The row is the confirmation: "Focus, 3 tasks ›" (collapsed,
- * click shows them numbered), Undo for 10 seconds after you made it, and Edit ▾ to change tasks, start now
- * or remove it.
+ * A blocked stretch in Rest of today (Pa17 D/E). The row is the confirmation: "Focus, 3 tasks"; clicking it
+ * opens the block in the right panel (Pa18 E–G). Undo for 10 seconds after you made it, and Edit ▾ as a
+ * shortcut to change tasks, start now or remove it.
  */
 export function HeldRow({ h, time, canWrite, tasks, from, roomEnd }: { h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number }) {
-  const [shown, setShown] = useState(false);
   const [undo, setUndo] = useState(false);
   const [change, setChange] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -60,15 +60,14 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd }: { h: HeldT;
   const when = future ? "starts by itself" : "on now";
 
   return (
-    <li className={`h2-r k-block m-${h.mode}${many ? " has-tasks" : ""}`}>
+    <li className={`h2-r k-block m-${h.mode}${many ? " has-tasks" : ""}`} data-blk={h.id}>
       <span className="tm">{time}</span>
       <span className="ty"><Icon name={h.mode === "focus" ? "focus" : "away"} size={14} /></span>
-      <span className="tx">
-        {many ? (
-          <button type="button" className="h2-tog" aria-expanded={shown} onClick={() => setShown(!shown)}><b>Focus, {h.tasks.length} tasks</b><Icon name="chev" size={11} /></button>
-        ) : h.mode === "focus" ? <b>{one ? `Focus: ${one}` : "Focus, no task"}</b> : <b>Away</b>}
-        <span className="n"> · {h.mode === "away" ? "only what can't wait reaches you" : one || many ? when : "I'll hold what can wait"}</span>
-      </span>
+      {/* The row opens the block in the right panel (Pa18 E–G): tasks, what it holds, Start now, Change time. */}
+      <Link className="tx bp-open" href={`/?blk=${encodeURIComponent(h.id)}`} scroll={false}>
+        {many ? <b>Focus, {h.tasks.length} tasks</b> : h.mode === "focus" ? <b>{one ? `Focus: ${one}` : "Focus, no task"}</b> : <b>Away</b>}
+        <span className="n"> · {h.mode === "away" ? (future ? "only what can't wait reaches you" : "on now") : one || many ? when : "I'll hold what can wait"}</span>
+      </Link>
       {undo ? <button type="button" className="h2-undo" disabled={pending} onClick={remove}>Undo</button> : null}
       {err ? <span className="bm-err">{err}</span> : null}
       <span className="dur">{len(Math.round((h.end - h.start) / 60_000))}</span>
@@ -87,11 +86,6 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd }: { h: HeldT;
           <BlockMenu hideButton open onClose={() => setChange(false)} slot={{ start: Math.max(h.start, Date.now()), end: Math.max(roomEnd, h.end), mode: "focus" }}
             canWrite={canWrite} tasks={tasks} from={from} replace={h.id} initial={h.tasks.map((t) => t.key)} />
         </span>
-      ) : null}
-      {many && shown ? (
-        <ol className="h2-tasks">
-          {h.tasks.map((t) => <li key={t.key}><span>{t.title}</span>{t.minutes ? <small>{len(t.minutes)}</small> : null}</li>)}
-        </ol>
       ) : null}
     </li>
   );

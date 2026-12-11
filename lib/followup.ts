@@ -120,8 +120,8 @@ export async function followUp(prevId: string, text: string): Promise<{ ok: true
       await db`update dispatches set plan = ${db.json(better as never)}, task = ${composePrompt(better, row.id, prev.loop_id)}, user_part = ${better.user_part}
         where id = ${row.id} and status = 'queued'`;
     } catch { /* the plain plan already carries Kevin's words */ }
-    const { fireNow } = await import("./opencheck");
-    await fireNow().catch(() => false);
+    const { fireAgent, fireNow } = await import("./opencheck");
+    if (!(await fireAgent(row.id).catch(() => false))) await fireNow().catch(() => false);
   };
   try { after(finish); } catch { await finish(); }
   return { ok: true, id: row.id };

@@ -285,6 +285,13 @@ export async function setMode(formData: FormData) {
       const { setWorking } = await import("@/lib/modes");
       await setWorking({ title: workTitle.slice(0, 200), key: String(formData.get("work_key") ?? "") || null, source: String(formData.get("work_source") ?? "") || null, url: String(formData.get("work_url") ?? "") || null });
     }
+    // Hand Claude the tasks ticked on the sheet (Paper Pa1A D). Planning each takes a few seconds, so it runs
+    // after the response: stepping away is instant, and the check-in starts them all.
+    const batch = formData.get("nobatch") ? [] : formData.getAll("handoff").map((v) => { try { return JSON.parse(String(v)); } catch { return null; } }).filter(Boolean);
+    if (batch.length && (mode === "away" || mode === "focus")) {
+      const { after } = await import("next/server");
+      after(async () => { await (await import("@/lib/awaybatch")).handOffBatch(batch).catch(() => 0); });
+    }
     const { slackGoQuiet } = await import("@/lib/slackstatus");
     await slackGoQuiet(mode, until).catch(() => null);
   } else {
@@ -961,4 +968,10 @@ export async function taskResultAction(loopId: string) {
     where loop_id = ${loopId} and user_id = ${USER_ID} and status in ('done','failed','accepted','edited') order by created_at desc limit 1`;
   if (!d) return null;
   return { ...d, finished_at: d.finished_at ? new Date(d.finished_at).toISOString() : null };
+}
+
+/** Step away sheet: the few tasks Claude could move while you're out (lib/awaybatch.ts). */
+export async function awaySuggestAction() {
+  const { awaySuggest } = await import("@/lib/awaybatch");
+  try { return await awaySuggest(); } catch { return { picks: [], left: null, needYou: 0 }; }
 }

@@ -75,6 +75,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     ]);
     const { lastDone } = await import("@/lib/taskdone");
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
+    const batch = await (await import("@/lib/awaybatch")).batchState(new Date(away.session.started_at).toISOString()).catch(() => ({ on: 0, done: 0, needs: 0 }));
     const hands = m === "focus" ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
     const done = new Set(working?.done ?? []);
     // A block with several tasks: they lead the list, in the order you picked them, so ‹ › steps through them.
@@ -89,7 +90,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),

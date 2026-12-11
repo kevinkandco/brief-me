@@ -6,7 +6,7 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelFacts, PanelSection } from "./itempanel";
 import { Markdown } from "./mdview";
-import { agentResult, replyToClaudeAction, replyIdeasAction, reviewAgentWork, settleTaskLoopAction, taskLoopAction, taskThreadAction } from "./actions";
+import { agentResult, answerLessonAction, finishThreadAction, replyToClaudeAction, replyIdeasAction, settleTaskLoopAction, taskLoopAction, taskThreadAction, undoDoneAction } from "./actions";
 import type { AgentResult } from "@/lib/result";
 import type { TaskHand } from "@/lib/taskhand";
 import type { Round } from "@/lib/followup";
@@ -151,10 +151,41 @@ function EarlierRound({ r }: { r: Round }) {
   );
 }
 
+/** "Noted for next time" (Pa1C F): what Brief Me took from Kevin's replies, kept only once he says Right or rewords it. */
+function Lesson({ d, reload }: { d: Round; reload: () => Promise<unknown> }) {
+  const l = d.plan?.lesson;
+  const [fix, setFix] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  if (!l || l.state === "dismissed") return null;
+  const answer = (right: boolean, words?: string) => start(async () => { await answerLessonAction(d.id, right, words); setFix(null); await reload(); });
+  return (
+    <section className="th-lesson">
+      <p className="th-lesson-k">{l.state === "saved" ? "Brief Me will remember" : "Noted for next time"}</p>
+      <p>{l.text}</p>
+      {l.state === "pending" ? (fix === null ? (
+        <p className="th-lesson-a">
+          <button type="button" className="th-link ok" disabled={busy} onClick={() => answer(true)}>Right</button>
+          <button type="button" className="th-link" disabled={busy} onClick={() => setFix(l.text)}>Not quite…</button>
+        </p>
+      ) : (
+        <form className="th-lesson-fix" onSubmit={(e) => { e.preventDefault(); answer(false, fix); }}>
+          <textarea rows={2} value={fix} aria-label="How you'd put it" onChange={(e) => setFix(e.target.value)} />
+          <p className="th-lesson-a">
+            <button type="submit" className="th-link ok" disabled={busy}>Save</button>
+            <button type="button" className="th-link" disabled={busy} onClick={() => answer(false, "")}>Forget it</button>
+          </p>
+        </form>
+      )) : null}
+    </section>
+  );
+}
+
 /**
  * What Claude made for a task, read in the panel, and the thread with Claude (Paper "Follow up on a hand-off (Dec 11)", Pa1C).
  * Reply to Claude starts the next round right away with what this one made; earlier rounds fold to a line.
- * Looks good keeps the newest round; nothing here marks the task done.
+ * Kevin (Dec 11): "it should learn from what I do. the main interaction is just to reply until I'm done and consider it done".
+ * So no grading buttons: reply until it's right, then one quiet Done (Pa1C E). Done closes it here, never the task in the
+ * task tool, and shows what Brief Me took from the replies for a one-tap Right (Pa1C F). Reply reopens; Undo for a slip.
  */
 export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; task: TaskLike; onClose: () => void }) {
   const router = useRouter();
@@ -185,7 +216,17 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
     return () => window.clearInterval(t);
   }, [working, loopId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const verdict = (v: "accepted" | "edited" | "rejected") => d && start(async () => { await reviewAgentWork(d.id, v); router.refresh(); onClose(); });
+  const finish = () => d && start(async () => {
+    setErr(null);
+    const r = await finishThreadAction(d.id);
+    if (!r.ok) { setErr("error" in r ? r.error : "Couldn't close it."); return; }
+    if (d.status === "failed") { router.refresh(); onClose(); return; }
+    await load(); router.refresh();
+    // What Brief Me learned is written a few seconds after the tap.
+    window.setTimeout(() => { void load(); }, 5000);
+    window.setTimeout(() => { void load(); }, 12000);
+  });
+  const undo = () => d && start(async () => { await undoDoneAction(d.id); docFor.current = null; await load(); router.refresh(); });
   const send = (words: string) => {
     if (!d || !words.trim()) return;
     // Show the reply at once; the round is saved in the background of this tap and Claude's steps follow a few seconds later.
@@ -214,11 +255,11 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
   const at = hm(working ? d.created_at : d.finished_at);
   const replyBox = working ? null : (
     <form className="th-reply" onSubmit={(e) => { e.preventDefault(); send(text); }}>
-      {ideas.length && !text ? (
+      {ideas.length && !text && !kept ? (
         <div className="th-ideas">{ideas.map((x) => <button key={x} type="button" disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
       ) : null}
       <div className="th-box">
-        <textarea rows={1} value={text} placeholder="Reply to Claude…" aria-label="Reply to Claude" disabled={busy}
+        <textarea rows={1} value={text} placeholder={kept ? "Reply to reopen it…" : "Reply to Claude…"} aria-label="Reply to Claude" disabled={busy}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
         <button type="submit" aria-label="Send to Claude" disabled={busy || !text.trim()}>↑</button>
@@ -230,7 +271,7 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
     <ItemPanel
       onClose={onClose}
       label={task.title}
-      eyebrow={[working ? "Claude is on it" : failed ? "Claude couldn't finish" : "Claude did this", at].filter(Boolean).join(" · ")}
+      eyebrow={[working ? "Claude is on it" : kept ? "Done" : failed ? "Claude couldn't finish" : "Claude did this", kept && rounds!.length > 1 ? `${rounds!.length} rounds` : null, at].filter(Boolean).join(" · ")}
       title={working ? (rounds![0].result_title ?? rounds![0].title) : (doc?.title ?? d.result_title ?? d.title ?? task.title)}
       lede={<>On: {task.title}{attached ? <> · <span className="th-saved">{attached}</span></> : null}</>}
       openHref={d.result_url ?? task.url}
@@ -238,20 +279,24 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
       footer={working ? null : (
         <div className="th-foot-col">
           {replyBox}
-          {failed || kept ? null : (
+          {kept ? (
+            <p className="ip-note th-donebar"><span>Done by mistake? <button type="button" className="th-link" disabled={busy} onClick={undo}>Undo</button></span><span>Gone from your Claude list</span></p>
+          ) : (
             <div className="th-verdicts">
-              <button type="button" className="primary" disabled={busy} onClick={() => verdict("accepted")}
-                title={`Keeps Claude's work on the task in ${t} and clears it from your list. The task isn't marked done, and you can still reply later.`}>Keep it</button>
-              <button type="button" disabled={busy} onClick={() => verdict("edited")}
-                title="Same as Keep it, and tells Brief Me you fixed it up yourself, so it learns what to do better.">Keep, I edited it</button>
-              <button type="button" className="ghost" disabled={busy} onClick={() => verdict("rejected")}
-                title={`Drops this from Brief Me. Anything already saved to the task in ${t} stays there.`}>Throw it out</button>
+              <button type="button" disabled={busy} onClick={finish}>✓ Done</button>
+              <span className="ip-note">Closes it here. Your {t} task stays open.</span>
             </div>
           )}
         </div>
       )}
     >
-      {earlier.length ? <div className="th-thread">{earlier.map((r) => <EarlierRound key={r.id} r={r} />)}</div> : null}
+      {kept && !sent ? (
+        <>
+          <div className="th-thread">{rounds!.map((r) => <EarlierRound key={r.id} r={r} />)}</div>
+          <Lesson d={d} reload={load} />
+        </>
+      ) : null}
+      {kept && !sent ? null : earlier.length ? <div className="th-thread">{earlier.map((r) => <EarlierRound key={r.id} r={r} />)}</div> : null}
       {sent ? (
         <>
           {d.status === "failed" ? null : <div className="th-thread"><EarlierRound r={d} /></div>}
@@ -259,8 +304,8 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
           <section className="th-claude"><p><i aria-hidden>✦</i> On it.</p></section>
         </>
       ) : null}
-      {sent ? null : d.reply ? <p className="th-you">{d.reply}</p> : null}
-      {sent ? null : working ? (
+      {sent || kept ? null : d.reply ? <p className="th-you">{d.reply}</p> : null}
+      {sent || kept ? null : working ? (
         <section className="th-claude">
           <p><i aria-hidden>✦</i> {d.doing ?? "On it."}</p>
           {d.steps.length ? (
@@ -282,7 +327,7 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
               <ul className="agent-steps">{d.steps.map((s, i) => <li key={i} className={d.steps_done == null || i < d.steps_done ? "ok" : ""}>{s}</li>)}</ul>
             </PanelSection>
           ) : null}
-          <p className="ip-note th-foot">{kept ? `You kept this. It's on the task in ${t}. You can still reply to have Claude do more.` : `Reply to have Claude do more. Keep it clears it from your list without marking the task done. Throw it out drops it.`}</p>
+          {err ? <p className="ip-note th-err">{err}</p> : null}
         </>
       )}
     </ItemPanel>

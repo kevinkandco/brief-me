@@ -44,6 +44,10 @@ export type Plan = {
   earlier?: { title: string | null; result: string | null; url: string | null; body: string | null; failed?: boolean } | null;
   /** Suggested replies shown under a finished round. */
   ideas?: string[] | null;
+  /** What Brief Me took from Kevin's replies when he tapped Done (Pa1C F). pending until he says Right or corrects it. */
+  /** Lessons from earlier hand-offs (Done → Right), read into every new prompt. */
+  habits?: string[] | null;
+  lesson?: { text: string; state: "pending" | "saved" | "dismissed"; id?: string | null } | null;
 };
 
 type LoopRow = {
@@ -201,6 +205,12 @@ async function draftPlan(loop: LoopRow, sources: Source[], repos: string[], chan
 }
 
 /** The exact words the agent gets. Built from the plan so the panel and the prompt never disagree. */
+/** What Kevin confirmed about how he likes hand-offs done (Done → "Noted for next time" → Right). */
+export async function handoffHabits(): Promise<string[]> {
+  const rows = await sql()<{ rule: string }[]>`select rule from lessons where user_id = ${USER_ID} and active and source = 'handoff' order by created_at desc limit 8`.catch(() => []);
+  return rows.map((r) => r.rule.replace(/^Claude hand-offs:\s*/, ""));
+}
+
 export function composePrompt(plan: Plan, dispatchId: string, loopId: string | null): string {
   const on = plan.sources.filter((s) => s.on);
   return [
@@ -210,6 +220,7 @@ export function composePrompt(plan: Plan, dispatchId: string, loopId: string | n
     `REPO\n${plan.repo ? `${plan.repo} (work on a new branch, open a DRAFT pull request)` : "none"}`,
     `WHERE\n${plan.place ? `${placeLine(plan.place)}. ` : ""}${plan.repo ? `Only work in ${plan.repo}. Don't read or change any other repository or folder.` : `This is not code work. Work in a new scratch folder (mkdir -p ~/scratch && cd ~/scratch). Don't read, change or commit to any repository or project folder this session happens to have checked out, and don't open a pull request. Save what you make in Kevin's docs, notes or mail drafts.`}${plan.place?.reads?.length ? ` Only read these connectors: ${plan.place.reads.join(", ")}.` : ""}`,
     plan.change ? `KEVIN ASKED\n${plan.change}` : null,
+    plan.habits?.length ? `HOW KEVIN LIKES THESE DONE\nFrom earlier hand-offs. Follow these where they fit this task:\n${plan.habits.map((h) => `- ${h}`).join("\n")}` : null,
     plan.follow_of && plan.earlier ? `THIS CONTINUES EARLIER WORK\nThis is round ${plan.round ?? 2} on the same task. Kevin read what the last round made and replied:\n"${plan.reply ?? ""}"\nBuild on the last round; don't redo what it already did or search again for what it already found. If he asks you to order or buy something, get it ready (a filled-in cart or checkout page), stop before paying, and put that link in result_url.\n\nWHAT THE LAST ROUND MADE${plan.earlier.failed ? " (it couldn't finish)" : ""}: ${plan.earlier.title ?? ""}${plan.earlier.url ? ` (${plan.earlier.url})` : ""}\n${plan.earlier.result ?? ""}${plan.earlier.body ? `\n\n${plan.earlier.body}` : ""}` : null,
     plan.task ? `THE TASK\nThis is a task in Kevin's ${plan.task.source ?? "task tool"}${plan.task.id ? ` (id ${plan.task.id})` : ""}${plan.task.url ? `: ${plan.task.url}` : ""}. Use his connected tools (meeting notes, docs, calendar, mail) to do it if this session has them. Do not edit, complete, move or comment on the task yourself: Brief Me attaches your result to it.` : null,
     plan.batch === "away" ? `KEVIN IS AWAY\nKevin handed this off before stepping away and won't answer until he's back. If a step needs something only he can decide, skip that step, finish everything else, and put the question as the first line of user_part, starting with "Question:". Don't stop at the first gap.` : null,
@@ -238,7 +249,7 @@ export async function planHandoff(loopId: string): Promise<{ ok: true; id: strin
   try { draft = await draftPlan(g.loop, g.sources, g.repos); } catch (e) { return { ok: false, error: `Couldn't write the plan: ${(e as Error).message}` }; }
   const task = (g.loop.context?.from_task ? g.loop.context?.task : null) as Plan["task"];
   const repo = draft.repo && g.repos.includes(draft.repo) ? draft.repo : null;
-  const plan: Plan = { ...draft, repo, sources: g.sources, change: null, origin: existing ? "checkin" : "menu", planned_at: new Date().toISOString(), place: { ...g.place, repo }, ...(task ? { task } : {}) };
+  const plan: Plan = { ...draft, repo, sources: g.sources, change: null, origin: existing ? "checkin" : "menu", planned_at: new Date().toISOString(), place: { ...g.place, repo }, habits: await handoffHabits(), ...(task ? { task } : {}) };
   let id = existing?.id;
   if (!id) {
     const [row] = await db<{ id: string }[]>`

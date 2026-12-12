@@ -202,23 +202,25 @@ export const canRunner = () => !!process.env.AGENT_FIRE_URL && !!process.env.AGE
 
 async function fireRunner(text: string): Promise<boolean> {
   const db = sql();
-  const [claim] = await db<{ created_at: Date }[]>`insert into events (user_id, type, summary, reason) values (${USER_ID}, 'run', 'send-now', 'agent:runner') returning created_at`;
+  const [claim] = await db<{ id: string }[]>`insert into events (user_id, type, summary, reason) values (${USER_ID}, 'run', 'send-now', 'agent:runner') returning id`;
   try {
-    const r = await fetch(process.env.AGENT_FIRE_URL!, {
+    const r = await fetch(process.env.AGENT_FIRE_URL!.trim(), {
       method: "POST",
       headers: {
-        Authorization: `Bearer ${process.env.AGENT_FIRE_TOKEN}`,
+        Authorization: `Bearer ${process.env.AGENT_FIRE_TOKEN!.trim()}`,
         "anthropic-version": "2023-06-01",
         "anthropic-beta": "experimental-cc-routine-2026-04-01",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ text }),
     });
-    if (!r.ok) throw new Error(`runner ${r.status}`);
+    if (!r.ok) throw new Error(`runner ${r.status}: ${(await r.text().catch(() => "")).slice(0, 300)}`);
     return true;
   } catch (e) {
-    console.error("runner", (e as Error).message);
-    await db`delete from events where user_id = ${USER_ID} and type = 'run' and reason = 'agent:runner' and created_at = ${claim.created_at}`.catch(() => {});
+    // Keep the failure on record (no token in it) so a broken runner is visible, then fall back to the check-in.
+    const msg = (e as Error).message;
+    console.error("runner", msg);
+    await db`update events set reason = ${`agent:runner-failed ${msg}`.slice(0, 400)} where id = ${claim.id}`.catch(() => {});
     return false;
   }
 }

@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
+import { MailComposer } from "./mailcomposer";
 import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { setItemGoal } from "./actions";
 import { Markdown } from "./mdview";
 import { agentResult, answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
-import type { Original as OriginalMsg } from "@/lib/original";
+import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
 import { resultWhere as resultPlace } from "@/lib/resultplace";
 import type { AgentResult } from "@/lib/result";
 
@@ -817,6 +818,62 @@ function AgentResultDoc({ dispatchId, url, place }: { dispatchId: string; url: s
   );
 }
 
+const fsize = (n: number) => (n > 900_000 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
+const kindOf = (f: MailAtt) => (/^image\//.test(f.mime) ? "img" : f.mime === "application/pdf" ? "pdf" : "file");
+
+/** A message's files: images as thumbnails, PDFs open in a preview here, anything else downloads. */
+function Files({ files }: { files?: MailAtt[] }) {
+  const [view, setView] = useState<MailAtt | null>(null);
+  if (!files?.length) return null;
+  return (
+    <>
+      <div className="ip-files">
+        {files.map((f) => {
+          const k = kindOf(f);
+          const inner = (
+            <>
+              {k === "img" ? <img src={f.url} alt="" loading="lazy" /> : <b className={`ip-fi ${k}`}>{k === "pdf" ? "PDF" : (f.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "FILE"}</b>}
+              <span><em>{f.name}</em><small>{fsize(f.size)} · {k === "file" ? "Download" : "Preview"}</small></span>
+            </>
+          );
+          return k === "file"
+            ? <a key={f.url} className="ip-file" href={f.dl} download={f.name}>{inner}</a>
+            : <button key={f.url} type="button" className="ip-file" onClick={() => setView(f)}>{inner}</button>;
+        })}
+      </div>
+      {view ? createPortal(
+        <div className="ip-view" role="dialog" aria-label={view.name} onClick={() => setView(null)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setView(null); } }}>
+          <div className="ip-view-bar" onClick={(e) => e.stopPropagation()}>
+            <span>{view.name}</span>
+            <a href={view.dl} download={view.name}>Download</a>
+            <button type="button" autoFocus aria-label="Close" onClick={() => setView(null)}>✕</button>
+          </div>
+          <div className="ip-view-in" onClick={(e) => e.stopPropagation()}>
+            {kindOf(view) === "img" ? <img src={view.url} alt={view.name} /> : <iframe src={view.url} title={view.name} />}
+          </div>
+        </div>, document.body) : null}
+    </>
+  );
+}
+
+/** An earlier message in the thread: one line, opens in place to the email as sent. */
+function ThreadRow({ m }: { m: ThreadMsg }) {
+  const [open, setOpen] = useState(false);
+  const d = m.date ? new Date(m.date) : null;
+  const day = d ? (Date.now() - d.getTime() < 6 * 86_400_000 ? d.toLocaleDateString("en-US", { weekday: "short" }) : d.toLocaleDateString("en-US", { month: "short", day: "numeric" })) : "";
+  return (
+    <div className={`ip-tm${open ? " open" : ""}`}>
+      <button type="button" className="ip-tm-h" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <b>{m.from}</b>
+        <span>{open ? "" : m.snippet}</span>
+        {m.files.length && !open ? <i className="ip-tm-f">{m.files.length === 1 ? (kindOf(m.files[0]) === "pdf" ? "PDF" : "1 file") : `${m.files.length} files`}</i> : null}
+        <small>{open && d ? d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : day}</small>
+      </button>
+      {open ? <div className="ip-tm-in"><EmailFrame html={m.html} text={m.text} /><Files files={m.files} /></div> : null}
+    </div>
+  );
+}
+
 function PanelEmail({ it }: { it: RowItem }) {
   const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
   const mail = it.source === "gmail";
@@ -853,7 +910,8 @@ function PanelEmail({ it }: { it: RowItem }) {
         </a>
       ))}
       <div className="ip-mail">
-        {o.earlier ? (
+        {o.thread?.length ? o.thread.map((m) => <ThreadRow key={m.id} m={m} />)
+          : o.earlier ? (
           <div className="ip-mail-earlier">
             <span>{o.earlier.from ?? "Earlier"}{o.earlier.snippet ? ` · "${o.earlier.snippet}"` : ""}</span>
             {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">{o.earlier.count > 1 ? `+${o.earlier.count - 1} earlier` : "Thread"} ↗</a> : null}
@@ -862,6 +920,7 @@ function PanelEmail({ it }: { it: RowItem }) {
         <div className="ip-mail-in">
           <div className="ip-mail-h"><span><b>{o.from}</b>{cc.length ? ` · cc ${cc.join(", ")}` : ""}</span><span>{date}</span></div>
           <EmailFrame html={o.html} text={o.text} />
+          <Files files={o.files} />
         </div>
       </div>
     </PanelSection>
@@ -1131,6 +1190,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     ];
     const hasFacts = !!(it.context?.did || it.context?.needs);
     const otp = !!it.context?.otp;
+    // Email gets the real composer, docked at the bottom of the panel (Paper Pa1G v3).
+    const composing = replying === it.id && it.source === "gmail" && canSend && !otp;
     const lede = otp ? null : it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
     const eyebrow = [it.kind === "waiting" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
@@ -1182,7 +1243,29 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
         openHref={it.source_url}
         openLabel={openLabel(it)}
-        footer={replying === it.id ? null : (
+        footer={composing ? (
+          <MailComposer
+            key={it.id} loopId={it.id} draft={it.draft_text} canWrite={canWrite} later={laterPrefs}
+            onClose={() => setReplying(null)}
+            onSent={(msg, undo) => {
+              sentOnce.current.add(it.id);
+              foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
+              setOpen((o) => {
+                if (o !== it.id) return o;
+                const at = items.findIndex((i) => i.id === it.id);
+                return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
+              });
+              setReplying(null);
+              setUndo(undo ? () => {
+                setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+                sentOnce.current.delete(it.id);
+                setToast("Not scheduled. It's still in your Gmail drafts."); setTimeout(() => setToast(null), 2600);
+                start(async () => { await undo(); router.refresh(); });
+              } : null);
+              setToast(undo ? `${msg} Z to undo.` : msg); setTimeout(() => setToast(null), undo ? 5000 : 2600);
+            }}
+          />
+        ) : replying === it.id ? null : (
           <>
             {prim === "send" ? <button type="button" className="primary" onClick={() => quickSend(it)} disabled={pend?.id === it.id}>{all ? "Send to all" : sendLabel(it)}</button>
               : prim === "mac" ? null
@@ -1221,7 +1304,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         <Card it={it} />
         <MacAsk it={it} />
         {macOnly(it) ? <p className="ip-note">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
-        {replying === it.id ? (
+        {composing ? null : replying === it.id ? (
           <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
         ) : it.draft_text ? (
           <PanelSection

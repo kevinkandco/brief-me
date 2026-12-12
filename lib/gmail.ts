@@ -1,5 +1,6 @@
 import { sql, USER_ID } from "./db";
 import { getIntegration, saveIntegration, type Incoming } from "./realtime";
+import { assemble, buildMessage, partsOf, quoteBlock, stripActive, textToHtml, type GPart, type MailFile } from "./mime";
 
 /**
  * Several Gmail accounts can be connected. Each is an integrations row: the first is provider
@@ -225,7 +226,6 @@ type FullHeaders = { id: string; threadId: string; labelIds?: string[]; payload?
 function b64url(s: string) {
   return Buffer.from(s, "utf8").toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
-const enc = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, "utf8").toString("base64")}?=`);
 
 // Split an address header on commas that aren't inside quotes or angle brackets.
 function addrs(h: string) {
@@ -264,8 +264,64 @@ async function replyHeaders(acct: Acct, threadId: string) {
   // What the confirm step shows, and what the send checks against.
   const replyOnly = toList.join(", ");
   const replyAll = `${replyOnly}${ccList.length ? ` (cc ${ccList.map(short).join(", ")})` : ""}`;
-  return { g, toList, ccList, subject, msgId, refs, replyOnly, replyAll, ccNames: ccList.map(short) };
+  return { g, toList, ccList, subject, msgId, refs, replyOnly, replyAll, ccNames: ccList.map(short), lastId: last.id, me };
 }
+
+export { replyHeaders, addrs, bare, short };
+
+/** One message in full: who, when, its text and HTML, and its files. */
+export async function fullMessage(acct: Acct, id: string) {
+  const m = await gmail<{ id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: GPart }>(acct, `messages/${id}?format=full`);
+  const head = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n)?.value ?? null;
+  const p = partsOf(m.payload);
+  return {
+    id: m.id, threadId: m.threadId, from: head("from") ?? "", to: head("to"), cc: head("cc"), subject: head("subject") ?? "",
+    date: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null,
+    html: stripActive(p.html), text: p.plain, files: p.files, mine: !!m.labelIds?.includes("SENT"),
+  };
+}
+
+export type SendAs = { email: string; name: string; signature: string; isDefault: boolean };
+const sendAsCache = new Map<Acct, { at: number; list: SendAs[] }>();
+/**
+ * The addresses an account can send as, each with its Gmail signature (users.settings.sendAs works with
+ * the read scope every account already has, so no reconnect). Cached a few minutes per server instance.
+ */
+export async function sendAsList(acct: Acct): Promise<SendAs[]> {
+  const c = sendAsCache.get(acct);
+  if (c && Date.now() - c.at < 5 * 60_000) return c.list;
+  const r = await gmail<{ sendAs?: { sendAsEmail: string; displayName?: string; signature?: string; isDefault?: boolean; isPrimary?: boolean; verificationStatus?: string }[] }>(acct, "settings/sendAs");
+  const list = (r.sendAs ?? [])
+    .filter((x) => x.isPrimary || x.verificationStatus === "accepted")
+    .map((x) => ({ email: x.sendAsEmail, name: x.displayName ?? "", signature: x.signature ?? "", isDefault: !!x.isDefault }));
+  sendAsCache.set(acct, { at: Date.now(), list });
+  return list;
+}
+
+/** Save a draft from a raw message. Big ones (files) go through Gmail's upload endpoint. */
+export async function putDraft(acct: Acct, raw: string, threadId: string | null, draftId: string | null) {
+  type D = { id: string; message: { id: string; threadId?: string } };
+  const meta = { message: { ...(threadId ? { threadId } : {}) } };
+  if (raw.length < 4_000_000) {
+    const payload = JSON.stringify({ ...(draftId ? { id: draftId } : {}), message: { raw: b64url(raw), ...(threadId ? { threadId } : {}) } });
+    if (draftId) { const d = await gmail<D>(acct, `drafts/${draftId}`, { method: "PUT", body: payload }).catch(() => null); if (d) return d; }
+    return gmail<D>(acct, "drafts", { method: "POST", body: payload });
+  }
+  const b = `bm_up_${Date.now().toString(36)}`;
+  const body = [`--${b}`, "Content-Type: application/json; charset=UTF-8", "", JSON.stringify(meta), `--${b}`, "Content-Type: message/rfc822", "", raw, `--${b}--`, ""].join("\r\n");
+  const send = async (method: string, path: string) => {
+    const res = await fetch(`https://gmail.googleapis.com/upload/gmail/v1/users/me/${path}?uploadType=multipart`, {
+      method, headers: { Authorization: `Bearer ${await accessToken(acct)}`, "Content-Type": `multipart/related; boundary=${b}` }, body,
+    });
+    if (!res.ok) throw new Error(`gmail upload ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return res.json() as Promise<D>;
+  };
+  if (draftId) { const d = await send("PUT", `drafts/${draftId}`).catch(() => null); if (d) return d; }
+  return send("POST", "drafts");
+}
+
+export const draftsUrl = (acct: Acct, email: string | null | undefined, msgId: string) =>
+  `https://mail.google.com/mail/${acct === PRIMARY ? "u/0/" : `?authuser=${encodeURIComponent(email ?? "")}`}#drafts?compose=${msgId}`;
 
 /**
  * Put a reply-all in Gmail drafts, threaded under the latest message someone else sent.
@@ -277,26 +333,21 @@ export async function upsertReplyDraft(threadId: string, body: string, existingD
   const { g, toList, subject, msgId, refs } = h;
   const ccList = all ? h.ccList : [];
   const shown = all ? h.replyAll : h.replyOnly;
-  const raw = [
-    `To: ${toList.join(", ")}`,
-    ...(ccList.length ? [`Cc: ${ccList.join(", ")}`] : []),
-    `Subject: ${enc(/^re:/i.test(subject) ? subject : `Re: ${subject}`)}`,
-    ...(msgId ? [`In-Reply-To: ${msgId}`, `References: ${refs}`] : []),
-    "MIME-Version: 1.0",
-    'Content-Type: text/plain; charset="UTF-8"',
-    "Content-Transfer-Encoding: 8bit",
-    "",
-    body,
-  ].join("\r\n");
-  const payload = JSON.stringify({ message: { raw: b64url(raw), threadId } });
+  // A real email, not a text blob (Dec 11): HTML, the Gmail signature of the address it goes from, and
+  // the message being answered quoted below, the way Gmail itself writes a reply.
+  const me = (await sendAsList(acct).catch(() => [] as SendAs[])).find((x) => x.isDefault) ?? null;
+  const q = await fullMessage(acct, h.lastId).catch(() => null);
+  const html = assemble(textToHtml(body), me?.signature || null, q ? quoteBlock({ from: q.from, date: q.date, html: q.html, text: q.text }) : null);
+  const raw = buildMessage({
+    to: toList, cc: ccList, subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
+    inReplyTo: msgId || null, references: refs || null, html,
+  });
   let draftId = existingDraftId ?? null;
   if (!draftId) {
     const list = await gmail<{ drafts?: { id: string; message: { threadId: string } }[] }>(acct, "drafts?maxResults=100").catch(() => ({ drafts: [] }));
     draftId = list.drafts?.find((x) => x.message?.threadId === threadId)?.id ?? null;
   }
-  let d: { id: string; message: { id: string } } | null = null;
-  if (draftId) d = await gmail<{ id: string; message: { id: string } }>(acct, `drafts/${draftId}`, { method: "PUT", body: payload }).catch(() => null);
-  if (!d) d = await gmail<{ id: string; message: { id: string } }>(acct, "drafts", { method: "POST", body: payload });
+  const d = await putDraft(acct, raw, threadId, draftId);
   return { draftId: d.id, url: `https://mail.google.com/mail/${acct === PRIMARY ? "u/0/" : `?authuser=${encodeURIComponent(g?.email ?? "")}`}#drafts?compose=${d.message.id}`, to: shown };
 }
 

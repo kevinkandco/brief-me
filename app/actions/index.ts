@@ -8,6 +8,7 @@ import { checkOnOpen, fireNow, lastRun, undoDelivery } from "@/lib/opencheck";
 import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } from "@/lib/reply";
 import { loadOriginal } from "@/lib/original";
+import { cancelScheduled, composeContext, sendMail, type SendMailInput } from "@/lib/mail";
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 import * as fyi from "@/lib/fyi";
@@ -170,6 +171,25 @@ export async function waitInfo(loopId: string) {
 
 export async function original(loopId: string) {
   try { return await loadOriginal(loopId); } catch (e) { console.error("original", (e as Error).message); return null; }
+}
+
+/** The email composer: who it goes to, from which address, signatures, the original's files. */
+export async function composeInfo(loopId: string) {
+  try { return await composeContext(loopId); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** Send (or schedule) an email from the composer, only to the people Kevin saw on screen. */
+export async function sendEmail(loopId: string, input: SendMailInput) {
+  try {
+    const r = await sendMail(loopId, input);
+    revalidatePath("/"); revalidatePath("/brief");
+    return r;
+  } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+/** Take back a Send later; the email stays in Gmail drafts. */
+export async function unschedule(loopId: string) {
+  try { const r = await cancelScheduled(loopId); revalidatePath("/"); return r; } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
 /** Kevin's Later times (Settings > Later). */

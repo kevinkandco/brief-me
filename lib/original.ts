@@ -1,6 +1,7 @@
 import { sql, USER_ID } from "./db";
 import { acctFor, gmail } from "./gmail";
 import { detectOtp } from "./otp";
+import { partsOf, type FileMeta } from "./mime";
 
 /**
  * The original message behind an item, so Kevin can read it in triage instead of opening Gmail, plus any
@@ -19,7 +20,14 @@ export type Original = {
   mine?: boolean;
   /** A sign-in code or link: the code itself, or the link to sign in, so it can be used from here. */
   otp?: { kind: "code" | "link" | "reset"; code: string | null; link: ActionLink | null; expiresAt: string | null } | null;
+  /** The whole thread before this message, oldest first, each readable in place (Paper Pa1G). */
+  thread?: ThreadMsg[];
+  /** This message's files. */
+  files?: MailAtt[];
 };
+/** A file on a message: url shows it (images, PDFs) or downloads it; dl always downloads. */
+export type MailAtt = { name: string; mime: string; size: number; url: string; dl: string };
+export type ThreadMsg = { id: string; from: string; mine: boolean; date: string | null; snippet: string; html: string | null; text: string; files: MailAtt[] };
 
 type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] };
 type GMsg = { id: string; labelIds?: string[]; internalDate?: string; payload?: Part };
@@ -109,7 +117,8 @@ export function signinLink(html: string, plain: string): ActionLink | null {
 function safeHtml(html: string) {
   if (!html.trim()) return null;
   return html
-    .replace(/<(script|iframe|object|embed|form|meta|link|base)\b[\s\S]*?(<\/\1>|\/?>)/gi, "")
+    .replace(/<(script|iframe|object|embed|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, (m) => (/^<style/i.test(m) ? m.replace(/@import[^;]*;/gi, "") : ""))
+    .replace(/<\/?(script|iframe|object|embed|form|meta|link|base)\b[^>]*>/gi, "")
     .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
     .replace(/javascript:/gi, "")
     .slice(0, 400_000);
@@ -130,13 +139,13 @@ export async function loadOriginal(loopId: string, mine = false): Promise<Origin
     select dedupe_key, context, source_url from loops where id = ${loopId} and user_id = ${USER_ID}`;
   const key = row?.dedupe_key ?? "";
   const account = accountOf(row?.context ?? null, row?.source_url ?? null);
-  if (key.startsWith("gmail:")) return loadThread(key.slice(6), account, null, mine);
+  if (key.startsWith("gmail:")) return loadThread(key.slice(6), account, null, mine, false, loopId);
   // Sign-in codes are keyed by message, not thread (lib/realtime.ts fileOtp).
   if (key.startsWith("otp:gmail:")) {
     const msgId = key.slice(10);
     const acct = await acctFor(account);
     const m = await gmail<{ threadId?: string }>(acct, `messages/${msgId}?format=minimal`);
-    const o = await loadThread(m.threadId ?? msgId, account, msgId, false, true);
+    const o = await loadThread(m.threadId ?? msgId, account, msgId, false, true, loopId);
     if (o?.otp) o.otp.expiresAt = (row?.context?.expires_at as string | undefined) ?? null;
     return o;
   }
@@ -180,7 +189,7 @@ async function loadMissive(conversationId: string): Promise<Original | null> {
  * One Gmail thread, read-only. msgId picks that message; otherwise the latest one someone else sent
  * (else the latest). Used by item rows (via loadOriginal) and by kept-out mail that has no loop.
  */
-export async function loadThread(threadId: string, account: string | null, msgId?: string | null, mine = false, otp = false): Promise<Original | null> {
+export async function loadThread(threadId: string, account: string | null, msgId?: string | null, mine = false, otp = false, loopId?: string): Promise<Original | null> {
   const acct = await acctFor(account);
   const t = await gmail<{ messages?: GMsg[] }>(acct, `threads/${threadId}?format=full`);
   const msgs = (t.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
@@ -224,8 +233,30 @@ export async function loadThread(threadId: string, account: string | null, msgId
     const kind = d?.kind ?? "link";
     otpInfo = { kind, code: d?.code ?? null, link: kind === "code" && d?.code ? null : signinLink(html, plain), expiresAt: null };
   }
+  // Files and inline images go through /api/mail/att, which checks the session and the thread (needs the item's id).
+  const att = (m: GMsg, f: FileMeta): MailAtt => {
+    const q = new URLSearchParams({ loop: loopId ?? "", m: m.id, a: f.id, name: f.name, type: f.mime });
+    return { name: f.name, mime: f.mime, size: f.size, url: `/api/mail/att?${q}`, dl: `/api/mail/att?${q}&dl=1` };
+  };
+  const withImages = (m: GMsg, h: string, files: FileMeta[]) =>
+    loopId ? h.replace(/(["'])cid:([^"']+)\1/gi, (all, qt: string, cid: string) => {
+      const f = files.find((x) => x.cid === cid);
+      return f ? `${qt}${att(m, f).url}${qt}` : all;
+    }) : h;
+  const filesOf = (m: GMsg, files: FileMeta[]) => (loopId ? files.filter((f) => !f.inline).map((f) => att(m, f)) : []);
+  const own = partsOf(latest.payload as never);
+  const thread: ThreadMsg[] = msgs.slice(0, idx).map((m) => {
+    const p = partsOf(m.payload as never);
+    const t = tidy(p.plain || htmlToText(p.html));
+    return {
+      id: m.id, from: m.labelIds?.includes("SENT") ? "You" : nameOf(hdr(m, "from")) ?? "Unknown", mine: !!m.labelIds?.includes("SENT"),
+      date: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null,
+      snippet: t.replace(/\s+/g, " ").slice(0, 140), html: safeHtml(withImages(m, p.html, p.files)), text: t, files: filesOf(m, p.files),
+    };
+  });
   return {
     from: nameOf(head("from")) ?? "Unknown sender", to: head("to"), cc: head("cc"), date, subject: head("subject"),
-    text, actions, html: safeHtml(html), earlier, mine: !!latest.labelIds?.includes("SENT"), otp: otpInfo,
+    text, actions, html: safeHtml(withImages(latest, html, own.files)), earlier, mine: !!latest.labelIds?.includes("SENT"), otp: otpInfo,
+    thread, files: filesOf(latest, own.files),
   };
 }

@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
 import { pollAll } from "@/lib/gmail";
+import { sendDue } from "@/lib/mail";
 import { handleIncoming } from "@/lib/realtime";
 import { gate } from "@/lib/gate";
 import { delegateThreads, watchDelegates } from "@/lib/delegate";
@@ -33,6 +34,8 @@ export async function POST(req: NextRequest) {
     if (r) handled++;
   }
   // Hand-offs to people: read what came back and sort it (looks done / asked you / quiet).
+  // Send later: emails Kevin scheduled from the composer go out at their minute.
+  const scheduled = await sendDue().catch((e) => { console.error("scheduled", (e as Error).message); return 0; });
   const handoffs = await watchDelegates().catch((e) => { console.error("handoffs", (e as Error).message); return 0; });
   // Fire the check-in only when there's a reason (lib/gate.ts). Never let it break the poll.
   const checkin = await gate().catch((e) => ({ fire: false, why: `gate error: ${(e as Error).message.slice(0, 120)}` }));
@@ -50,5 +53,5 @@ export async function POST(req: NextRequest) {
       await runJudge().catch((e) => console.error("judge", (e as Error).message));
     });
   }
-  return NextResponse.json({ ok: true, seen: items.length, handled, handoffs, checkin, pipeline: mode });
+  return NextResponse.json({ ok: true, seen: items.length, handled, scheduled, handoffs, checkin, pipeline: mode });
 }

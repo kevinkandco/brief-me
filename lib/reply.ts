@@ -142,7 +142,7 @@ export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: 
         (voice.length ? `\n\nHow Kevin likes to work:\n- ${voice.map((v) => v.rule).join("\n- ")}` : "")
       :
       "You draft replies for Kevin, a founder, in his voice: short, warm, direct, no filler. " +
-      "For email, end with the signature his lessons below say to use for this kind of contact; for Slack, no signature. " +
+      "For email, end with only his sign-off name (his full signature is added automatically when it sends); for Slack, no signature. " +
       "Write only the reply body, ready to paste. For Slack, one to three sentences and no greeting line. " +
       "If you don't know a fact, leave a [bracketed blank] instead of inventing it. Never promise things he hasn't agreed to." +
       (voice.length ? `\n\nHow Kevin likes to sound:\n- ${voice.map((v) => v.rule).join("\n- ")}` : ""),

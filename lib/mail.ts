@@ -126,10 +126,10 @@ export async function sendMail(loopId: string, inp: SendMailInput): Promise<{ ok
     const subject = fwd ? (/^fwd?:/i.test(subj) ? subj : `Fwd: ${subj}`) : /^re:/i.test(subj) ? subj : `Re: ${subj}`;
     const raw = buildMessage({
       from: me.name ? `${me.name} <${me.email}>` : me.email, to, cc, bcc, subject,
-      inReplyTo: h.msgId || null, references: h.refs || null, html, files,
+      inReplyTo: fwd ? null : h.msgId || null, references: fwd ? null : h.refs || null, html, files,
     });
-    // A reply reuses the thread's Brief Me draft (no duplicates in Gmail); a forward is its own draft in the same thread.
-    const d = await putDraft(acct, raw, thread, fwd ? null : ((row.context?.gmail_draft_id as string | undefined) ?? null));
+    // A reply reuses the thread's Brief Me draft (no duplicates in Gmail); a forward starts its own thread, as in Gmail.
+    const d = await putDraft(acct, raw, fwd ? null : thread, fwd ? null : ((row.context?.gmail_draft_id as string | undefined) ?? null));
     const who = shown(to) + (cc.length ? ` (cc ${shown(cc)})` : "");
     const url = draftsUrl(acct, account, d.message.id);
 

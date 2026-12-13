@@ -42,7 +42,7 @@ async function api(token: string, method: string, body: Record<string, unknown>)
   return (await r.json().catch(() => ({ ok: false, error: `http_${r.status}` }))) as { ok: boolean; error?: string; ts?: string; permalink?: string };
 }
 
-export async function postSlackReply(dedupeKey: string, text: string): Promise<SlackPost> {
+export async function postSlackReply(dedupeKey: string, text: string, broadcast = false): Promise<SlackPost> {
   const t = slackTarget(dedupeKey);
   if (!t) return { ok: false, error: "Can't tell which Slack conversation this is", handOff: false };
   const token = process.env.SLACK_USER_TOKEN;
@@ -51,7 +51,7 @@ export async function postSlackReply(dedupeKey: string, text: string): Promise<S
   const dm = t.channel.startsWith("D");
   let res;
   try {
-    res = await api(token, "chat.postMessage", { channel: t.channel, text, ...(dm ? {} : { thread_ts: t.threadTs }), unfurl_links: false });
+    res = await api(token, "chat.postMessage", { channel: t.channel, text, ...(dm ? {} : { thread_ts: t.threadTs, ...(broadcast ? { reply_broadcast: true } : {}) }), unfurl_links: false });
   } catch {
     return { ok: false, error: "Couldn't reach Slack", handOff: true };
   }

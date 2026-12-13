@@ -7,6 +7,7 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { MailComposer } from "./mailcomposer";
+import { SlackComposer, SlackConvo } from "./slackpanel";
 import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { setItemGoal } from "./actions";
@@ -993,6 +994,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const sentOnce = useRef<Set<string>>(new Set());
   // Reply or Reply all, per item (email only). Plain Reply unless Kevin picks Reply all.
   const [replyAll, setReplyAll] = useState<Record<string, boolean>>({});
+  const [slackInfo, setSlackInfo] = useState<Record<string, { dm: boolean; channelName: string | null }>>({});
   const [target, setTarget] = useState<{ id: string; to?: string; toAll?: string; cc?: string[] } | null>(null);
   const fire = (it: RowItem, to: string, all: boolean) => {
     if (sentOnce.current.has(it.id)) return;
@@ -1192,6 +1194,18 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     const otp = !!it.context?.otp;
     // Email gets the real composer, docked at the bottom of the panel (Paper Pa1G v3).
     const composing = replying === it.id && it.source === "gmail" && canSend && !otp;
+    const slacking = replying === it.id && it.source === "slack";
+    const sent = (msg: string) => {
+      sentOnce.current.add(it.id);
+      foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
+      setOpen((o) => {
+        if (o !== it.id) return o;
+        const at = items.findIndex((i) => i.id === it.id);
+        return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
+      });
+      setReplying(null);
+      setToast(msg); setTimeout(() => setToast(null), 2600);
+    };
     const lede = otp ? null : it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
     const eyebrow = [it.kind === "waiting" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
@@ -1243,7 +1257,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
         openHref={it.source_url}
         openLabel={openLabel(it)}
-        footer={composing ? (
+        footer={slacking ? (
+          <SlackComposer key={it.id} loopId={it.id} draft={it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
+            onClose={() => setReplying(null)} onSent={sent} />
+        ) : composing ? (
           <MailComposer
             key={it.id} loopId={it.id} draft={it.draft_text} canWrite={canWrite} later={laterPrefs}
             onClose={() => setReplying(null)}
@@ -1304,7 +1321,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         <Card it={it} />
         <MacAsk it={it} />
         {macOnly(it) ? <p className="ip-note">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
-        {composing ? null : replying === it.id ? (
+        {composing || slacking ? null : replying === it.id ? (
           <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
         ) : it.draft_text ? (
           <PanelSection
@@ -1322,6 +1339,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         ) : null}
         {chipFor(it) && !it.draft_text ? <p className="ip-note" data-delivering={delivering(it) || undefined}>{chipFor(it)}</p> : null}
         <PanelEmail it={it} />
+        {it.source === "slack" ? <SlackConvo loopId={it.id} onDone={() => act(it, "done")} onInfo={(i) => setSlackInfo((s) => ({ ...s, [it.id]: i }))} /> : null}
         <Linked it={it} />
       </ItemPanel>
     );

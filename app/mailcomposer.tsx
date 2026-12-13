@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { composeInfo, draftReply, sendEmail, unschedule } from "./actions";
+import { composeInfo, draftReply, newMailInfo, peopleSearch, sendEmail, sendNewEmail, unschedule } from "./actions";
+import { PersonName } from "./person";
 import { laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import "./mailcomposer.css";
 
@@ -27,9 +28,40 @@ const kb = (n: number) => (n > 900_000 ? `${(n / 1_048_576).toFixed(1)} MB` : `$
 // A server action carries the files; Vercel caps a request near 4.5 MB, and base64 adds a third.
 const MAX_UPLOAD = 3_200_000;
 
+type Hit = { name: string; email: string; last: string | null };
+const ago = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso), days = (Date.now() - d.getTime()) / 864e5;
+  if (days < 1) return "last emailed today";
+  if (days < 6) return `last emailed ${d.toLocaleDateString("en-US", { weekday: "short" })}`;
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(days > 300 ? { year: "numeric" } : {}) });
+};
+
 function People({ label, list, onChange, autoFocus }: { label: string; list: string[]; onChange: (l: string[]) => void; autoFocus?: boolean }) {
   const [v, setV] = useState("");
   const [bad, setBad] = useState(false);
+  // People you've emailed, as you type (Paper Pa1H C).
+  const [hits, setHits] = useState<Hit[]>([]);
+  const [hi, setHi] = useState(0);
+  const seq = useRef(0);
+  useEffect(() => {
+    const q = v.trim();
+    if (!q || /[,;]/.test(q) || EMAIL.test(q)) { setHits([]); return; }
+    const n = ++seq.current;
+    const t = setTimeout(() => {
+      peopleSearch(q).then((r) => {
+        if (n !== seq.current) return;
+        setHits(r.filter((h) => !list.some((l) => bare(l).toLowerCase() === h.email)));
+        setHi(0);
+      }).catch(() => null);
+    }, 140);
+    return () => clearTimeout(t);
+  }, [v, list]);
+  const take = (h: Hit) => {
+    const a = h.name ? `${h.name.replace(/[<>",]/g, "")} <${h.email}>` : h.email;
+    onChange([...list, a]);
+    setV(""); setHits([]); setBad(false);
+  };
   const add = () => {
     const parts = v.split(/[,;\s]+/).map((x) => x.trim()).filter(Boolean);
     if (!parts.length) return true;
@@ -39,30 +71,55 @@ function People({ label, list, onChange, autoFocus }: { label: string; list: str
     setV(""); setBad(false);
     return true;
   };
+  const q = v.trim().toLowerCase();
+  const mark = (s: string) => {
+    const i = s.toLowerCase().indexOf(q);
+    return q && i >= 0 ? <>{s.slice(0, i)}<b>{s.slice(i, i + q.length)}</b>{s.slice(i + q.length)}</> : s;
+  };
   return (
     <div className="mc-row">
       <span className="mc-l">{label}</span>
       <div className="mc-ppl">
         {list.map((p) => (
-          <span key={p} className="mc-p" title={bare(p)}>{nameOf(p)}<button type="button" aria-label={`Remove ${nameOf(p)}`} onClick={() => onChange(list.filter((x) => x !== p))}>×</button></span>
+          <span key={p} className="mc-p" title={bare(p)}><PersonName name={nameOf(p)} email={bare(p)} back="Back to email" /><button type="button" className="mc-px" aria-label={`Remove ${nameOf(p)}`} onClick={() => onChange(list.filter((x) => x !== p))}>×</button></span>
         ))}
-        <input
-          value={v} autoFocus={autoFocus} aria-label={`Add to ${label}`} className={bad ? "bad" : undefined}
-          placeholder={list.length ? "" : "name@email.com"}
-          onChange={(e) => { setV(e.target.value); setBad(false); }}
-          onKeyDown={(e) => {
-            if ((e.key === "Enter" || e.key === "," || e.key === "Tab") && v.trim()) { if (!add() || e.key !== "Tab") e.preventDefault(); }
-            else if (e.key === "Backspace" && !v && list.length) onChange(list.slice(0, -1));
-          }}
-          onBlur={() => { if (v.trim()) add(); }}
-        />
+        <span className="mc-ac">
+          <input
+            value={v} autoFocus={autoFocus} aria-label={`Add to ${label}`} className={bad ? "bad" : undefined}
+            placeholder={list.length ? "" : "Name or email"} role="combobox" aria-expanded={hits.length > 0} aria-autocomplete="list"
+            onChange={(e) => { setV(e.target.value); setBad(false); }}
+            onKeyDown={(e) => {
+              if (hits.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setHi((i) => (i + (e.key === "ArrowDown" ? 1 : hits.length - 1)) % hits.length); return; }
+              if (hits.length && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); setHits([]); return; }
+              if (hits.length && (e.key === "Enter" || e.key === "Tab")) { e.preventDefault(); take(hits[hi] ?? hits[0]); return; }
+              if ((e.key === "Enter" || e.key === "," || e.key === "Tab") && v.trim()) { if (!add() || e.key !== "Tab") e.preventDefault(); }
+              else if (e.key === "Backspace" && !v && list.length) onChange(list.slice(0, -1));
+            }}
+            onBlur={() => { setTimeout(() => { setHits([]); }, 120); if (v.trim() && EMAIL.test(v.trim())) add(); }}
+          />
+          {hits.length ? (
+            <div className="mc-sug" role="listbox" aria-label="People you've emailed">
+              {hits.map((h, i) => (
+                <button key={h.email} type="button" role="option" aria-selected={i === hi} className={i === hi ? "on" : undefined}
+                  onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setHi(i)} onClick={() => take(h)}>
+                  <span className="n">{h.name ? mark(h.name) : mark(h.email.split("@")[0])}</span>
+                  <span className="e">{mark(h.email)}</span>
+                  <span className="t">{ago(h.last)}</span>
+                </button>
+              ))}
+              <p>People you&apos;ve emailed, from all your Gmail accounts</p>
+            </div>
+          ) : null}
+        </span>
       </div>
     </div>
   );
 }
 
-export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }: {
-  loopId: string; draft: string | null; canWrite: boolean; later?: Partial<LaterDefaults> | null;
+export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClose, onSent }: {
+  loopId?: string; draft: string | null; canWrite: boolean; later?: Partial<LaterDefaults> | null;
+  /** A new email, not a reply ("Email Ivailo" from a person): who it starts addressed to. */
+  fresh?: { to: string[] };
   onClose: () => void;
   /** Sent or scheduled: the item leaves the list; undo (scheduled only) brings it back. */
   onSent: (msg: string, undo?: () => Promise<void>) => void;
@@ -84,6 +141,7 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
   const [busy, setBusy] = useState<"writing" | "sending" | null>(null);
   const [pend, setPend] = useState<Pending | null>(null);
   const [empty, setEmpty] = useState(!draft);
+  const [subject, setSubject] = useState("");
   const body = useRef<HTMLDivElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -93,6 +151,15 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
 
   useEffect(() => {
     let on = true;
+    if (fresh) {
+      newMailInfo().then((r) => {
+        if (!on) return;
+        if (!r.ok) { setErr(r.error); return; }
+        setCtx({ ok: true, from: r.from, defaultFrom: r.defaultFrom, to: fresh.to, ccAll: [], subject: "", quoted: { from: "", date: null }, files: [] });
+        setFrom(r.defaultFrom); setTo(fresh.to);
+      }).catch(() => { if (on) setErr("Couldn't get your Gmail addresses."); });
+      return () => { on = false; };
+    }
     composeInfo(loopId).then((r) => {
       if (!on) return;
       if (!r.ok) { setErr(r.error); return; }
@@ -102,6 +169,7 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
       setKeep(r.files.map((f) => f.id));
     }).catch(() => { if (on) setErr("Couldn't get who this goes to."); });
     return () => { on = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loopId]);
   useEffect(() => {
     if (body.current && draft) body.current.innerHTML = toHtml(draft);
@@ -148,7 +216,7 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
   };
 
   const who = to.length ? `${to.map(first).join(", ")}${cc.length ? ` (cc ${cc.map(first).join(", ")})` : ""}` : "";
-  const blocked = !ctx || !to.length || (empty && mode !== "forward") || !!busy || !!pend;
+  const blocked = !ctx || !to.length || (empty && mode !== "forward") || (!!fresh && !subject.trim()) || !!busy || !!pend;
 
   const go = async (at: string | null) => {
     if (fired.current || !ctx) return;
@@ -159,13 +227,15 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
       let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
       return { name: f.name, type: f.type || "application/octet-stream", b64: btoa(s) };
     }));
-    const r = await sendEmail(loopId, {
+    const r = fresh
+      ? await sendNewEmail({ to, cc, bcc, from, subject, html: body.current?.innerHTML ?? "", files: enc }).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string })
+      : await sendEmail(loopId, {
       mode, to, cc, bcc, from, html: body.current?.innerHTML ?? "", quote, files: enc, keep: mode === "forward" ? keep : [], at,
     }).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string });
     setBusy(null);
     if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't send"); return; }
     if (at) onSent(`Goes ${whenLabel(new Date(at))} to ${who}. It's in your Gmail drafts until then.`, async () => { await unschedule(loopId); });
-    else onSent(`${mode === "forward" ? "Forwarded" : "Sent"} to ${who}`);
+    else onSent(`${fresh ? "Emailed" : mode === "forward" ? "Forwarded" : "Sent"} ${fresh ? who : `to ${who}`}`);
   };
   /** 10 seconds to take it back, then it goes (or is scheduled). */
   const send = (at: string | null, label: string) => {
@@ -203,7 +273,7 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
   return (
     <div className="mc" onKeyDown={onKey}>
       <div className="mc-top">
-        <span className="mc-pop">
+        {fresh ? <span className="mc-mode">New email</span> : <span className="mc-pop">
           <button type="button" className="mc-mode" aria-haspopup="menu" aria-expanded={menu === "mode"} onClick={() => setMenu(menu === "mode" ? null : "mode")}>
             {mode === "reply" ? "Reply" : mode === "all" ? "Reply all" : "Forward"} <i>▾</i>
           </button>
@@ -214,7 +284,7 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
               <button role="menuitem" onClick={() => pickMode("forward")}><span>Forward</span><small>{ctx?.files.length ? `with ${ctx.files.length} ${ctx.files.length === 1 ? "file" : "files"}` : ""}</small></button>
             </div>
           ) : null}
-        </span>
+        </span>}
         <span className="sp" />
         <span className="mc-pop">
           {fromList.length > 1 ? (
@@ -237,12 +307,18 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
             {!showBcc ? <button type="button" className="mc-bcc" onClick={() => setShowBcc(true)}>Bcc</button> : null}
           </div>
           {showBcc ? <People label="Bcc" list={bcc} onChange={setBcc} autoFocus /> : null}
+          {fresh ? (
+            <div className="mc-row mc-subj">
+              <span className="mc-l">Subject</span>
+              <input value={subject} onChange={(e) => setSubject(e.target.value)} aria-label="Subject" placeholder="What it's about" />
+            </div>
+          ) : null}
         </>
       ) : <p className="mc-note">{err ?? "Getting who this goes to…"}</p>}
 
       <div
         ref={body} className="mc-body" contentEditable={!pend && busy !== "sending"} suppressContentEditableWarning role="textbox" aria-multiline="true"
-        aria-label="Your reply" data-empty={empty || undefined} data-ph={mode === "forward" ? "Add a note (optional)" : "Write your reply"}
+        aria-label={fresh ? "Your email" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : "Write your reply"}
         onInput={() => setEmpty(!body.current?.textContent?.trim())}
         onPaste={(e) => {
           // Pasted text comes in plain; formatting is yours to add (keeps odd pasted styles out of the email).
@@ -262,7 +338,7 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
         : ctx ? <p className="mc-note">No Gmail signature for {from}. <a href="https://mail.google.com/mail/#settings/general" target="_blank" rel="noreferrer">Add one in Gmail</a></p> : null}
 
       <div className="mc-under">
-        {ctx ? (
+        {ctx && !fresh ? (
           <button type="button" className={`mc-more${showQuote ? " on" : ""}`} aria-label="Quoted email" title={mode === "forward" ? "The forwarded email" : "The email you're answering, quoted below"} onClick={() => setShowQuote(!showQuote)}>···</button>
         ) : null}
         {showQuote && ctx ? (
@@ -292,7 +368,7 @@ export function MailComposer({ loopId, draft, canWrite, later, onClose, onSent }
         <span className="mc-pop">
           <span className="mc-send">
             <button type="button" className="primary" disabled={blocked} onClick={() => send(null, "now")}>{busy === "sending" ? "Sending…" : mode === "forward" ? "Forward" : "Send"}</button>
-            <button type="button" className="primary mc-caret" disabled={blocked} aria-label="Send later" aria-haspopup="menu" onClick={() => setMenu(menu === "send" ? null : "send")}>▾</button>
+            {fresh ? null : <button type="button" className="primary mc-caret" disabled={blocked} aria-label="Send later" aria-haspopup="menu" onClick={() => setMenu(menu === "send" ? null : "send")}>▾</button>}
           </span>
           {menu === "send" ? (
             <div className="tri-pop mc-menu up" role="menu" aria-label="Send later">

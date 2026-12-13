@@ -1,4 +1,5 @@
 "use client";
+import { openPerson } from "./person";
 
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -294,7 +295,7 @@ function Bar({ onClose, go }: { onClose: () => void; go: (href: string) => void 
   ], []);
   const t = q.trim().toLowerCase();
   const hits = t ? cmds.filter((c) => c.label.toLowerCase().includes(t)) : cmds;
-  const rows: Cmd[] = t ? [...hits, { label: `Ask Brief Me: “${q.trim()}”`, run: () => { setAsking(true); setAnswer(null); ask(q.trim()).then((r) => setAnswer(r.ok && r.answer ? r.answer : r.error ?? "Couldn't answer that")).catch(() => setAnswer("Couldn't answer that")).finally(() => setAsking(false)); } }] : hits;
+  const rows: Cmd[] = t ? [...hits, { label: `Ask Brief Me: “${q.trim()}”`, run: () => { setAsking(true); setAnswer(null); ask(q.trim()).then((r) => { if ("person" in r && r.person) { openPerson({ name: r.person.name, email: r.person.email }); onClose(); return; } setAnswer(r.ok && r.answer ? r.answer : r.error ?? "Couldn't answer that"); }).catch(() => setAnswer("Couldn't answer that")).finally(() => setAsking(false)); } }] : hits;
   const cur = Math.min(at, rows.length - 1);
   return (
     <div className="ks-scrim top" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>

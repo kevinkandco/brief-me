@@ -1,0 +1,63 @@
+/* Look up people (Paper Pa1H, Dec 13): the person panel and tappable names. Quiet, no cards, no green. */
+.pn{all:unset;cursor:pointer;font:inherit;color:inherit;border-radius:3px;text-decoration:underline dotted transparent;text-underline-offset:3px;transition:text-decoration-color .15s}
+.pn:hover,.pn:focus-visible{text-decoration-color:currentColor}
+.pp-mail{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px;color:var(--sub)}
+.pp-copy{all:unset;cursor:pointer;width:22px;height:22px;display:grid;place-items:center;border-radius:6px;color:var(--faint)}
+.pp-copy svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.3}
+.pp-copy:hover,.pp-copy:focus-visible{color:var(--ink);background:var(--mint2)}
+.pp-ok{font-size:12px;color:var(--faint)}
+.pp-know{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;border-left:2px solid var(--line2);padding:2px 0 2px 14px}
+.pp-know p{margin:0;font-size:14px;line-height:21px;color:var(--ink);min-width:0}
+.pp-lvl{position:relative;flex-shrink:0}
+.pp-lvl-b{all:unset;cursor:pointer;font-size:13px;line-height:21px;color:var(--mute);white-space:nowrap}
+.pp-lvl-b i{font-style:normal;font-size:10px}
+.pp-lvl-b:hover,.pp-lvl-b:focus-visible{color:var(--ink)}
+.pp-lvl>.tri-pop{position:absolute;top:calc(100% + 6px);right:0;z-index:3;width:max-content;min-width:260px;animation:bmPopUp .18s cubic-bezier(.16,1,.3,1);transform-origin:top right}
+.pp-last{margin:0;font-size:14px;line-height:21px;color:var(--sub)}
+.pp-last b{color:var(--ink);font-weight:600}
+.pp-threads{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.pp-threads li{border-bottom:1px solid var(--line)}
+.pp-threads button{all:unset;box-sizing:border-box;cursor:pointer;width:100%;display:flex;align-items:baseline;gap:12px;padding:9px 0;font-size:14px}
+.pp-threads .s{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.pp-threads .d{width:64px;flex-shrink:0;font-size:12px;color:var(--faint)}
+.pp-threads .w{width:64px;flex-shrink:0;text-align:right;font-size:12px;color:var(--faint);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pp-threads button:hover .s,.pp-threads button:focus-visible .s{text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--line2)}
+.pp-all{align-self:flex-start;font-size:13px;color:var(--mute);text-decoration:none}
+.pp-all:hover{color:var(--ink)}
+.pp-meet{margin:0;display:flex;flex-direction:column;gap:6px}
+.pp-meet>div{display:flex;gap:16px;font-size:14px;line-height:20px}
+.pp-meet dt{width:40px;flex-shrink:0;color:var(--faint)}
+.pp-meet dd{margin:0;color:var(--ink)}
+.pp-meet .past dd{color:var(--sub)}
+.pp-foot{display:flex;flex-direction:column;gap:10px;width:100%}
+.pp-acts{display:flex;align-items:center;gap:8px}
+.pp-acts>button,.pp-acts .ip-pop>button{padding:8px 14px;font-size:14px;border-radius:999px}
+.pp-acts .ip-pop>button.ghost{border-color:transparent;background:none;color:var(--mute);box-shadow:none;padding:8px 10px}
+.pp-acts .ip-pop>button.ghost:hover,.pp-acts .ip-pop>button.ghost.on{color:var(--ink);background:var(--mint2)}
+.pp-src{margin:0;font-size:12px;line-height:16px;color:var(--faint)}
+/* To / Cc: people you've emailed */
+.mc-ac{position:relative;flex:1;min-width:120px;display:flex}
+.mc-ac>input{flex:1}
+.mc-sug{position:absolute;top:calc(100% + 6px);left:-8px;z-index:5;width:min(440px,calc(100vw - 48px));padding:6px;border-radius:12px;background:var(--card);border:1px solid var(--line2);box-shadow:0 18px 40px rgb(0 0 0 / 18%);display:flex;flex-direction:column;gap:1px;animation:bmPopUp .16s cubic-bezier(.16,1,.3,1);transform-origin:top left}
+html[data-theme=dark] .mc-sug{box-shadow:0 18px 40px rgb(0 0 0 / 45%)}
+.mc-sug button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:baseline;gap:12px;padding:8px 10px;border-radius:8px;font-size:13.5px;color:var(--ink)}
+.mc-sug button.on{background:var(--mint2)}
+html[data-theme=dark] .mc-sug button.on{background:rgba(255,255,255,.08)}
+.mc-sug .n{flex-shrink:0;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mc-sug .e{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--sub)}
+.mc-sug .t{flex-shrink:0;font-size:12px;color:var(--faint)}
+.mc-sug p{margin:4px 10px 2px;padding-top:6px;border-top:1px solid var(--line);font-size:11.5px;line-height:16px;color:var(--faint)}
+.mc-subj{display:flex;align-items:baseline;gap:10px}
+.mc-subj input{all:unset;flex:1;font-size:14px;color:var(--ink)}
+/* Ask box: one person found */
+.ask-person{display:flex;flex-direction:column;gap:6px;padding:4px 0 2px}
+.ask-person .h{font:500 10.5px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+.ask-person .c{display:flex;justify-content:space-between;gap:12px;border-left:2px solid var(--line2);padding:2px 0 2px 14px}
+.ask-person .c>div{display:flex;flex-direction:column;gap:3px;min-width:0}
+.ask-person b{font-size:14.5px;color:var(--ink)}
+.ask-person .m{display:inline-flex;align-items:center;gap:6px;font-size:13.5px;color:var(--sub)}
+.ask-person .f{font-size:12.5px;color:var(--faint)}
+.ask-person .o{all:unset;cursor:pointer;font-size:13px;color:var(--mute);align-self:flex-start;white-space:nowrap}
+.ask-person .o:hover{color:var(--ink)}
+.ask-person .more{font-size:12.5px;color:var(--faint);text-decoration:none;align-self:flex-start}
+.ask-person .more:hover{color:var(--ink)}

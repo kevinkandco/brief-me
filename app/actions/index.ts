@@ -454,6 +454,12 @@ export async function ask(question: string) {
     revalidatePath("/");
     return r.ok ? { ok: true, answer: `Got it. I'll bring "${r.title}" back at the right time, with a reason.` } : { ok: false, error: r.error };
   }
+  // "What's the email for the guy from the Sound deck?": one person, found in Gmail.
+  const { PERSON_RE, findPerson } = await import("@/lib/people");
+  if (PERSON_RE.test(question)) {
+    const r = await findPerson(question).catch(() => null);
+    if (r?.ok && r.person) return { ok: true, answer: "", person: r.person, claude: r.claude, error: undefined as string | undefined };
+  }
   const { askBrief } = await import("@/lib/ask");
   return askBrief(question);
 }
@@ -1099,4 +1105,40 @@ export async function savePlacesAction(projects: import("@/lib/places").Place[])
   const saved = await savePlaces(projects);
   revalidatePath("/settings");
   return saved;
+}
+
+// ---------- people (Paper Pa1H, Dec 13): no contact list, read live ----------
+
+/** Tap a name: who they are, your threads, your meetings. */
+export async function personAction(email: string, name?: string | null) {
+  const { personInfo } = await import("@/lib/people");
+  try { return await personInfo(email, name); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** To / Cc: people you've emailed. */
+export async function peopleSearch(q: string) {
+  const { searchPeople } = await import("@/lib/people");
+  try { return await searchPeople(q); } catch { return []; }
+}
+
+/** "Email Ivailo": a new email, not a reply. */
+export async function newMailInfo() {
+  const { newMailContext } = await import("@/lib/people");
+  try { return await newMailContext(); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+export async function sendNewEmail(input: import("@/lib/people").NewMailInput) {
+  const { sendNewMail } = await import("@/lib/people");
+  try { return await sendNewMail(input); } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+/** What I know about a person, from the person panel: Always tell me / Use judgment / Keep out. */
+export async function setPersonPriority(name: string, email: string, priority: string) {
+  return rememberWho(name, email, "", priority);
+}
+
+/** One of a person's threads, read in the panel (no item behind it, so files stay in Gmail). */
+export async function personThread(threadId: string, account: string | null) {
+  const { loadThread } = await import("@/lib/original");
+  try { return await loadThread(threadId, account, "last", false); } catch { return null; }
 }

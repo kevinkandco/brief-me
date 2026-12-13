@@ -11,7 +11,9 @@ import { partsOf, type FileMeta } from "./mime";
 
 export type ActionLink = { label: string; url: string; host: string };
 export type Original = {
-  from: string; to: string | null; cc: string | null; date: string | null; subject: string | null; text: string; actions: ActionLink[];
+  from: string; to: string | null; cc: string | null; date: string | null;
+  /** The sender's address, so the name can open the person (Pa1H). */
+  fromAddr?: string | null; subject: string | null; text: string; actions: ActionLink[];
   /** The message's own HTML (scripts, styles' imports and forms removed), shown as sent in a sandboxed frame. */
   html: string | null;
   /** Earlier messages in the thread: how many, and the one just before, in one line. */
@@ -27,7 +29,7 @@ export type Original = {
 };
 /** A file on a message: url shows it (images, PDFs) or downloads it; dl always downloads. */
 export type MailAtt = { name: string; mime: string; size: number; url: string; dl: string };
-export type ThreadMsg = { id: string; from: string; mine: boolean; date: string | null; snippet: string; html: string | null; text: string; files: MailAtt[] };
+export type ThreadMsg = { id: string; from: string; fromAddr?: string | null; mine: boolean; date: string | null; snippet: string; html: string | null; text: string; files: MailAtt[] };
 
 type Part = { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: { name: string; value: string }[] };
 type GMsg = { id: string; labelIds?: string[]; internalDate?: string; payload?: Part };
@@ -124,6 +126,7 @@ function safeHtml(html: string) {
     .slice(0, 400_000);
 }
 
+const addrOf = (v: string | null) => (v ?? "").match(/<([^>]+)>/)?.[1]?.trim() ?? ((v ?? "").trim().match(/^[^\s<>@]+@[^\s<>@]+$/)?.[0] ?? null);
 const nameOf = (v: string | null) => (v ?? "").replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "") || null;
 
 /** The Gmail account a loop's mail lives in: context.account, else the authuser in its Gmail link. */
@@ -193,7 +196,7 @@ export async function loadThread(threadId: string, account: string | null, msgId
   const acct = await acctFor(account);
   const t = await gmail<{ messages?: GMsg[] }>(acct, `threads/${threadId}?format=full`);
   const msgs = (t.messages ?? []).filter((m) => !m.labelIds?.includes("DRAFT"));
-  const latest = (msgId ? msgs.find((m) => m.id === msgId) : null)
+  const latest = (msgId === "last" ? msgs[msgs.length - 1] : msgId ? msgs.find((m) => m.id === msgId) : null)
     ?? (mine ? [...msgs].reverse().find((m) => m.labelIds?.includes("SENT")) : null)
     ?? [...msgs].reverse().find((m) => !m.labelIds?.includes("SENT")) ?? msgs[msgs.length - 1];
   if (!latest) return null;
@@ -249,13 +252,13 @@ export async function loadThread(threadId: string, account: string | null, msgId
     const p = partsOf(m.payload as never);
     const t = tidy(p.plain || htmlToText(p.html));
     return {
-      id: m.id, from: m.labelIds?.includes("SENT") ? "You" : nameOf(hdr(m, "from")) ?? "Unknown", mine: !!m.labelIds?.includes("SENT"),
+      id: m.id, from: m.labelIds?.includes("SENT") ? "You" : nameOf(hdr(m, "from")) ?? "Unknown", fromAddr: m.labelIds?.includes("SENT") ? null : addrOf(hdr(m, "from")), mine: !!m.labelIds?.includes("SENT"),
       date: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null,
       snippet: t.replace(/\s+/g, " ").slice(0, 140), html: safeHtml(withImages(m, p.html, p.files)), text: t, files: filesOf(m, p.files),
     };
   });
   return {
-    from: nameOf(head("from")) ?? "Unknown sender", to: head("to"), cc: head("cc"), date, subject: head("subject"),
+    from: nameOf(head("from")) ?? "Unknown sender", fromAddr: addrOf(head("from")), to: head("to"), cc: head("cc"), date, subject: head("subject"),
     text, actions, html: safeHtml(withImages(latest, html, own.files)), earlier, mine: !!latest.labelIds?.includes("SENT"), otp: otpInfo,
     thread, files: filesOf(latest, own.files),
   };

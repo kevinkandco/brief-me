@@ -1,4 +1,5 @@
 "use client";
+import { PersonName } from "./person";
 import { useMemo, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ItemPanel, PanelFacts, PanelSection } from "./itempanel";
@@ -131,7 +132,7 @@ function People({ d }: { d: EvDetail }) {
           return (
             <li key={`${p.email}-${i}`}>
               <span className="ev-av">{initials(n)}</span>
-              <span className="ev-pn"><b>{n}</b><span>{[p.organizer ? "Organizer" : null, p.optional ? "Optional" : null, p.name && p.email ? p.email : null].filter(Boolean).join(" · ")}</span></span>
+              <span className="ev-pn"><b>{p.email && !p.self ? <PersonName name={p.name ?? n} email={p.email} back="Back to event" /> : n}</b><span>{[p.organizer ? "Organizer" : null, p.optional ? "Optional" : null, p.name && p.email ? p.email : null].filter(Boolean).join(" · ")}</span></span>
               <span className={`ev-rsvp ${cls}`}>{word}</span>
             </li>
           );

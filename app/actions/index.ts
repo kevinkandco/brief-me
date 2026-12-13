@@ -9,6 +9,7 @@ import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } from "@/lib/reply";
 import { loadOriginal } from "@/lib/original";
 import { cancelScheduled, composeContext, sendMail, type SendMailInput } from "@/lib/mail";
+import { loadSlackThread, reactSlack, searchSlackPeople } from "@/lib/slackread";
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 import * as fyi from "@/lib/fyi";
@@ -184,6 +185,31 @@ export async function sendEmail(loopId: string, input: SendMailInput) {
     const r = await sendMail(loopId, input);
     revalidatePath("/"); revalidatePath("/brief");
     return r;
+  } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+/** The Slack conversation behind an item, for the panel. */
+export async function slackThread(loopId: string) {
+  try { return await loadSlackThread(loopId); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** React on a Slack message from the panel. */
+export async function slackReact(loopId: string, ts: string, name: string, add: boolean) {
+  try { return await reactSlack(loopId, ts, name, add); } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+/** People to @mention in a Slack reply. */
+export async function slackPeople(q: string) {
+  try { return await searchSlackPeople(q); } catch { return []; }
+}
+
+/** Post Kevin's Slack reply (tapped Post, so confirmed); optionally also to the channel. */
+export async function postSlack(loopId: string, text: string, broadcast: boolean) {
+  try {
+    const r = await sendReply(loopId, text, "", true, { broadcast });
+    const now = r.ok && r.later ? await fireNow(loopId).catch(() => false) : false;
+    revalidatePath("/"); revalidatePath("/brief");
+    return { ...r, now };
   } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 

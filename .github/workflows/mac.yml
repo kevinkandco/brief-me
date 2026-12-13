@@ -4,7 +4,10 @@ on:
     paths: ["mac/**", ".github/workflows/mac.yml"]
   push:
     branches: [main]
-    paths: ["mac/**"]
+    paths: ["mac/**", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: macos-latest
@@ -12,9 +15,24 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build Brief Me.app
         run: cd mac && ./build.sh
+      - name: Check it opens on older Macs
+        run: |
+          B="mac/Brief Me.app/Contents/MacOS/BriefMe"
+          lipo -archs "$B"
+          vtool -show-build "$B" | grep -E "architecture|minos"
+          if vtool -show-build "$B" | grep minos | grep -v " 13.0"; then echo "Minimum macOS is not 13.0"; exit 1; fi
       - name: Zip
         run: cd mac && ditto -c -k --keepParent "Brief Me.app" BriefMe-mac.zip
       - uses: actions/upload-artifact@v4
         with:
           name: BriefMe-mac
           path: mac/BriefMe-mac.zip
+      # Every main build replaces the "mac-latest" release, so this link always has the newest app,
+      # no GitHub sign-in needed: https://github.com/kevinkandco/brief-me/releases/download/mac-latest/BriefMe-mac.zip
+      - name: Publish direct download
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view mac-latest >/dev/null 2>&1 || gh release create mac-latest --title "Brief Me for Mac (latest)" --notes "Newest Mac app build from main. Unzip, drag Brief Me to Applications, then right-click > Open the first time." --target "$GITHUB_SHA"
+          gh release upload mac-latest mac/BriefMe-mac.zip --clobber

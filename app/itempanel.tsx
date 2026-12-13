@@ -16,8 +16,14 @@ import "./itempanel.css";
  */
 export type PanelNav = { pos: number; total: number; prev?: () => void; next?: () => void; label?: string };
 
+// Panels can stack (a person opened from an email sits over the email). Only the top one answers keys,
+// and the page keeps room for a panel until the last one closes.
+const stack: number[] = [];
+let seq = 0;
+const isTop = (id: number) => stack[stack.length - 1] === id;
+
 export function ItemPanel({
-  onClose, eyebrow, tone, title, lede, nav, openHref, openLabel, footer, children, label,
+  onClose, eyebrow, tone, title, lede, nav, openHref, openLabel, footer, children, label, back, top,
 }: {
   onClose: () => void;
   /** Mono line above the title, e.g. "Needs you · before 4:00". */
@@ -36,7 +42,12 @@ export function ItemPanel({
   children?: ReactNode;
   /** Accessible name for the dialog. */
   label?: string;
+  /** "‹ Back to email": shown in place of the list nav when this panel sits over another. */
+  back?: { label: string; onClick: () => void };
+  /** Draw above other panels (a person over an email). */
+  top?: boolean;
 }) {
+  const [me] = useState(() => ++seq);
   // Closing plays a short exit (the page widens back in step) before the parent unmounts the panel.
   const [closing, setClosing] = useState(false);
   const closeRef = useRef(onClose);
@@ -44,7 +55,7 @@ export function ItemPanel({
   const close = useCallback(() => {
     if (reducedMotion()) { closeRef.current(); return; }
     setClosing(true);
-    document.body.classList.remove("has-ipanel");
+    if (stack.length <= 1) document.body.classList.remove("has-ipanel");
     window.setTimeout(() => closeRef.current(), 200);
   }, []);
   // Stepping to another item: the new one slides in from the side you moved toward, scrolled to its top.
@@ -68,12 +79,12 @@ export function ItemPanel({
 
   useEffect(() => {
     if (closing) return;
-    document.body.classList.add("has-ipanel");
     const typing = () => {
       const a = document.activeElement as HTMLElement | null;
       return !!a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.tagName === "SELECT" || a.isContentEditable);
     };
     const onKey = (e: KeyboardEvent) => {
+      if (!isTop(me)) return;
       if (e.key === "Escape") { if (!document.querySelector(".tri-pop")) { e.preventDefault(); close(); } return; }
       if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.shiftKey) return;
@@ -81,17 +92,28 @@ export function ItemPanel({
       else if (e.key === "ArrowUp" && nav?.prev) { e.preventDefault(); nav.prev(); }
     };
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); document.body.classList.remove("has-ipanel"); };
-  }, [close, nav, closing]);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [close, nav, closing, me]);
+  useEffect(() => {
+    document.body.classList.add("has-ipanel");
+    stack.push(me);
+    return () => {
+      const i = stack.indexOf(me);
+      if (i >= 0) stack.splice(i, 1);
+      if (!stack.length) document.body.classList.remove("has-ipanel");
+    };
+  }, [me]);
 
   return (
-    <div className={`ip-root${closing ? " closing" : ""}`}>
+    <div className={`ip-root${closing ? " closing" : ""}${top ? " ip-top" : ""}`}>
       <div className="ip-scrim" onClick={close} aria-hidden />
       <aside className="ip" role="dialog" aria-label={label ?? (typeof title === "string" ? title : "Item")}>
         <div className="ip-bar">
           <span className="ip-grab" aria-hidden />
           <div className="ip-nav">
-            {nav ? (
+            {back ? (
+              <button type="button" className="ip-back" onClick={back.onClick}><span aria-hidden>‹</span> {back.label}</button>
+            ) : nav ? (
               <>
                 <button type="button" className="ip-ic" aria-label="Previous" disabled={!nav.prev} onClick={nav.prev}>‹</button>
                 <span className="ip-pos">{nav.label ? `${nav.label} · ` : ""}{nav.pos} of {nav.total}</span>

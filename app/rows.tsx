@@ -14,6 +14,7 @@ import { Markdown } from "./mdview";
 import { agentResult, answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
+import { PersonName } from "./person";
 import { resultWhere as resultPlace } from "@/lib/resultplace";
 import type { AgentResult } from "@/lib/result";
 
@@ -856,6 +857,15 @@ function Files({ files }: { files?: MailAtt[] }) {
   );
 }
 
+/** "Mia Chen <mia@x.com>, bob@y.com" → names (for showing) with addresses (for tapping). */
+function splitCc(h: string) {
+  return (h.match(/(?:"[^"]*"|[^,])+/g) ?? []).map((p) => {
+    const email = p.match(/<([^>]+)>/)?.[1]?.trim() ?? (p.trim().match(/^[^\s<>@]+@[^\s<>@]+$/)?.[0] ?? null);
+    const name = p.replace(/\s*<[^>]+>\s*$/, "").replace(/"/g, "").trim() || email || "";
+    return { name, email };
+  }).filter((x) => x.name);
+}
+
 /** An earlier message in the thread: one line, opens in place to the email as sent. */
 function ThreadRow({ m }: { m: ThreadMsg }) {
   const [open, setOpen] = useState(false);
@@ -864,7 +874,7 @@ function ThreadRow({ m }: { m: ThreadMsg }) {
   return (
     <div className={`ip-tm${open ? " open" : ""}`}>
       <button type="button" className="ip-tm-h" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <b>{m.from}</b>
+        <b>{m.fromAddr ? <PersonName name={m.from} email={m.fromAddr} back="Back to email" /> : m.from}</b>
         <span>{open ? "" : m.snippet}</span>
         {m.files.length && !open ? <i className="ip-tm-f">{m.files.length === 1 ? (kindOf(m.files[0]) === "pdf" ? "PDF" : "1 file") : `${m.files.length} files`}</i> : null}
         <small>{open && d ? d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : day}</small>
@@ -898,7 +908,7 @@ function PanelEmail({ it }: { it: RowItem }) {
     );
   }
   const date = o.date ? new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
-  const cc = o.cc ? o.cc.split(/,\s*/).map((c) => c.replace(/\s*<[^>]+>$/, "").replace(/"/g, "").trim()).filter(Boolean) : [];
+  const cc = o.cc ? splitCc(o.cc) : [];
   return (
     <>
     {otp ? <SignIn it={it} o={o} /> : null}
@@ -918,7 +928,7 @@ function PanelEmail({ it }: { it: RowItem }) {
           </div>
         ) : null}
         <div className="ip-mail-in">
-          <div className="ip-mail-h"><span><b>{o.from}</b>{cc.length ? ` · cc ${cc.join(", ")}` : ""}</span><span>{date}</span></div>
+          <div className="ip-mail-h"><span><b>{o.fromAddr && !o.mine ? <PersonName name={o.from} email={o.fromAddr} back="Back to email" /> : o.from}</b>{cc.length ? <> · cc {cc.map((c, i) => <span key={`${c.email}-${i}`}>{i ? ", " : ""}<PersonName name={c.name} email={c.email} back="Back to email" /></span>)}</> : null}</span><span>{date}</span></div>
           <EmailFrame html={o.html} text={o.text} />
           <Files files={o.files} />
         </div>

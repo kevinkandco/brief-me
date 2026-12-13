@@ -1,4 +1,4 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { after, NextResponse, type NextRequest } from "next/server";
 import { gmailAccounts, startWatch } from "@/lib/gmail";
 
 export const dynamic = "force-dynamic";
@@ -14,5 +14,7 @@ export async function GET(req: NextRequest) {
   // Also daily: suggest people and projects that seem to matter, from sent mail, calendar and recent items.
   const { knowledgeReady, suggestFromSignals } = await import("@/lib/knowledge");
   const suggestions = (await knowledgeReady()) ? await suggestFromSignals().catch((e) => ({ error: (e as Error).message })) : "needs migration 0012";
+  // And the people you've emailed, for To / Cc search (Pa1H). Built after the response.
+  after(async () => { const { buildPeopleIndex } = await import("@/lib/people"); await buildPeopleIndex().catch((e) => console.error("people index", e)); });
   return NextResponse.json({ ok: results.every((r) => r.ok), gmail: results, suggestions }, { status: results.every((r) => r.ok) ? 200 : 500 });
 }

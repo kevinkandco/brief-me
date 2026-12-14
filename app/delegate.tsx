@@ -3,7 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ItemPanel, PanelFacts, PanelSection } from "./itempanel";
 import {
-  anotherWeekAction, closeDelegateAction, draftNudgeForAction, dropDelegateAction, editDelegateAction, followUpAction,
+  anotherWeekAction, searchSourcesAction, closeDelegateAction, draftNudgeForAction, dropDelegateAction, editDelegateAction, followUpAction,
   openDelegateAction, sendDelegateAction, takeBackAction, waitLongerAction,
 } from "./actions";
 import type { PanelData, Person, Channel } from "@/lib/delegate";
@@ -46,6 +46,8 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
   const [copied, setCopied] = useState(false);
   const [swap, setSwap] = useState(false);
   const [paste, setPaste] = useState("");
+  const [results, setResults] = useState<{ source: string; label: string; items: { title: string; url: string; source: "notion" | "gmail" | "link"; detail: string | null }[] }[] | null>(null);
+  const [searching, startSearch] = useTransition();
 
   useEffect(() => {
     let live = true;
@@ -141,7 +143,7 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
           {who?.note ? <p className="ip-note">{who.note}</p> : null}
         </PanelSection>
 
-        {d.typed || d.found?.chosen ? (
+        {d.state === "draft" ? (
           <PanelSection label={d.found?.chosen ? `I found this to send ${who ? firstName(who.name) : "them"}` : "What goes with it"}
             aside={d.found?.chosen ? <button type="button" onClick={() => setSwap((x) => !x)}>{swap ? "Keep this one" : "Not this one"}</button> : null}>
             {d.found?.chosen ? (
@@ -150,7 +152,7 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
                 <span className="dg-ft"><b>{d.found.chosen.title}</b><span>{[d.found.chosen.detail, d.found.why].filter(Boolean).join(" · ")}</span></span>
               </a>
             ) : (
-              <p className="ip-note">I didn&apos;t find a page or email for this. Paste a link if one should go with it, or send it as is.</p>
+              <p className="ip-note">{d.typed ? "I didn't find a page or email for this. Search below, paste a link, or send it as is." : "Nothing extra goes with it. Search if a page or email should."}</p>
             )}
             {!d.found?.chosen || swap ? (
               <div className="dg-swap">
@@ -159,11 +161,27 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
                     <b>{o.title}</b><span>{[o.detail, o.skipped].filter(Boolean).join(" · ")}</span>
                   </button>
                 ))}
-                <div className="dg-other">
-                  <input placeholder="Paste a link" value={paste} onChange={(e) => setPaste(e.target.value)} />
-                  <button type="button" className="ghost" disabled={busy || !/^https?:\/\//.test(paste.trim())} onClick={() => { setSwap(false); setPaste(""); edit({ link: paste.trim() }); }}>Use</button>
+                <form className="dg-other" onSubmit={(e) => {
+                  e.preventDefault();
+                  const q = paste.trim();
+                  if (!q) return;
+                  if (/^https?:\/\//.test(q)) { setSwap(false); setPaste(""); setResults(null); edit({ link: q }); return; }
+                  startSearch(async () => { const r = await searchSourcesAction(q); if (r.ok) setResults(r.groups); else setErr(r.error); });
+                }}>
+                  <input placeholder="Search Notion and Gmail, or paste a link" value={paste} onChange={(e) => setPaste(e.target.value)} />
+                  <button type="submit" className="ghost" disabled={busy || searching || !paste.trim()}>{searching ? "Searching…" : /^https?:\/\//.test(paste.trim()) ? "Use" : "Search"}</button>
                   {d.found?.chosen ? <button type="button" className="ghost" disabled={busy} onClick={() => { setSwap(false); edit({ link: null }); }}>No link</button> : null}
-                </div>
+                </form>
+                {results ? results.map((g) => (
+                  <div key={g.source} className="dg-group">
+                    <span className="dg-gh">{g.label}{g.items.length ? ` · ${g.items.length}` : ""}</span>
+                    {g.items.length ? g.items.map((o) => (
+                      <button key={o.url} type="button" className="dg-alt" disabled={busy} onClick={() => { setSwap(false); setResults(null); setPaste(""); edit({ link: o.url, pick: o }); }}>
+                        <b>{o.title}</b>{o.detail ? <span>{o.detail}</span> : null}
+                      </button>
+                    )) : <span className="dg-none">{g.source === "notion" ? "Nothing Brief Me can see in Notion" : "No matches"}</span>}
+                  </div>
+                )) : null}
               </div>
             ) : d.found.others.length ? (
               <p className="ip-note">Also looked at {d.found.others.slice(0, 2).map((o) => `${o.title}${o.skipped ? ` (${o.skipped})` : ""}`).join(" and ")}.</p>

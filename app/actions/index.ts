@@ -844,7 +844,7 @@ export async function trackDelegateAction(loopId: string) {
   try { return await trackDelegate(loopId); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
 
-export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string; link?: string | null; nudge_auto?: number }) {
+export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string; link?: string | null; pick?: { title: string; url: string; source: "notion" | "gmail" | "link"; detail: string | null }; nudge_auto?: number }) {
   const { editDelegate } = await import("@/lib/delegate");
   try { return await editDelegate(id, e); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
@@ -877,6 +877,12 @@ export async function takeBackAction(id: string) {
 export async function draftNudgeForAction(id: string, style: "nudge" | "firmer" | "text" = "nudge") {
   const { draftNudgeFor } = await import("@/lib/delegate");
   try { return await draftNudgeFor(id, style); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** Search box in Hand to a person: Notion and Gmail results, grouped by source. Read only. */
+export async function searchSourcesAction(q: string) {
+  const { searchSources } = await import("@/lib/delegatefind");
+  try { return { ok: true as const, groups: await searchSources(q) }; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function anotherWeekAction(id: string) {

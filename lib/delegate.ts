@@ -122,7 +122,8 @@ async function draft(loopId: string, fixed?: Person | null, keep?: FoundSet | nu
   const g = await gatherSources(loopId);
   if (!g) throw new Error("That item is gone");
   const said = typedOf(g.loop.context as Record<string, unknown> | null);
-  const [cands, found] = await Promise.all([people(), keep !== undefined ? Promise.resolve(keep) : said ? findForAsk(said, fixed?.name ?? null) : Promise.resolve(null)]);
+  const about = said ?? [g.loop.title, (g.loop as { summary?: string | null }).summary].filter(Boolean).join(". ");
+  const [cands, found] = await Promise.all([people(), keep !== undefined ? Promise.resolve(keep) : findForAsk(about, fixed?.name ?? null).catch(() => null)]);
   const ctx = g.sources.filter((s) => s.on).map((s) => `## ${s.label}\n${clip(s.text, 5000)}`).join("\n\n");
   const pastRows = await sql()<{ person_name: string; title: string; state: string }[]>`
     select person_name, title, state from people_handoffs where user_id = ${USER_ID} and state <> 'draft' order by created_at desc limit 12`.catch(() => []);
@@ -215,7 +216,7 @@ export async function openDelegate(loopId: string): Promise<{ ok: true; data: Pa
 }
 
 /** Change who, the note, the channel or the check-back time. Picking a new person rewrites the note for them. */
-export async function editDelegate(id: string, e: { person?: Person; note?: string; channel?: Channel; quiet_at?: string; done_when?: string; link?: string | null; nudge_auto?: number }) {
+export async function editDelegate(id: string, e: { person?: Person; note?: string; channel?: Channel; quiet_at?: string; done_when?: string; link?: string | null; pick?: Found; nudge_auto?: number }) {
   const db = sql();
   const d = await get(id);
   // After it's out, only how Brief Me nudges can change ("Hold nudges").
@@ -237,8 +238,8 @@ export async function editDelegate(id: string, e: { person?: Person; note?: stri
   if (e.link !== undefined) {
     const cur = (await get(id))!;
     const f: FoundSet = cur.found ?? { chosen: null, why: null, others: [], subject: null };
-    const pick: Found | null = e.link === null ? null : f.others.find((o) => o.url === e.link) ?? linkFrom(e.link);
-    if (e.link !== null && !pick) return { ok: false as const, error: "That doesn't look like a link" };
+    const pick: Found | null = e.link === null ? null : e.pick && e.pick.url === e.link ? { title: e.pick.title.slice(0, 200), url: e.pick.url, source: e.pick.source, detail: e.pick.detail } : f.others.find((o) => o.url === e.link) ?? linkFrom(e.link);
+    if (e.link !== null && (!pick || !/^https?:\/\//i.test(pick.url))) return { ok: false as const, error: "That doesn't look like a link" };
     const others = [...(f.chosen ? [{ ...f.chosen, skipped: null }] : []), ...f.others].filter((o) => o.url !== pick?.url).slice(0, 4);
     const next: FoundSet = { ...f, chosen: pick, why: pick ? "You picked it" : null, others };
     await db`update people_handoffs set found = ${db.json(next as never)}, note = ${swapLink(cur.note, f.chosen, pick)} where id = ${id}`;

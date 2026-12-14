@@ -354,6 +354,12 @@ export async function setMode(formData: FormData) {
       const { setSuggestSmall } = await import("@/lib/modes");
       await setSuggestSmall(formData.get("suggest_small") === "on");
     }
+    // Started from Start here on home (Pa1I): remember the pick, so the check-in learns what you start with.
+    const startKey = String(formData.get("start_key") ?? "");
+    if (startKey) {
+      const { markStart } = await import("@/lib/starthere");
+      await markStart({ key: startKey, title: String(formData.get("work_title") ?? startKey), kind: String(formData.get("start_kind") ?? "task"), choice: "picked" }).catch(() => null);
+    }
     // Started from "What next" with a task already chosen.
     const workTitle = String(formData.get("work_title") ?? "").trim();
     if (mode === "focus" && workTitle) {
@@ -1154,4 +1160,13 @@ export async function setPersonPriority(name: string, email: string, priority: s
 export async function personThread(threadId: string, account: string | null) {
   const { loadThread } = await import("@/lib/original");
   try { return await loadThread(threadId, account, "last", false); } catch { return null; }
+}
+
+/** Start here (Pa1I): a pick was tapped, or skipped from the × menu. */
+export async function startMarkAction(p: { key: string; title: string; kind: string; choice: "picked" | "later" | "done" | "week" | "wrong"; note?: string | null; laterUntil?: string | null }) {
+  if (!["picked", "later", "done", "week", "wrong"].includes(p.choice)) return { ok: false };
+  const { markStart } = await import("@/lib/starthere");
+  await markStart(p);
+  if (p.choice !== "picked") revalidatePath("/");
+  return { ok: true };
 }

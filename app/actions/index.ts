@@ -1157,3 +1157,27 @@ export async function startMarkAction(p: { key: string; title: string; kind: str
   if (p.choice !== "picked") revalidatePath("/");
   return { ok: true };
 }
+
+// ---- Note something from Focus / Away (Paper Pb1K) ----------------------------------------------------------------
+
+export async function noteAction(p: { text: string; via: string; at: string | null; line: string | null }) {
+  const { saveNote } = await import("@/lib/notes");
+  const r = await saveNote(String(p.text ?? ""), String(p.via ?? "focus"), p.at ?? null, p.line ?? null);
+  return r.ok ? { ok: true as const, id: r.id, title: r.title } : { ok: false as const, error: r.error };
+}
+export async function noteWhenAction(id: string, at: string | null, line: string) {
+  const { setNoteWhen } = await import("@/lib/notes");
+  await setNoteWhen(id, at, line);
+  return { ok: true };
+}
+export async function noteUndoAction(id: string) {
+  const { undoNote } = await import("@/lib/notes");
+  await undoNote(id);
+  return { ok: true };
+}
+export async function noteBlockAction(id: string) {
+  const { noteToBlock } = await import("@/lib/notes");
+  const r = await noteToBlock(id);
+  revalidatePath("/");
+  return r;
+}

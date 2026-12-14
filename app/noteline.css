@@ -1,0 +1,36 @@
+/* Note something on Focus / Away (Paper Pb1K): one quiet line pinned near the bottom of the guard. */
+.nl{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(56px + env(safe-area-inset-bottom));z-index:2;width:min(520px,calc(100vw - 48px));display:flex;flex-direction:column;gap:12px;text-align:left;--nl-acc:#7FD6AD;transition:opacity .2s ease,filter .2s ease}
+.nl.m-away,.nl.m-vacation{--nl-acc:#F3CF7A}
+.guard.peeking .nl{opacity:0;filter:blur(8px);pointer-events:none}
+.guard.leaving .nl{opacity:0}
+.nl-row{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:0 0 10px;border-bottom:1px solid rgba(255,255,255,.1);font:400 15px/20px var(--sans, Inter, system-ui);color:rgba(255,255,255,.45)}
+.nl-idle{cursor:text}
+.nl-idle:hover{color:rgba(255,255,255,.7);border-bottom-color:rgba(255,255,255,.22)}
+.nl-idle .nl-t{flex:1}
+.nl kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;border:1px solid rgba(255,255,255,.18);border-radius:4px;font:400 11px/14px var(--mono, ui-monospace);color:rgba(255,255,255,.45)}
+.nl-p{flex-shrink:0}
+.nl-typing{border-bottom:1.5px solid var(--nl-acc);color:var(--nl-acc)}
+.nl-typing input{all:unset;flex:1;min-width:0;font:400 15px/20px var(--sans, Inter, system-ui);color:#fff;caret-color:var(--nl-acc)}
+.nl-typing input::placeholder{color:rgba(255,255,255,.4)}
+.nl-save{all:unset;cursor:pointer;font-size:13px;line-height:16px;color:rgba(255,255,255,.78);white-space:nowrap}
+.nl-save:disabled{opacity:.35;cursor:default}
+.nl-save:not(:disabled):hover{color:#fff}
+.nl-hint{margin:0;font-size:13px;line-height:18px;color:rgba(255,255,255,.45)}
+.nl-saved{color:rgba(255,255,255,.78)}
+.nl-saved svg{color:var(--nl-acc);flex-shrink:0}
+.nl-saved .nl-t{flex:1;min-width:0}
+.nl-a{all:unset;cursor:pointer;font-size:13px;line-height:16px;color:rgba(255,255,255,.78);white-space:nowrap}
+.nl-a.dim{color:rgba(255,255,255,.5)}
+.nl-a:hover{color:#fff}
+.nl-when{display:flex;flex-wrap:wrap;gap:8px;animation:fadein .18s ease}
+.nl-when button{all:unset;cursor:pointer;padding:7px 14px;border:1px solid rgba(255,255,255,.25);border-radius:999px;font-size:13px;line-height:16px;color:rgba(255,255,255,.8)}
+.nl-when button:hover{border-color:rgba(255,255,255,.5);color:#fff}
+.nl-when button.on{border:1.5px solid var(--nl-acc);color:var(--nl-acc);padding:6.5px 13.5px}
+/* Room for the line under the guard's content. */
+.guard:has(.nl) .g-in{padding-bottom:max(8vh,120px)}
+@media (max-width:640px){
+  .nl{bottom:calc(28px + env(safe-area-inset-bottom));width:calc(100vw - 48px)}
+  .nl kbd{display:none}
+  .nl-typing input{font-size:16px}
+  .nl-hint{font-size:12.5px}
+}

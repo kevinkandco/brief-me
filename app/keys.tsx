@@ -46,7 +46,7 @@ type Short = { label: string; k: string[]; group: "Move around" | "On an item" |
 export const SHORTCUTS: Short[] = [
   { group: "Move around", label: "Home", k: ["H"] },
   { group: "Move around", label: "Brief", k: ["B"] },
-  { group: "Move around", label: "Needs you", k: ["N"] },
+  { group: "Move around", label: "Needs you (in Focus or Away: note something)", k: ["N"] },
   { group: "Move around", label: "Waiting on others", k: ["⇧", "W"] },
   { group: "Move around", label: "Calendar", k: ["J"] },
   { group: "Move around", label: "Go through one by one", k: ["T"] },

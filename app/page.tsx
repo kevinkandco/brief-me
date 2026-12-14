@@ -15,6 +15,7 @@ import { Icon } from "./icons";
 import { BlockMenu, type ListTask, type ListFrom } from "./blockmenu";
 import { EventMenu, HeldRow, HiddenLine } from "./heldrow";
 import { ModeDock } from "./dock";
+import { StartHere } from "./starthere";
 import { briefName as briefNameOf, listenLength } from "@/lib/briefname";
 import { calendarDay, heldToday, startDueBlock, type DayRow } from "@/lib/blocks";
 import { clock as listTime, hm, hmFull } from "@/lib/day";
@@ -175,6 +176,25 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         : null;
 
   const homeClaude = await (await import("@/lib/claudenow")).claudeNow().catch(() => null);
+
+  // Start here (Paper Pa1I): two or three places to start, each with why and one button. Replaces the single card.
+  const { startPoints, freeLine } = await import("@/lib/starthere");
+  const freeEnd = free ? free.end : null;
+  const [{ focus: fdef }, startPicks] = await Promise.all([
+    (await import("@/lib/modes")).smartDefault(new Date(now)),
+    focusPicks(freeEnd ? Math.round((freeEnd - now) / 60_000) : null).catch(() => []),
+  ]);
+  const meet = nextMeeting ? { start: nextMeeting.start, title: nextMeeting.kind === "meeting" ? nextMeeting.title : "" } : null;
+  const points = await startPoints({
+    now, freeUntil: freeEnd, nextMeeting: meet, preps: todayPreps, claude: homeClaude, picks: startPicks, focusUntil: fdef.until,
+    brief: fresh && (!back || newer.length > 0) && brief ? { name: briefName, at: new Date(brief.created_at).toISOString(), n, listen } : null,
+    week: lookCard ? { range: lookCard.data.range, headline: lookCard.headline, minutes: listenMinutes(lookCard.spoken_text) } : null,
+  }).catch((e) => { console.error("start here", e); return []; });
+  // "After my calls": the first free stretch once the next run of meetings is over.
+  const afterCalls = nextMeeting ? rest.find((r) => r.kind === "suggest" && r.start > nextMeeting.start) : undefined;
+  const later = afterCalls
+    ? { label: "After my calls", sub: `Comes back at ${hmFull(afterCalls.start)}`, at: new Date(afterCalls.start).toISOString() }
+    : { label: "Later today", sub: "Comes back in 3 hours", at: null };
   return (
     <main className="shell home2">
       <Nav on="today" profile={profile} score={score} counts={{ needs: n, waiting: waitingRows.length, next: nextMeeting ? listTime(nextMeeting.start) : null }} />
@@ -191,8 +211,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : null}
         {homeClaude ? <ClaudeInPlace now={homeClaude} where="home" /> : null}
 
-        {/* The one next step: the only dark card on the page. */}
-        {next ? (
+        {/* Start here, or else the one next step: the only dark card on the page. */}
+        {points.length ? <StartHere points={points} free={freeLine(now, freeEnd, meet)} later={later} /> : next ? (
           <Link className="h2-next" href={next.href}>
             <span className="e">{next.eyebrow}</span>
             <span className="t">{next.title}</span>

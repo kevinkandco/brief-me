@@ -1356,22 +1356,11 @@ html[data-theme=dark] .tri-pop{box-shadow:0 18px 40px rgb(0 0 0 / 45%)}
 .act-link small{font-size:12px;color:var(--mute)}
 .act-link i{font-style:normal;padding:7px 12px;border-radius:999px;background:var(--green);color:var(--bg);font-size:13px;font-weight:600;white-space:nowrap}
 .act-link:hover i{filter:brightness(1.1)}
-.orig{margin:0;display:flex;flex-direction:column;gap:8px;padding:14px 16px;border-radius:12px;background:var(--mint2);border:1px solid var(--line)}
-.orig.loading span{font-size:13px;color:var(--faint)}
-.orig figcaption{display:flex;justify-content:space-between;gap:10px;font-size:13px}
-.orig figcaption b{font-weight:600;color:var(--sub)}
-.orig figcaption span{color:var(--faint);white-space:nowrap}
-.orig-t{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:21px;color:var(--sub);max-height:126px;overflow:hidden;-webkit-mask-image:linear-gradient(#000 60%,transparent)}
-.orig-t.full{max-height:none;-webkit-mask-image:none}
-.orig-f{display:flex;justify-content:space-between;align-items:center;font-size:12.5px}
-.orig-f button{all:unset;cursor:pointer;font-weight:600;color:var(--green)}
-.orig-f a{color:var(--faint);text-decoration:none}
-.orig-f a:hover{color:var(--mute)}
 .tri-left{list-style:none;margin:0;padding:0;width:100%;border:1px solid var(--line);border-radius:12px}
 .tri-left li{display:flex;justify-content:space-between;gap:10px;padding:10px 14px;font-size:14px;color:var(--sub)}
 .tri-left li+li{border-top:1px solid var(--line)}
 .tri-left small{font-size:12px;color:var(--faint)}
-.need .more .orig,.need .more .act-link{margin-top:4px}
+.need .more .act-link{margin-top:4px}
 
 /* Calm home, simpler (Paper "Calm home, simpler (Dec 8)"): one next step, faint footer, away line, record at the bottom */
 .awayline{width:100%;margin-top:4px;text-align:center}
@@ -2116,3 +2105,5 @@ html[data-theme=dark] .h2-next{background:#1C1E21;border:1px solid rgba(255,255,
 .lr.cal-shown{box-shadow:inset 2px 0 0 0 transparent;border-left:2px dashed var(--line2)}
 .lr.cal-shown .lr-text,.lr.cal-shown .lr-when,.lr.cal-shown .lr-time{opacity:.6}
 .lr.cal-shown .lr-text b{font-weight:400}
+/* Triage shows the email the way the item panel does (PanelEmail). Keep the panel's own small note size. */
+.tri-card .ip-note{font-size:12px;line-height:16px;color:var(--faint)}

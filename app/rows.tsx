@@ -731,41 +731,6 @@ function DismissMenu({ it, onPick, onClose }: { it: RowItem; onPick: (action: "d
   );
 }
 
-/** The original email, read here instead of in Gmail, with any action link (pay, sign, RSVP) as a button. */
-function Original({ it }: { it: RowItem }) {
-  const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
-  const [full, setFull] = useState(false);
-  useEffect(() => {
-    if (it.source !== "gmail") return;
-    let on = true;
-    original(it.id).then((r) => { if (on) setO(r); }).catch(() => { if (on) setO(null); });
-    return () => { on = false; };
-  }, [it.id, it.source]);
-  if (it.source !== "gmail") return null;
-  if (o === undefined) return <div className="orig loading" aria-busy="true"><span>Loading the email…</span></div>;
-  if (!o) return null;
-  const long = o.text.length > 420 || o.text.split("\n").length > 7;
-  const date = o.date ? new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
-  return (
-    <>
-      {o.actions.map((a) => (
-        <a key={a.url} className="act-link" href={a.url} target="_blank" rel="noreferrer noopener">
-          <span><b>{a.label}</b><small>From the email · {a.host}</small></span>
-          <i>Open ↗</i>
-        </a>
-      ))}
-      <figure className="orig">
-        <figcaption><b>{o.from}</b><span>{date}</span></figcaption>
-        <div className={`orig-t ${full || !long ? "full" : ""}`}>{o.text || "(No text in this email.)"}</div>
-        <div className="orig-f">
-          {long ? <button type="button" onClick={() => setFull((v) => !v)}>{full ? "Show less" : "Show full email"}</button> : <span />}
-          {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">Open in Gmail ↗</a> : null}
-        </div>
-      </figure>
-    </>
-  );
-}
-
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
 /** A sign-in email: the code to copy or the link to sign in with, first, and whether it still works. */
@@ -1125,7 +1090,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 {cur.why ? <p className="why">{cur.why}</p> : null}
               </>
             )}
-            <Original it={cur} />
+            <PanelEmail it={cur} />
             <Card it={cur} />
             <MacAsk it={cur} />
             <Linked it={cur} />

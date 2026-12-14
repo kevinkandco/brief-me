@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { EventFromQuery } from "./eventpanel";
 import { BlockFromQuery } from "./blockpanel";
 import { panelBlocks } from "@/lib/blockpanel";
@@ -185,7 +185,11 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     focusPicks(freeEnd ? Math.round((freeEnd - now) / 60_000) : null).catch(() => []),
   ]);
   const meet = nextMeeting ? { start: nextMeeting.start, title: nextMeeting.kind === "meeting" ? nextMeeting.title : "" } : null;
+  // Notes from Focus and Away (Paper Pb1K): the ones whose time has come lead Start here, timed ones sit in Rest of today.
+  const { openNotes, splitNotes } = await import("@/lib/notes");
+  const { due: dueNotes, later: laterNotes } = splitNotes(await openNotes().catch(() => []), now);
   const points = await startPoints({
+    notes: dueNotes,
     now, freeUntil: freeEnd, nextMeeting: meet, preps: todayPreps, claude: homeClaude, picks: startPicks, focusUntil: fdef.until,
     brief: fresh && (!back || newer.length > 0) && brief ? { name: briefName, at: new Date(brief.created_at).toISOString(), n, listen } : null,
     week: lookCard ? { range: lookCard.data.range, headline: lookCard.headline, minutes: listenMinutes(lookCard.spoken_text) } : null,
@@ -238,11 +242,11 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
           </form>
         )}
 
-        {rest.length ? (
+        {rest.length || laterNotes.length ? (
           <section className="h2-rest" aria-label="Rest of today">
             <div className="lg-h"><span>Rest of today</span><Link className="lg-r" href="/calendar">Calendar ›</Link></div>
             <ul>
-              {rest.map((r, i) => r.kind === "block" ? (
+              {rest.map((r, i) => <Fragment key={`f-${r.kind}-${r.start}`}>{laterNotes.filter((x) => x.when!.getTime() <= r.start && (i === 0 || x.when!.getTime() > rest[i - 1].start)).map((x) => <NoteRow key={x.id} n={x} />)}{r.kind === "block" ? (
                 <HeldRow key={`block-${r.held.id}`} time={listTime(r.start)} canWrite={!!day?.canWrite} tasks={listTasks} from={listFrom}
                   roomEnd={rest.slice(i + 1).find((x) => x.kind !== "suggest" && !(x.kind === "meeting" && x.free))?.start ?? r.end}
                   on={false} h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
@@ -259,7 +263,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                   {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} hands={hands} /> : <span className="dur">{dur(r.start, r.end)}</span>}
                   {r.kind === "meeting" ? <EventMenu title={r.title} start={r.start} free={!!r.free} every={false} /> : null}
                 </li>
-              ))}
+              )}</Fragment>)}
+              {laterNotes.filter((x) => !rest.length || x.when!.getTime() > rest[rest.length - 1].start).map((x) => <NoteRow key={x.id} n={x} />)}
             </ul>
             <HiddenLine hidden={(day?.hidden ?? []).filter((x) => x.start > now - 3 * 3600_000)} />
             {day?.tomorrowLine && !day.shape ? <p className="h2-tom">{day.tomorrowLine}</p> : null}
@@ -273,5 +278,19 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(rest, null)} shared={{ done: [], heldSoFar: null, hands, tasks: listTasks, from: listFrom, canWrite: !!day?.canWrite }} /></Suspense>
       <Suspense fallback={null}><EventFromQuery preps={todayPreps} events={rest.flatMap((r) => (r.kind === "meeting" ? [{ key: evKey(r), title: r.title, start: r.start, end: r.end, location: r.location, people: r.people, detail: r.detail }] : []))} /></Suspense>
     </main>
+  );
+}
+
+/** A note you set for later today, in Rest of today (Paper Pb1K F). */
+function NoteRow({ n }: { n: import("@/lib/notes").Noted }) {
+  const VIA: Record<string, string> = { focus: "Focus", away: "Away", offline: "Away" };
+  const before = n.line?.match(/before (?:your )?(.+?)\.?$/i)?.[1];
+  return (
+    <li className="h2-r k-note">
+      <span className="tm">{listTime(n.when!.getTime())}</span>
+      <span className="ty"><Icon name="pin" size={14} /></span>
+      <span className="tx"><b>{n.title}</b><span className="n"> · you noted it{VIA[n.via] ? ` in ${VIA[n.via]}` : ""}{before ? `, before ${before}` : ""}</span></span>
+      <span className="dur">noted</span>
+    </li>
   );
 }

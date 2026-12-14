@@ -18,7 +18,7 @@ import type { Pick } from "./modes";
  * Needs you items stay in triage. Only Where to focus picks from the check-in come from the loops.
  */
 
-export type StartKind = "prep" | "claude" | "resume" | "goal" | "focus" | "task" | "brief" | "week";
+export type StartKind = "prep" | "claude" | "resume" | "goal" | "focus" | "task" | "brief" | "week" | "noted";
 export type StartAction =
   | { type: "focus"; label: string; untilIso: string; title: string; key: string; source: string | null; url: string | null }
   | { type: "link"; label: string; href: string }
@@ -112,6 +112,8 @@ export type StartInput = {
   week: { range: string; headline: string; minutes: number } | null;
   /** End for "Focus till X" (lib/modes smartDefault): 10 min before the next call, at most 90 min. */
   focusUntil: Date;
+  /** Notes you made in Focus or Away (lib/notes) whose time has come, newest first. */
+  notes?: import("./notes").Noted[];
 };
 
 /** The 2 or 3 starting points for right now, best first. */
@@ -151,6 +153,21 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
       score: c.kind === "question" ? 1 : waiting ? 1.5 : 4,
     });
     if (out.filter((x) => x.kind === "claude").length >= 2) break;
+  }
+
+  // Something you noted in Focus or Away whose time has come (Paper Pb1K F): it comes back here, not in your task tool.
+  if (inp.notes?.length) {
+    const { notedEyebrow, notedReason, notedChips } = await import("./notes");
+    for (const n of inp.notes.slice(0, 2)) {
+      const key = `loop:${n.id}`;
+      const timed = !!n.when;
+      out.push({
+        key, kind: "noted", eyebrow: notedEyebrow(n, now).toUpperCase(), title: n.title, reason: notedReason(n), chips: notedChips(n),
+        action: canFocus ? focusAct({ title: n.title, key, source: n.filed, url: null }) : { type: "link", label: "Open it", href: `/triage?item=${n.id}` },
+        task: { key, title: n.title, source: n.filed, url: null, minutes: null },
+        score: timed ? 0.8 : 1.6,
+      });
+    }
   }
 
   // Where you left off.

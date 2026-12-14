@@ -208,3 +208,13 @@ export async function workingDone(key?: string | null) {
   await db`update away_sessions set working = ${db.json({ ...value, cleared: true } as never)}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }
+/** A note from Focus that you chose to do in this block: it joins Yours like a task you typed, without switching to it. */
+export async function addOwn(title: string) {
+  const prev = await getWorking();
+  const owns = [...(prev?.owns ?? [])];
+  if (!owns.includes(title)) owns.push(title);
+  const value = prev ? { ...prev, owns } : { title: "", none: false, at: new Date().toISOString(), done: [], owns };
+  const db = sql();
+  await db`update away_sessions set working = ${db.json(value as never)}
+           where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
+}

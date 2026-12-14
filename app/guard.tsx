@@ -16,6 +16,7 @@ import { ClaudeInPlace } from "./claudenow";
 import { claudeSentence, type ClaudeNow } from "@/lib/claudeline";
 import { EndFocusSplit, type KeepOffer } from "./endfocus";
 import { GRACE_CAP_MIN, graceMinutes, TimesUp } from "./timesup";
+import { NoteLine, useNotedCount } from "./noteline";
 
 const TITLE: Record<string, string> = { focus: "You're in focus", away: "You're away", offline: "You're away", vacation: "Enjoy the time off" };
 const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online now", vacation: "End vacation now" };
@@ -77,6 +78,8 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
   const timer = !focus ? (left != null && left < 24 * 3600e3 ? fmt(left) : span(left != null ? left : now - new Date(startedAt).getTime())) : focus && left != null ? fmt(left) : focus ? span(now - new Date(startedAt).getTime()) : timed ? `Until ${untilLabel}` : span(now - new Date(startedAt).getTime());
   const label = mode === "focus" && left != null ? `Focus · ${fmt(left)} left` : timed ? `Away · back at ${untilLabel}` : mode === "vacation" && untilLabel ? `Vacation · until ${untilLabel}` : `${({ focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away"} · ${span(now - new Date(startedAt).getTime())}`;
   const night = (mode === "away" || mode === "offline") && evening;
+  const [noted, bumpNoted] = useNotedCount(startedAt);
+  const andNoted = noted ? ` and you noted ${noted}` : "";
   const waitFor = mode === "focus" ? (until ? untilLabel! : "focus ends") : (mode === "offline" || mode === "away") && untilLabel ? untilLabel : "you're back";
   return (
     <div className={`guard m-${mode}${stage !== "idle" ? " peeking" : ""}${leaving ? " leaving" : ""}`}>
@@ -136,9 +139,10 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
           ) : null}
         </div>}
         {asking ? null : focus
-          ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
-          : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
+          ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}{andNoted}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
+          : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}${andNoted}. ` : noted ? `You noted ${noted}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
       </div>
+      {mode !== "vacation" && !asking ? <NoteLine mode={mode} until={until} evening={evening} meetings={meetings} onCount={bumpNoted} /> : null}
       {stage === "idle" ? <CalendarPeek meetings={meetings} /> : null}
       <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} small={(mode === "away" || mode === "offline") && small.length ? small[0].title : null} claude={cnow ? claudeSentence(cnow) : null} />
     </div>

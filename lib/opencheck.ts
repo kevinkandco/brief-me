@@ -227,9 +227,16 @@ async function fireRunner(text: string): Promise<boolean> {
 
 export async function fireAgent(dispatchId: string): Promise<boolean> {
   if (!/^[0-9a-f-]{36}$/.test(dispatchId)) return false;
-  const [d] = await sql()<{ repo: string | null; env: string | null; reads: string[] | null }[]>`
-    select repo, plan->'place'->>'env_id' as env, plan->'place'->'reads' as reads from dispatches where id = ${dispatchId} and user_id = ${USER_ID} and status = 'queued'`;
+  const [d] = await sql()<{ repo: string | null; env: string | null; reads: string[] | null; runs: string | null; machine: string | null }[]>`
+    select repo, plan->'place'->>'env_id' as env, plan->'place'->'reads' as reads, plan->'place'->>'runs' as runs, plan->'place'->>'machine_id' as machine from dispatches where id = ${dispatchId} and user_id = ${USER_ID} and status = 'queued'`;
   if (!d) return false;
+  // A project set to run on one of Kevin's Macs: the Brief Me app there picks it up (lib/macjobs.ts). If that Mac is
+  // off and the project says "use the cloud", it was switched to the cloud and starts below like any other job.
+  if (d.runs === "mac" && d.machine) {
+    const { routeMacJob } = await import("./macjobs");
+    if ((await routeMacJob(dispatchId)) === "mac") return true;
+    return fireAgent(dispatchId); // switched to the cloud: no machine any more
+  }
   const db = "Supabase execute_sql on project gcbikjlggrfbhltnnaoz";
   if (!d.repo && canRunner()) {
     const claim = `Claim it (${db}): update dispatches set status='running', started_at=now(), progress=null where id='${dispatchId}' and user_id='me' and status='queued' returning task; If no row comes back, another run has it: stop here.`;

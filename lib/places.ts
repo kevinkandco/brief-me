@@ -1,5 +1,5 @@
 import { getIntegration, saveIntegration } from "./realtime";
-import { folderOf, type Env, type Place, type Places, type PlaceUse } from "./placeline";
+import { baseName, folderOf, type Env, type Machine, type Place, type Places, type PlaceUse } from "./placeline";
 export * from "./placeline";
 
 /**
@@ -11,7 +11,11 @@ export * from "./placeline";
  * first project whose words match the task's project/channel, topic or title. Anything that matches nothing
  * runs in the plain cloud and only opens a repo the item itself links to. Stored in integrations
  * ('claude_places'), so there's no migration. The check-in reports the environments and connectors it can see
- * (MCP places_seen), which is where the Mac folder and connector choices come from.
+ * (MCP places_seen), which is where the connector choices come from.
+ *
+ * Dec 14 (Paper "Run on your Mac" Pb1J): a project can also run on one of Kevin's Macs (runs "mac" + machine +
+ * folder), where the Brief Me app runs Claude Code itself with his own sign-in, plus a model (Sonnet or Opus) and
+ * what to do when that Mac is off (wait, or use the cloud). Macs report themselves in integrations 'claude_machines'.
  */
 
 export const SEED: Place[] = [
@@ -20,8 +24,11 @@ export const SEED: Place[] = [
 ];
 
 export async function getPlaces(): Promise<Places> {
-  const saved = await getIntegration<Places>("claude_places").catch(() => null);
-  return { projects: saved?.projects?.length ? saved.projects : SEED, seen: saved?.seen ?? null };
+  const [saved, macs] = await Promise.all([
+    getIntegration<Places>("claude_places").catch(() => null),
+    getIntegration<{ machines?: Machine[] }>("claude_machines").catch(() => null),
+  ]);
+  return { projects: saved?.projects?.length ? saved.projects : SEED, seen: saved?.seen ?? null, machines: macs?.machines ?? [] };
 }
 
 export async function savePlaces(projects: Place[]) {
@@ -32,6 +39,10 @@ export async function savePlaces(projects: Place[]) {
     runs: p.runs || "cloud",
     repo: p.repo && /^[\w.-]+\/[\w.-]+$/.test(p.repo.trim()) ? p.repo.trim() : null,
     reads: Array.isArray(p.reads) ? p.reads.map(String).slice(0, 30) : null,
+    machine: p.runs === "mac" && p.machine ? String(p.machine).slice(0, 60) : null,
+    folder: p.runs === "mac" && p.folder?.trim() ? p.folder.trim().slice(0, 300) : null,
+    model: p.model === "opus" ? "opus" as const : "sonnet" as const,
+    offline: p.offline === "cloud" ? "cloud" as const : "wait" as const,
   }));
   await saveIntegration("claude_places", { projects: clean });
   return clean;
@@ -58,18 +69,29 @@ export function matchPlace(places: Place[], item: { project?: string | null; top
   return null;
 }
 
-export function useOf(p: Place | null, envs: Env[] | undefined, linked: string | null, from?: PlaceUse["from"]): PlaceUse {
-  if (!p) return { id: null, name: "Not in a project", runs: "cloud", env_id: cloudEnv(envs), env_name: null, repo: linked, reads: null, from: from ?? "default" };
-  const env = p.runs === "cloud" ? null : envs?.find((e) => e.id === p.runs) ?? null;
+export function useOf(p: Place | null, envs: Env[] | undefined, linked: string | null, from?: PlaceUse["from"], machines?: Machine[]): PlaceUse {
+  if (!p) return { id: null, name: "Not in a project", runs: "cloud", env_id: cloudEnv(envs), env_name: null, repo: linked, reads: null, from: from ?? "default", model: "sonnet" };
+  const model = p.model === "opus" ? "opus" : "sonnet";
+  if (p.runs === "mac") {
+    // A Mac running the Brief Me app: it picks the job up itself (lib/macjobs.ts), so there's no environment.
+    const m = machines?.find((x) => x.id === p.machine) ?? null;
+    if (m && p.folder) {
+      return {
+        id: p.id, name: p.name, runs: "mac", env_id: null, env_name: baseName(p.folder), repo: p.repo, reads: p.reads, from: from ?? "project",
+        machine_id: m.id, machine_name: m.name, folder: p.folder, model, offline: p.offline === "cloud" ? "cloud" : "wait",
+      };
+    }
+  }
+  const env = p.runs === "cloud" || p.runs === "mac" ? null : envs?.find((e) => e.id === p.runs) ?? null;
   return {
     id: p.id, name: p.name, runs: env ? "mac" : "cloud", env_id: env?.id ?? cloudEnv(envs), env_name: env ? folderOf(env) : null,
-    repo: p.repo, reads: p.reads, from: from ?? "project",
+    repo: p.repo, reads: p.reads, from: from ?? "project", model,
   };
 }
 const cloudEnv = (envs: Env[] | undefined) => envs?.find((e) => e.kind === "anthropic_cloud")?.id ?? null;
 
 export async function placeFor(item: { project?: string | null; topic?: string | null; title?: string | null }, linkedRepo: string | null): Promise<PlaceUse> {
-  const { projects, seen } = await getPlaces();
-  return useOf(matchPlace(projects, item), seen?.envs, linkedRepo);
+  const { projects, seen, machines } = await getPlaces();
+  return useOf(matchPlace(projects, item), seen?.envs, linkedRepo, undefined, machines);
 }
 

@@ -486,9 +486,22 @@ export async function planHandoffAction(loopId: string) {
   return planHandoff(loopId);
 }
 
-export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean }) {
+export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean; runs?: string; folder?: string; model?: "sonnet" | "opus" }) {
   const { editHandoff } = await import("@/lib/handoff");
   return editHandoff(id, edit);
+}
+
+/** A hand-off waiting for an off Mac: run it on the other Mac, or in the cloud, instead. */
+export async function moveMacJobAction(id: string, to: string) {
+  const { moveTo } = await import("@/lib/macjobs");
+  const r = await moveTo(id, to);
+  if (r.ok) {
+    const { fireAgent } = await import("@/lib/opencheck");
+    await fireAgent(id).catch(() => false);
+  }
+  revalidatePath("/");
+  revalidatePath("/brief");
+  return r;
 }
 
 export async function startHandoffAction(id: string) {

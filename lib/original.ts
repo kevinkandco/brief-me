@@ -59,7 +59,8 @@ function htmlToText(html: string) {
 
 /** Drop quoted earlier replies and signatures-of-the-thread so the message reads cleanly. */
 function tidy(text: string) {
-  const lines = text.replace(/\r/g, "").split("\n");
+  // Some senders put a literal "\n" in their plain text (Amazon Pharmacy, Dec 14); read it as a line break.
+  const lines = text.replace(/\r/g, "").replace(/\\n/g, "\n").split("\n");
   const cut = lines.findIndex((l) => /^On .{4,80} wrote:$/.test(l.trim()) || /^-{2,}\s*Original Message/i.test(l.trim()) || /^>/.test(l));
   const kept = (cut > 0 ? lines.slice(0, cut) : lines).map((l) => l.replace(/[ \t]+/g, " ").trimEnd());
   return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 6000);

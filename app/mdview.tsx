@@ -49,10 +49,12 @@ function blocks(src: string): ReactNode[] {
       for (i += 2; i < lines.length && lines[i].trim().startsWith("|"); i++) body.push(row(lines[i]));
       i--;
       out.push(
-        <div className="md-tw" key={k++}>
+        // Wide tables (4+ columns) turn into one card per row when the panel is narrow (phone, docked panel),
+        // each cell labelled with its column name. Narrow tables stay tables and scroll sideways if they must.
+        <div className={head.length > 3 ? "md-tw md-wide" : "md-tw"} key={k++}>
           <table>
             <thead><tr>{head.map((c, j) => <th key={j}>{inline(c)}</th>)}</tr></thead>
-            <tbody>{body.map((r, a) => <tr key={a}>{head.map((_, j) => <td key={j}>{inline(r[j] ?? "")}</td>)}</tr>)}</tbody>
+            <tbody>{body.map((r, a) => <tr key={a}>{head.map((h, j) => <td key={j} data-label={plain(h)} className={(r[j] ?? "").trim() ? undefined : "md-nil"}><span>{inline(r[j] ?? "")}</span></td>)}</tr>)}</tbody>
           </table>
         </div>,
       );
@@ -168,4 +170,9 @@ function inline(src: string): ReactNode[] {
 function link(href: string, label: ReactNode) {
   const safe = /^(https?:|mailto:)/i.test(href) ? href : null;
   return safe ? <a href={safe} target="_blank" rel="noreferrer">{label}</a> : <>{label}</>;
+}
+
+/** A header cell's text without Markdown marks, for the card labels. */
+function plain(s: string) {
+  return s.replace(/<[^>]+>/g, "").replace(/[*_`~]/g, "").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").trim();
 }

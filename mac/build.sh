@@ -6,7 +6,7 @@ APP="Brief Me.app"
 rm -rf "$APP" && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # One module: top-level code is only allowed in main.swift, so join the sources into it.
 SRC="$(mktemp -d)/main.swift"
-cat Agents.swift Presence.swift BriefMe.swift > "$SRC"
+cat Agents.swift Presence.swift MacJobs.swift BriefMe.swift > "$SRC"
 # Pin the minimum macOS. Without -target, swiftc uses the build machine's macOS (26 on GitHub's runners),
 # and older Macs refuse to open the app. Build Apple silicon + Intel and join them into one universal app.
 MIN_MACOS=13.0

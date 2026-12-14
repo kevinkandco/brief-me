@@ -12,7 +12,7 @@ import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { setItemGoal } from "./actions";
 import { Markdown } from "./mdview";
-import { agentResult, answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { agentResult, answerClaudeCode, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
 import { PersonName } from "./person";
@@ -69,7 +69,7 @@ export type RowItem = {
   dispatch?: {
     id: string; status: string; agent: string; result: string | null; result_url: string | null; user_part: string | null; session_url: string | null; started_by: string;
     /** The hand-off as Kevin saw it before tapping (lib/handoff.ts). Older dispatches have none. */
-    plan?: { title: string; doing: string; steps: string[]; with: string | null } | null; progress?: string | null; steps_done?: number | null; started_at?: string | null;
+    plan?: { title: string; doing: string; steps: string[]; with: string | null; mac?: { name: string; folder: string | null; waiting: boolean; alt: { id: string; name: string } | null } | null } | null; progress?: string | null; steps_done?: number | null; started_at?: string | null;
   } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
@@ -613,10 +613,16 @@ function BackNow({ it }: { it: RowItem }) {
 function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: string) => void; onOpen: () => void; onRead?: () => void }) {
   const d = it.dispatch;
   const [state, setState] = useState<string | null>(null);
+  const [moving, startMove] = useTransition();
   const [, start] = useTransition();
   if (!d || state === "gone") return null;
   const who = AGENT[d.agent] ?? "An agent";
   const plan = d.plan;
+  const mac = plan?.mac ?? null;
+  const move = (to: string) => startMove(async () => {
+    const r = await moveMacJobAction(d.id, to);
+    onDone(r.ok ? (r.where === "cloud" ? "Moved to the cloud. It starts in a minute." : `Moved to your ${r.where}.`) : "It already started");
+  });
   const verdict = (v: "accepted" | "edited" | "rejected" | "cancelled", msg: string) => {
     setState("gone"); onDone(msg);
     start(async () => { await reviewAgentWork(d.id, v); });
@@ -641,11 +647,19 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
         <p className="agent-line"><span className="agent-dot" />{plan ? `${who} is ${plan.doing.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}.` : `${who} is on it.`}</p>
         {d.progress ? <p className="agent-sub">{d.progress}{step ? ` · ${step}` : ""}</p> : null}
         <p className="agent-meta">
-          {d.status === "queued" ? "Starting in a minute or two" : at ? `Started ${at}` : "Started"}
+          {mac?.waiting ? `Starts when your ${mac.name} is on` : d.status === "queued" ? (mac ? `Starting on ${mac.name}` : "Starting in a minute or two") : at ? `Started ${at}${mac ? ` on ${mac.name}${mac.folder ? ` · ${mac.folder}` : ""}` : ""}` : "Started"}
           {plan?.with ? ` · ${plan.with}` : ""}
           {d.session_url ? <> · <a href={d.session_url} target="_blank" rel="noreferrer">watch ↗</a></> : null}
           {gave ? <> · {gave}</> : null}
         </p>
+        {mac?.waiting && d.status === "queued" ? (
+          <p className="agent-meta">
+            <button type="button" className="link" disabled={moving} onClick={() => move(mac.alt?.id ?? "cloud")}>
+              {moving ? "Moving…" : mac.alt ? `Run it on ${mac.alt.name} instead` : "Run it in the cloud instead"}
+            </button>
+            {mac.alt ? null : " · the cloud can't see files on your Mac"}
+          </p>
+        ) : null}
         <p className="agent-meta">The result comes back in your next brief. No ping.</p>
       </div>
     );

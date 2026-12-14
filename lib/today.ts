@@ -122,7 +122,7 @@ export async function loadToday() {
   for (const it of all) {
     const d = disp.get(it.id);
     if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by,
-      plan: d.plan ? { title: d.plan.title, doing: d.plan.doing, steps: d.plan.steps, with: sourcesPhrase(d.plan) } : null, progress: d.progress ?? null, steps_done: d.steps_done ?? null,
+      plan: d.plan ? { title: d.plan.title, doing: d.plan.doing, steps: d.plan.steps, with: sourcesPhrase(d.plan), mac: macWhere(d.plan.place) } : null, progress: d.progress ?? null, steps_done: d.steps_done ?? null,
       started_at: d.started_at ? new Date(d.started_at).toISOString() : null };
   }
   // One row per topic: the most urgent item leads, the rest ride along as connected sources. Only when
@@ -233,4 +233,11 @@ async function mergedPulls(items: RowItem[]): Promise<Map<string, string>> {
     if (hit.state !== "open") out.set(id, `PR ${m[3]} ${hit.state}`);
   }));
   return out;
+}
+
+/** Which Mac a hand-off runs on, for the row (Paper Pb1J C): "Mac Studio · sound", and whether it's waiting for that Mac. */
+function macWhere(p: import("./placeline").PlaceUse | null | undefined) {
+  if (!p || p.runs !== "mac" || !p.machine_id) return null;
+  const name = p.machine_name ? p.machine_name.replace(/^.+?[’']s\s+/, "") : "Mac";
+  return { name, folder: p.folder ? p.folder.split("/").pop() ?? null : null, waiting: !!p.waiting, alt: p.waiting?.alt ?? null };
 }

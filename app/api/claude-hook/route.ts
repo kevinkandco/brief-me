@@ -4,6 +4,7 @@ import { sql } from "@/lib/db";
 import { ingestHook, settleHeld, type HookEvent } from "@/lib/claudehook";
 import { awayLive, draftClaudeReply, MAC_HOLD_MS, waitForMacAnswer } from "@/lib/claudeanswer";
 import { keepGoingNote } from "@/lib/claudewait";
+import { isJobSession } from "@/lib/macjobs";
 
 export const dynamic = "force-dynamic";
 // A held hook waits up to MAC_HOLD_MS (275s) for Kevin's tap.
@@ -26,6 +27,8 @@ export async function POST(req: NextRequest) {
   const body = (await req.json().catch(() => null)) as HookEvent | null;
   const agent = new URL(req.url).searchParams.get("agent") === "codex" ? "codex" : "claude";
   if (!body) return NextResponse.json({});
+  // A hand-off the Brief Me app is running on this Mac (lib/macjobs.ts) reports through the app, not as a new item.
+  if (agent === "claude" && (await isJobSession(body.session_id).catch(() => false))) return NextResponse.json({});
 
   // Hooks from the Dec 11 Mac app (x-bm-v 2) come with a background waiter for questions (lib/claudewait.ts),
   // so a question never holds this request: Kevin can reply hours later. Permission requests still hold.

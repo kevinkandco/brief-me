@@ -17,3 +17,29 @@
 .wl-state{font:500 10.5px/14px var(--mono);letter-spacing:.1em;text-transform:uppercase;margin-right:8px;color:var(--mute)}
 .wl-state.done{color:var(--green)}
 .wl-state.asked,.wl-state.quiet{color:var(--hi,#C5590F)}
+/* What goes with a typed hand-off (Paper Pb1L A) */
+.dg-found{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--ring);border-radius:12px;background:var(--mint2);text-decoration:none;color:inherit}
+.dg-found:hover{border-color:var(--green)}
+.dg-src{flex-shrink:0;width:28px;height:28px;border-radius:6px;display:flex;align-items:center;justify-content:center;font:700 15px/1 Georgia,serif;background:var(--ink);color:var(--bg)}
+.dg-src.gmail,.dg-src.link{font:600 13px/1 inherit;background:var(--line2);color:var(--ink)}
+.dg-ft{display:flex;flex-direction:column;gap:3px;min-width:0}
+.dg-ft b{font-size:15px;line-height:20px;font-weight:500;color:var(--ink)}
+.dg-ft span{font-size:12.5px;line-height:17px;color:var(--mute)}
+.dg-swap{display:flex;flex-direction:column;gap:6px}
+.dg-alt{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;padding:9px 12px;border:1px solid var(--line2);border-radius:10px}
+.dg-alt:hover{background:var(--mint2)}
+.dg-alt b{font-size:14px;font-weight:500;color:var(--ink)}
+.dg-alt span{font-size:12.5px;color:var(--mute)}
+.dg-warn{margin:0;padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--away) 10%,transparent);font-size:13px;line-height:19px;color:var(--sub)}
+.dg-warn a{color:var(--ink)}
+/* Quiet after nudges: what now (Paper Pb1L C) */
+.dg-opts{display:flex;flex-direction:column}
+.dg-opt{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:3px;padding:11px 0;border-bottom:1px solid var(--line)}
+.dg-opt.top{padding:12px 14px;margin-bottom:4px;border:1px solid var(--ring);border-radius:12px;background:var(--mint2)}
+.dg-opt:hover b{color:var(--green)}
+.dg-opt b{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:500;color:var(--ink)}
+.dg-opt em{font-style:normal;font-size:12px;font-weight:400;color:var(--green)}
+.dg-opt span{font-size:12.5px;line-height:18px;color:var(--mute)}
+.dg-opt:disabled{opacity:.6;cursor:default}
+.dg-nudge{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+.dg-nudge span{font-size:12px;color:var(--faint)}

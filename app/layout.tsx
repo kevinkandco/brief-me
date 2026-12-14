@@ -7,6 +7,7 @@ import { LiveData } from "./live";
 import { NavProgress } from "./navprogress";
 import { Keys } from "./keys";
 import { PersonHost } from "./person";
+import { DelegateHost } from "./delegatehost";
 import { Suspense } from "react";
 
 export const metadata: Metadata = {
@@ -30,7 +31,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
       </head>
-      <body><Suspense fallback={null}><NavProgress /></Suspense>{children}<AutoBrief /><LiveData /><Suspense fallback={null}><Keys /></Suspense><PersonHost /></body>
+      <body><Suspense fallback={null}><NavProgress /></Suspense>{children}<AutoBrief /><LiveData /><Suspense fallback={null}><Keys /></Suspense><PersonHost /><DelegateHost /></body>
     </html>
   );
 }

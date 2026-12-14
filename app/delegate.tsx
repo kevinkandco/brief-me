@@ -3,7 +3,7 @@ import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ItemPanel, PanelFacts, PanelSection } from "./itempanel";
 import {
-  closeDelegateAction, draftNudgeForAction, dropDelegateAction, editDelegateAction, followUpAction,
+  anotherWeekAction, closeDelegateAction, draftNudgeForAction, dropDelegateAction, editDelegateAction, followUpAction,
   openDelegateAction, sendDelegateAction, takeBackAction, waitLongerAction,
 } from "./actions";
 import type { PanelData, Person, Channel } from "@/lib/delegate";
@@ -42,12 +42,21 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
   const [oName, setOName] = useState("");
   const [oEmail, setOEmail] = useState("");
   const [reply, setReply] = useState<string | null>(null);
+  const [replyKind, setReplyKind] = useState<"email" | "text">("email");
+  const [copied, setCopied] = useState(false);
+  const [swap, setSwap] = useState(false);
+  const [paste, setPaste] = useState("");
 
   useEffect(() => {
     let live = true;
     openDelegateAction(loopId).then((r) => {
       if (!live) return;
-      if (r.ok) { setD(r.data); setNote(r.data.note); } else setErr(r.error);
+      if (r.ok) {
+        setD(r.data); setNote(r.data.note);
+        // Typed "have Kelsey…" but Kelsey isn't someone I know yet: ask for her email once, it's remembered after.
+        const named = r.data.typed && !r.data.person ? r.data.title.match(/^Ask (\S+)/)?.[1] : null;
+        if (named) { setOther(true); setOName(named); }
+      } else setErr(r.error);
     });
     return () => { live = false; };
   }, [loopId]);
@@ -66,7 +75,7 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
   if (!d) {
     return (
       <ItemPanel onClose={onClose} eyebrow="Hand to a person" title={err ? "Couldn't get this ready" : "Getting it ready…"} label="Hand to a person">
-        <p className="ip-note">{err ?? "Reading the item and writing a note in your words. Nothing goes out until you tap Send."}</p>
+        <p className="ip-note">{err ?? "Finding what to send with it and writing a note in your words. Nothing goes out until you tap Send."}</p>
       </ItemPanel>
     );
   }
@@ -132,6 +141,39 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
           {who?.note ? <p className="ip-note">{who.note}</p> : null}
         </PanelSection>
 
+        {d.typed || d.found?.chosen ? (
+          <PanelSection label={d.found?.chosen ? `I found this to send ${who ? firstName(who.name) : "them"}` : "What goes with it"}
+            aside={d.found?.chosen ? <button type="button" onClick={() => setSwap((x) => !x)}>{swap ? "Keep this one" : "Not this one"}</button> : null}>
+            {d.found?.chosen ? (
+              <a className="dg-found" href={d.found.chosen.url} target="_blank" rel="noreferrer">
+                <span className={`dg-src ${d.found.chosen.source}`} aria-hidden>{d.found.chosen.source === "notion" ? "N" : d.found.chosen.source === "gmail" ? "M" : "↗"}</span>
+                <span className="dg-ft"><b>{d.found.chosen.title}</b><span>{[d.found.chosen.detail, d.found.why].filter(Boolean).join(" · ")}</span></span>
+              </a>
+            ) : (
+              <p className="ip-note">I didn&apos;t find a page or email for this. Paste a link if one should go with it, or send it as is.</p>
+            )}
+            {!d.found?.chosen || swap ? (
+              <div className="dg-swap">
+                {(d.found?.others ?? []).map((o) => (
+                  <button key={o.url} type="button" className="dg-alt" disabled={busy} onClick={() => { setSwap(false); edit({ link: o.url }); }}>
+                    <b>{o.title}</b><span>{[o.detail, o.skipped].filter(Boolean).join(" · ")}</span>
+                  </button>
+                ))}
+                <div className="dg-other">
+                  <input placeholder="Paste a link" value={paste} onChange={(e) => setPaste(e.target.value)} />
+                  <button type="button" className="ghost" disabled={busy || !/^https?:\/\//.test(paste.trim())} onClick={() => { setSwap(false); setPaste(""); edit({ link: paste.trim() }); }}>Use</button>
+                  {d.found?.chosen ? <button type="button" className="ghost" disabled={busy} onClick={() => { setSwap(false); edit({ link: null }); }}>No link</button> : null}
+                </div>
+              </div>
+            ) : d.found.others.length ? (
+              <p className="ip-note">Also looked at {d.found.others.slice(0, 2).map((o) => `${o.title}${o.skipped ? ` (${o.skipped})` : ""}`).join(" and ")}.</p>
+            ) : null}
+            {d.found?.chosen?.source === "notion" ? (
+              <p className="dg-warn">Notion pages only open for people you&apos;ve shared them with. If {who ? firstName(who.name) : "they"} can&apos;t open it yet, <a href={d.found.chosen.url} target="_blank" rel="noreferrer">share it in Notion ↗</a> before you send.</p>
+            ) : null}
+          </PanelSection>
+        ) : null}
+
         <PanelSection label="Your note" aside="in your words, from you">
           <textarea className="dg-note" rows={5} value={note} disabled={busy} onChange={(e) => setNote(e.target.value)} onBlur={saveNote} />
           <p className="ip-note">{d.goes_with ? `${d.goes_with}. ` : ""}Your own notes and anything private stay out. No mention of Brief Me.</p>
@@ -160,7 +202,15 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
                 ))}
               </span>
             )],
-            ["", quiet ? `I'll draft a nudge for you ${when(d.quiet_at)} if nothing comes back.` : null],
+            ["Then", (
+              <span className="ip-seg dg-quiet" key="n">
+                <button type="button" aria-pressed={d.nudge_auto > 0} disabled={busy} onClick={() => edit({ nudge_auto: 2 })}>I nudge, up to twice</button>
+                <button type="button" aria-pressed={d.nudge_auto === 0} disabled={busy} onClick={() => edit({ nudge_auto: 0 })}>Ask me first</button>
+              </span>
+            )],
+            ["", quiet ? (d.nudge_auto > 0
+              ? `If nothing comes back by ${when(d.quiet_at)}, I nudge ${who ? firstName(who.name) : "them"} in your words, the same way it went. Still quiet after two, it comes back to you.`
+              : `I'll draft a nudge for you ${when(d.quiet_at)} if nothing comes back.`) : null],
           ]} />
         </PanelSection>
         {err ? <p className="dg-err">{err}</p> : null}
@@ -181,6 +231,10 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
     taken_back: "You took it back",
   };
   const send = (text: string) => after(() => followUpAction(d.id, text), false);
+  const nudge = (style: "nudge" | "firmer" | "text") => start(async () => {
+    const r = await draftNudgeForAction(d.id, style);
+    if (r.ok) { setReplyKind(style === "text" ? "text" : "email"); setCopied(false); setReply(r.text); } else setErr(r.error ?? "Couldn't draft it");
+  });
   const live = !["closed", "taken_back", "cancelled"].includes(d.state);
 
   const footer = !live ? (
@@ -194,16 +248,14 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
     </>
   ) : d.state === "quiet" ? (
     <>
-      <button type="button" className="primary" disabled={busy}
-        onClick={() => start(async () => { const r = await draftNudgeForAction(d.id); if (r.ok) setReply(r.text); else setErr(r.error ?? "Couldn't draft it"); })}>Nudge {name}</button>
-      <button type="button" className="ghost" disabled={busy} onClick={() => after(() => waitLongerAction(d.id, friday().toISOString()))}>Give it till Fri</button>
-      <span className="sp" />
       <button type="button" className="ghost" disabled={busy} onClick={() => after(() => takeBackAction(d.id))}>Take it back</button>
     </>
   ) : (
     <>
-      <button type="button" className="ghost" disabled={busy}
-        onClick={() => start(async () => { const r = await draftNudgeForAction(d.id); if (r.ok) setReply(r.text); else setErr(r.error ?? "Couldn't draft it"); })}>Nudge</button>
+      <button type="button" className="ghost" disabled={busy} onClick={() => nudge("nudge")}>Nudge now</button>
+      {d.nudge_auto > d.nudges_sent ? (
+        <button type="button" className="ghost" disabled={busy} title={`I won't nudge ${name} on my own`} onClick={() => edit({ nudge_auto: d.nudges_sent })}>Hold nudges</button>
+      ) : null}
       <span className="sp" />
       <button type="button" className="ghost" disabled={busy} onClick={() => after(() => takeBackAction(d.id))}>Take it back</button>
     </>
@@ -225,12 +277,42 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
         </PanelSection>
       ) : null}
 
-      {reply !== null ? (
-        <PanelSection label={d.state === "asked" ? "Your answer" : "Your nudge"} aside={<button type="button" onClick={() => setReply(null)}>Cancel</button>}>
-          <textarea className="dg-note" rows={4} value={reply} onChange={(e) => setReply(e.target.value)} />
-          <div className="btns">
-            <button type="button" className="primary" disabled={busy || !reply.trim()} onClick={() => send(reply)}>Send to {name}</button>
+      {d.state === "quiet" && reply === null ? (
+        <PanelSection label="What now">
+          <div className="dg-opts">
+            <button type="button" className="dg-opt top" disabled={busy} onClick={() => nudge("text")}>
+              <b>Text {name} instead <em>Suggested</em></b>
+              <span>{d.nudges_sent ? `${d.nudges_sent === 1 ? "An email nudge" : "Two email nudges"} didn't land, so a text may.` : "Email didn't land, so a text may."} I write it, you copy it to your phone.</span>
+            </button>
+            <button type="button" className="dg-opt" disabled={busy} onClick={() => nudge("firmer")}>
+              <b>One more email nudge, a bit firmer</b><span>You read it first</span>
+            </button>
+            <button type="button" className="dg-opt" disabled={busy} onClick={() => after(() => anotherWeekAction(d.id))}>
+              <b>Give {name} another week</b><span>{d.nudge_auto ? "New date, and my nudges start again" : "New date to check back"}</span>
+            </button>
           </div>
+        </PanelSection>
+      ) : null}
+
+      {reply !== null ? (
+        <PanelSection label={d.state === "asked" ? "Your answer" : replyKind === "text" ? "Your text" : "Your nudge"} aside={<button type="button" onClick={() => setReply(null)}>Cancel</button>}>
+          <textarea className="dg-note" rows={4} value={reply} onChange={(e) => { setReply(e.target.value); setCopied(false); }} />
+          <div className="btns">
+            {replyKind === "text" ? (
+              <button type="button" className="primary" disabled={!reply.trim()} onClick={() => { void navigator.clipboard?.writeText(reply).then(() => setCopied(true)); }}>{copied ? "Copied" : "Copy text"}</button>
+            ) : (
+              <button type="button" className="primary" disabled={busy || !reply.trim()} onClick={() => send(reply)}>Send to {name}</button>
+            )}
+          </div>
+          {replyKind === "text" ? <p className="ip-note">I can&apos;t send texts yet. Paste it into Messages. It stays in Waiting on others until you close it.</p> : null}
+        </PanelSection>
+      ) : null}
+
+      {d.found?.nudges?.length ? (
+        <PanelSection label="Nudges I sent for you">
+          {d.found.nudges.map((n) => (
+            <div key={n.at} className="dg-nudge"><blockquote className="dg-sent">{n.text}</blockquote><span>{when(n.at)}</span></div>
+          ))}
         </PanelSection>
       ) : null}
 
@@ -239,7 +321,8 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
           ["Sent", d.sent_at ? `${when(d.sent_at)} · ${CH[d.channel]}` : null],
           ["Heard", d.signal_at ? when(d.signal_at) : "Nothing yet"],
           ["Done when", d.done_when, true],
-          ["Check back", live && d.quiet_at && d.state !== "looks_done" ? when(d.quiet_at) : null],
+          ["Check back", live && d.quiet_at && d.state !== "looks_done" ? `${when(d.quiet_at)}${d.state !== "quiet" && d.nudge_auto > d.nudges_sent ? `, then I nudge (${d.nudges_sent + 1} of ${d.nudge_auto})` : ""}` : null],
+          ["Sent with it", d.found?.chosen ? <a key="l" href={d.found.chosen.url} target="_blank" rel="noreferrer">{d.found.chosen.title}</a> : null],
         ]} />
       </PanelSection>
 

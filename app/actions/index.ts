@@ -460,6 +460,12 @@ export async function ask(question: string) {
     revalidatePath("/");
     return r.ok ? { ok: true, answer: `Got it. I'll bring "${r.title}" back at the right time, with a reason.` } : { ok: false, error: r.error };
   }
+  // "Have Kelsey look over the preschool options in Notion": a hand-off to a person, with the link found for Kevin.
+  const { DELEGATE_RE, startTyped } = await import("@/lib/delegate");
+  if (DELEGATE_RE.test(question)) {
+    const r = await startTyped(question);
+    if (r.ok) return { ok: true, answer: "", delegate: r.loopId, error: undefined as string | undefined };
+  }
   // "What's the email for the guy from the Sound deck?": one person, found in Gmail.
   const { PERSON_RE, findPerson } = await import("@/lib/people");
   if (PERSON_RE.test(question)) {
@@ -838,7 +844,7 @@ export async function trackDelegateAction(loopId: string) {
   try { return await trackDelegate(loopId); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
 
-export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string }) {
+export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string; link?: string | null; nudge_auto?: number }) {
   const { editDelegate } = await import("@/lib/delegate");
   try { return await editDelegate(id, e); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
@@ -868,9 +874,14 @@ export async function takeBackAction(id: string) {
   try { const r = await takeBack(id); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
-export async function draftNudgeForAction(id: string) {
+export async function draftNudgeForAction(id: string, style: "nudge" | "firmer" | "text" = "nudge") {
   const { draftNudgeFor } = await import("@/lib/delegate");
-  try { return await draftNudgeFor(id); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+  try { return await draftNudgeFor(id, style); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+export async function anotherWeekAction(id: string) {
+  const { anotherWeek } = await import("@/lib/delegate");
+  try { const r = await anotherWeek(id); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function followUpAction(id: string, text: string) {

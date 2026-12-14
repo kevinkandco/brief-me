@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ask } from "./actions";
 import { openPerson } from "./person";
+import { openDelegatePanel } from "./delegatehost";
 import "./person.css";
 
 const Bubble = () => (
@@ -50,6 +51,7 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
     setQ(""); setAnswer(null); setPerson(null); setCopied(false);
     start(async () => {
       const r = await ask(text);
+      if (r.ok && "delegate" in r && r.delegate) { openDelegatePanel(String(r.delegate)); setAnswer(null); setFocused(false); return; }
       if (r.ok && "person" in r && r.person) { setPerson({ ...(r.person as { name: string; email: string; why: string; date: string | null }), claude: String((r as { claude?: string }).claude ?? "https://claude.ai/new") }); setAnswer(""); return; }
       setAnswer(r.ok && r.answer ? r.answer : r.error ?? "Couldn't answer that");
     });

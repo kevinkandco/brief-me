@@ -218,7 +218,8 @@ async function fireRunner(text: string): Promise<boolean> {
     return true;
   } catch (e) {
     // Keep the failure on record (no token in it) so a broken runner is visible, then fall back to the check-in.
-    const msg = (e as Error).message;
+    // The API can echo what it was sent (a token pasted into the URL came back in the error), so strip secrets.
+    const msg = (e as Error).message.replace(/sk-ant-[A-Za-z0-9_-]+/g, "[token removed]");
     console.error("runner", msg);
     await db`update events set reason = ${`agent:runner-failed ${msg}`.slice(0, 400)} where id = ${claim.id}`.catch(() => {});
     return false;

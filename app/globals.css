@@ -1717,6 +1717,11 @@ html:not([data-theme=light]) .ss-chips button.on,html:not([data-theme=light]) .s
 
 /* Focus follow-up (Dec 8): wider task title, round check to mark done, Hold + End the same size */
 .guard.m-focus .g-in{max-width:min(820px,100%)}
+/* The arrows stay put whatever the title's length: the column takes its full width (it used to shrink to the title),
+   and the arrows sit level with the title's first line instead of its middle, so a two-line title doesn't move them. */
+.guard.m-focus .g-in{width:100%}
+.guard.m-focus .ft-row{align-items:flex-start}
+.guard.m-focus .ft-row .ft-arrow{margin-top:5px}
 .guard.m-focus .ft-row{width:min(780px,100%)}
 .ft-meta .ft-done{margin-right:12px}
 .ft-meta .ft-done+*::before{display:none}

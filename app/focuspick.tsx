@@ -84,8 +84,8 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
     const p = to == null ? null : list[to];
     if (!p) return <span className="ft-arrow off" aria-hidden />;
     return saved ? (
-      <form action={chooseWork}><input type="hidden" name="op" value="pick" /><Hidden p={p} /><button type="submit" className="ft-arrow" aria-label={`Switch to ${p.title}`} title={p.title}><Arrow dir={dir} /></button></form>
-    ) : <button type="button" className="ft-arrow" aria-label={dir === "l" ? "Previous" : "Next"} title={p.title} onClick={() => setLocal(to!)}><Arrow dir={dir} /></button>;
+      <form action={chooseWork}><input type="hidden" name="op" value="pick" /><Hidden p={p} /><button type="submit" className="ft-arrow" data-k={dir === "l" ? "ft-prev" : "ft-next"} aria-label={`Switch to ${p.title}`} title={p.title}><Arrow dir={dir} /></button></form>
+    ) : <button type="button" className="ft-arrow" data-k={dir === "l" ? "ft-prev" : "ft-next"} aria-label={dir === "l" ? "Previous (←)" : "Next (→)"} title={p.title} onClick={() => setLocal(to!)}><Arrow dir={dir} /></button>;
   };
 
   // Tasks from a task tool are marked done there too; your own typed tasks only leave this list.

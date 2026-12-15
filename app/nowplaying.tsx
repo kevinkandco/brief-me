@@ -33,6 +33,10 @@ type NP = {
   close: () => void;
   /** The full player on the brief registers itself, so the mini player stays out of its way. */
   inline: (on: boolean) => void;
+  /** A page's bottom dock registers itself: the playing brief then folds into the dock instead of floating. */
+  dock: (on: boolean) => void;
+  /** Off the brief and still playing (or paused partway): the now-playing row should show somewhere. */
+  showing: boolean;
 };
 
 const Ctx = createContext<NP | null>(null);
@@ -53,6 +57,7 @@ export function AudioHost({ children }: { children: React.ReactNode }) {
   const [d, setD] = useState(NaN);
   const [rate, setRate] = useState(1);
   const [inlineN, setInlineN] = useState(0);
+  const [dockN, setDockN] = useState(0);
   const src = take?.src ?? null;
   const started = t > 0 || playing;
   const startedRef = useRef(false);
@@ -133,6 +138,8 @@ export function AudioHost({ children }: { children: React.ReactNode }) {
   const seekTo = (frac: number) => { const el = a.current; if (!el || !Number.isFinite(el.duration)) return; el.currentTime = Math.min(1, Math.max(0, frac)) * el.duration; };
   const close = () => { a.current?.pause(); setTake(null); setWaiting(null); };
   const inline = useCallback((on: boolean) => setInlineN((n) => Math.max(0, n + (on ? 1 : -1))), []);
+  const dock = useCallback((on: boolean) => setDockN((n) => Math.max(0, n + (on ? 1 : -1))), []);
+  const showing = !!src && started && !ended && inlineN === 0;
 
   // Lock screen and headphone controls skip chapters too, from any page.
   useEffect(() => {
@@ -146,13 +153,13 @@ export function AudioHost({ children }: { children: React.ReactNode }) {
     } catch {}
   });
 
-  const np: NP = { take, waiting, playing, ended, t, d, rate, marks, ci, started, offer, toggle, playFrom, next, prev, speed, seekTo, playNewer, close, inline };
+  const np: NP = { take, waiting, playing, ended, t, d, rate, marks, ci, started, offer, toggle, playFrom, next, prev, speed, seekTo, playNewer, close, inline, dock, showing };
   return (
     <Ctx.Provider value={np}>
       {children}
       {/* Not voiced yet: don't fetch on load, or every page view would voice it. Play voices it (a few seconds). */}
       {src ? <audio ref={a} src={src} preload={take?.lazy ? "none" : "metadata"} /> : null}
-      {src && started && !ended && inlineN === 0 ? <Mini np={np} /> : null}
+      {showing && dockN === 0 ? <div className="np" role="region" aria-label="Your brief is playing"><NowPlayingRow np={np} /></div> : null}
     </Ctx.Provider>
   );
 }
@@ -163,17 +170,19 @@ const NextIcon = () => <svg width="13" height="13" viewBox="0 0 24 24" aria-hidd
 const XIcon = () => <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" /></svg>;
 
 /**
- * The brief, still playing, once you've left it: one quiet bar at the bottom of whatever page you're on.
- * Play/pause, next part, and × to stop. Tapping the words takes you back to the brief.
+ * The brief, still playing, once you've left it: play/pause, the part playing, next part, and × to stop.
+ * Tapping the words takes you back to the brief. It floats as its own quiet bar at the bottom of the page,
+ * or, on pages with the bottom dock (Step away · Ask · Triage), sits as the dock's top row so there's
+ * one bar (Paper "Brief keeps playing (Dec 15)", B and D).
  */
-function Mini({ np }: { np: NP }) {
+export function NowPlayingRow({ np }: { np: NP }) {
   const { take, playing, t, d, marks, ci } = np;
   const cur = ci >= 0 ? marks[ci] : null;
   const known = Number.isFinite(d) && d > 0;
   const pct = known ? Math.min(100, (t / d) * 100) : 0;
   const left = known ? fmt(Math.max(0, d - t)) : "";
   return (
-    <div className="np" role="region" aria-label="Your brief is playing">
+    <div className="np-row">
       <button type="button" className="np-orb" onClick={np.toggle} aria-label={playing ? "Pause" : "Play"}>{playing ? <PauseIcon /> : <PlayIcon />}</button>
       <Link href="/brief" className="np-txt" title="Back to the brief">
         <span className="np-ttl">{cur ? cur.title : "Your brief"}</span>
@@ -188,4 +197,12 @@ function Mini({ np }: { np: NP }) {
       <span className="np-bar" aria-hidden><i style={{ width: `${pct}%` }} /></span>
     </div>
   );
+}
+
+/** For a page's bottom dock: registers it, and gives back the row to show on top of the dock while the brief plays. */
+export function useDockPlaying() {
+  const np = useNowPlaying();
+  const dock = np?.dock;
+  useEffect(() => { if (!dock) return; dock(true); return () => dock(false); }, [dock]);
+  return np && np.showing ? <NowPlayingRow np={np} /> : null;
 }

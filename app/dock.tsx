@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { markBriefSeen, stepAwaySheet } from "./actions";
 import { ModePicker, type PickerProps } from "./away/picker";
 import { Ask } from "./ask";
+import { useDockPlaying } from "./nowplaying";
 
 const Bubble = () => (
   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
@@ -21,6 +22,8 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
   const [choosing, setChoosing] = useState(false);
   const [sheet, setSheet] = useState<PickerProps | null>(null);
   const [loading, setLoading] = useState(false);
+  // A brief you started and left keeps playing: it sits as the dock's top row, so there's one bar.
+  const playing = useDockPlaying();
   const openSheet = (mode?: "focus" | "away") => { setLoading(true); stepAwaySheet().then((s) => setSheet(mode ? { ...s, initial: mode } : s)).catch(() => { window.location.href = "/away"; }).finally(() => setLoading(false)); };
   // F (Focus) and K (Step away) open the same sheet, with that mode picked.
   useEffect(() => {
@@ -41,18 +44,21 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
     return <Ask floating autoFocus placeholder={placeholder} suggestions={suggestions} onClose={() => setAsking(false)} />;
   }
 
+  const bar = (
+    <div className="dock-bar">
+      <button type="button" className="btn" onClick={() => openSheet()} disabled={loading} aria-haspopup="dialog">{loading ? "Step away…" : "Step away"}</button>
+      <span className="dock-sep" aria-hidden />
+      <button type="button" className="dock-chat" aria-label="Ask about this brief" onClick={() => setAsking(true)}><Bubble /></button>
+      {triage && triage.total ? (
+        triage.urgent > 0 && triage.urgent < triage.total
+          ? <button type="button" className="btn primary dock-triage" aria-expanded={choosing} onClick={() => setChoosing((c) => !c)}>Triage {triage.total}</button>
+          : <Link className="btn primary dock-triage" href="/triage?one">Triage {triage.total}</Link>
+      ) : null}
+    </div>
+  );
   return (
     <div className="dock" role="toolbar" aria-label="Modes">
-      <div className="dock-bar">
-        <button type="button" className="btn" onClick={() => openSheet()} disabled={loading} aria-haspopup="dialog">{loading ? "Step away…" : "Step away"}</button>
-        <span className="dock-sep" aria-hidden />
-        <button type="button" className="dock-chat" aria-label="Ask about this brief" onClick={() => setAsking(true)}><Bubble /></button>
-        {triage && triage.total ? (
-          triage.urgent > 0 && triage.urgent < triage.total
-            ? <button type="button" className="btn primary dock-triage" aria-expanded={choosing} onClick={() => setChoosing((c) => !c)}>Triage {triage.total}</button>
-            : <Link className="btn primary dock-triage" href="/triage?one">Triage {triage.total}</Link>
-        ) : null}
-      </div>
+      {playing ? <div className="dock-box">{playing}{bar}</div> : bar}
       {sheet ? (
         <div className="ss-scrim" role="dialog" aria-modal="true" aria-label="Step away" onClick={(e) => { if (e.target === e.currentTarget) setSheet(null); }}>
           <ModePicker {...sheet} onClose={() => setSheet(null)} />

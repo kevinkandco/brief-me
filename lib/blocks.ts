@@ -224,14 +224,28 @@ export async function suggestBlocks(shape: DayShape | null, held: Held[] = [], w
   const taken = (s: number, e: number) => held.some((h) => new Date(h.start).getTime() < e && new Date(h.end).getTime() > s);
   const out: Suggestion[] = [];
   let picks: Pick[] | null = null;
+  // A block you made inside a stretch only takes its own time: what's left before and after it stays
+  // open, so a stretch can be one task, then a group, then another (Kevin, Dec 15).
+  const pieces: { start: number; end: number; byBlock: boolean }[] = [];
   for (const w of shape.windows) {
+    const inside = held.map((h) => ({ s: new Date(h.start).getTime(), e: new Date(h.end).getTime() }))
+      .filter((h) => h.s < w.end && h.e > w.start).sort((a, b) => a.s - b.s);
+    let at = w.start;
+    for (const h of inside) {
+      if (h.s > at) pieces.push({ start: at, end: h.s, byBlock: true });
+      at = Math.max(at, h.e);
+    }
+    if (at < w.end) pieces.push({ start: at, end: w.end, byBlock: inside.length > 0 });
+  }
+  for (const w of pieces) {
     const start = Math.max(w.start, shape.now);
     // Round the start up to the next 5 minutes, and stop 10 minutes before whatever comes next.
     const s = Math.ceil(start / 300_000) * 300_000;
     const nextIsMeeting = shape.blocks.some((b) => b.start === w.end && b.kind === "busy");
     const e = w.end - (nextIsMeeting ? 10 * 60_000 : 0);
     const len = mins(s, e);
-    if (len < 30 || taken(s, e)) continue;
+    if (len < (w.byBlock ? 10 : 30) || taken(s, e)) continue;
+    if (len < 30) { out.push({ start: s, end: e, mode: "focus", title: `${len} free minutes`, detail: "room for something small", options: [] }); continue; }
     const h = pt(s);
     if (h >= 11 && h < 14 && len <= 75 && !out.some((o) => o.mode === "away")) {
       const next = shape.blocks.find((b) => b.start >= e);
@@ -243,7 +257,7 @@ export async function suggestBlocks(shape: DayShape | null, held: Held[] = [], w
     const top = options[0];
     out.push({ start: s, end: e, mode: "focus", title: len >= 90 ? `${Math.round(len / 30) / 2} free hours` : len >= 55 ? "Free hour" : `Free ${len} min`, detail: top ? `good for ${top.title.length > 42 ? "your top pick" : top.title.replace(/^\w/, (c) => c.toLowerCase())}` : "a clear stretch", options });
   }
-  return out.slice(0, 4);
+  return out.slice(0, 6);
 }
 
 /** Today's shape plus blocks and suggestions, for home and the Calendar page. */
@@ -314,16 +328,6 @@ export async function calendarDay(now = new Date(), ymd?: string) {
   }
   for (const h of held) rows.push({ kind: "block", start: new Date(h.start).getTime(), end: new Date(h.end).getTime(), held: h, past: false });
   for (const s of plan?.suggestions ?? []) rows.push({ kind: "suggest", start: s.start, end: s.end, s, past: false });
-  // A block that ends before the stretch does leaves free minutes: give them their own row with Block it.
-  const firm = (r: DayRow) => r.kind !== "meeting" || !r.free;
-  for (const h of held) {
-    const e = new Date(h.end).getTime();
-    if (e <= t) continue;
-    const nextStart = Math.min(...rows.filter((r) => firm(r) && r.start >= e - 60_000 && !(r.kind === "block" && r.held.id === h.id)).map((r) => r.start), plan?.shape ? Math.max(plan.shape.to, e) : e + 30 * 60_000);
-    const len = mins(e, nextStart - (rows.some((r) => r.kind === "meeting" && Math.abs(r.start - nextStart) < 60_000) ? 10 * 60_000 : 0));
-    if (len < 10 || len >= 30 || rows.some((r) => r.kind === "suggest" && r.start < nextStart && r.end > e)) continue;
-    rows.push({ kind: "suggest", start: e, end: e + len * 60_000, past: false, s: { start: e, end: e + len * 60_000, mode: "focus", title: `${len} free minutes`, detail: "room for something small", options: [] } });
-  }
   rows.sort((a, b) => a.start - b.start);
   const tm = nextDay.events.filter((e) => !e.allDay && e.kind === "meeting" && e.end).sort((a, b) => a.start.getTime() - b.start.getTime());
   const label = isToday ? "Tomorrow" : "Next day";

@@ -54,7 +54,7 @@ function StartRow({ p, lead, later }: { p: StartPoint; lead: boolean; later: { l
         ) : (
           <button type="button" className={cls} onClick={() => { pick(); setResult(true); }}>{a.label}</button>
         )}
-        {p.task ? <HandOffMenu variant="dots" task={{ key: p.task.key, title: p.task.title, source: p.task.source, url: p.task.url, minutes: p.task.minutes }} context="From Start here" /> : null}
+        {p.task ? <HandOffMenu variant="dots" task={{ key: p.task.key, title: p.task.title, source: p.task.source, url: p.task.url, minutes: p.task.minutes }} context="From Start here" /> : <span className="sh-dsp" aria-hidden />}
         <Skip p={p} later={later} />
       </div>
       {result && a.type === "result" ? <TaskResultPanel loopId={a.loopId} task={{ title: p.title, source: null, url: null }} onClose={() => setResult(false)} /> : null}

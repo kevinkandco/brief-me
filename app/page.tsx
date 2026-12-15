@@ -50,7 +50,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   if (sp.triage !== undefined) redirect("/triage?one");
 
   const t = await loadToday();
-  const { profile, brief, beat, away, items, name, upNext, newer, timebox, score, agentDone, waitingRows } = t;
+  const { profile, brief, away, items, name, upNext, newer, timebox, score, agentDone, waitingRows } = t;
   const jar = await cookies();
   const seen = jar.get("bm_seen")?.value;
   const seenAt = Number(jar.get("bm_seen_at")?.value ?? 0);
@@ -193,7 +193,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const points = await startPoints({
     notes: dueNotes,
     now, freeUntil: freeEnd, nextMeeting: meet, preps: todayPreps, claude: homeClaude, picks: startPicks, focusUntil: fdef.until,
-    brief: fresh && (!back || newer.length > 0) && brief ? { name: briefName, at: new Date(brief.created_at).toISOString(), n, listen } : null,
+    // The brief already has its Listen pill under the greeting, so it isn't a starting point too.
+    brief: null,
     week: lookCard ? { range: lookCard.data.range, headline: lookCard.headline, minutes: listenMinutes(lookCard.spoken_text) } : null,
   }).catch((e) => { console.error("start here", e); return []; });
   // "After my calls": the first free stretch once the next run of meetings is over.
@@ -210,8 +211,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}</p>
         {brief ? (
           <div className="h2-meta">
-            <Link className="h2-listen" href="/brief"><span className="pl"><Icon name="play" size={11} /></span>{briefName}{listen ? <span className="m"> · {listen}</span> : null}</Link>
-            <span className="h2-live">Live · next sweep {fmtTime(beat.next)}</span>
+            <Link className={`h2-listen${fresh ? " new" : ""}`} href="/brief"><span className="pl"><Icon name="play" size={11} /></span>{briefName}{listen ? <span className="m"> · {listen}</span> : null}</Link>
           </div>
         ) : null}
         {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : null}
@@ -257,12 +257,13 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                   <span className="tm">{listTime(r.start)}</span>
                   <span className="ty"><Icon name={r.kind === "meeting" ? "calendar" : "free"} size={14} /></span>
                   {r.kind === "meeting" ? (
-                    <Link className="tx ev-open" href={`/?ev=${encodeURIComponent(evKey(r))}`} scroll={false}><b>{r.title}</b>{r.free ? <span className="n"> · doesn&apos;t block you</span> : r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new && !r.free ? <span className="h2-prep"> · Prep ready</span> : null; })()}</Link>
+                    <Link className="tx ev-open" href={`/?ev=${encodeURIComponent(evKey(r))}`} scroll={false}><b>{r.title}</b>{r.free ? <span className="n"> · doesn&apos;t block you</span> : r.people.length ? <span className="n"> · with {r.people.slice(0, 3).join(", ")}</span> : null}{(() => { const pp = meetingPrep(r); return pp && !pp.nothing_new && !r.free ? <span className="h2-prep"> · Prep ready</span> : null; })()}</Link>
                   ) : (
-                    <span className="tx"><b>{r.s.title}</b><span className="n"> — {r.s.detail}</span></span>
+                    <span className="tx"><b>{r.s.title}</b>{rest.slice(0, i).some((x) => x.kind === "suggest" && x.s.detail === r.s.detail) ? null : <span className="n"> · {r.s.detail}</span>}</span>
                   )}
                   {r.kind === "suggest" ? <span className="dur sg-dur">{dur(r.start, r.end)}</span> : null}
                   {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} hands={hands} /> : <span className="dur">{dur(r.start, r.end)}</span>}
+                  {r.kind === "suggest" ? <span className="h2-sp" aria-hidden /> : null}
                   {r.kind === "meeting" ? <EventMenu title={r.title} start={r.start} free={!!r.free} every={false} /> : null}
                 </li>
               )}</Fragment>)}

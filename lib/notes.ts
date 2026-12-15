@@ -71,13 +71,15 @@ export function splitNotes(notes: Noted[], now: number) {
 
 export function notedEyebrow(n: Noted, now: number) {
   const sameDay = new Date(n.at).toLocaleDateString("en-CA", { timeZone: TZ }) === new Date(now).toLocaleDateString("en-CA", { timeZone: TZ });
-  return `You noted it ${sameDay ? `at ${clock(n.at)}` : new Date(n.at).toLocaleDateString("en-US", { weekday: "long", timeZone: TZ })}`;
+  const when = sameDay ? clock(n.at) : new Date(n.at).toLocaleDateString("en-US", { weekday: "long", timeZone: TZ });
+  return VIA[n.via] ? `Noted in ${VIA[n.via]} · ${when}` : `You noted it · ${when}`;
 }
 export function notedReason(n: Noted) {
   const before = n.line?.match(/before (?:your )?(.+?)\.?$/i)?.[1];
-  if (before) return `You wanted it before ${before}.`;
-  return VIA[n.via] ? `You noted it during ${VIA[n.via]}.` : null;
+  // Where and when already sit in the eyebrow; only say something new here.
+  return before ? `You wanted it before ${before}.` : null;
 }
 export function notedChips(n: Noted) {
-  return [{ label: VIA[n.via] ? `Noted in ${VIA[n.via]}` : "You said" }, ...(n.filed ? [{ label: n.filed }] : [])];
+  // Where it's saved, named like the app ("Sunsama"), not the raw source id.
+  return n.filed ? [{ label: `In ${n.filed.replace(/^\w/, (c) => c.toUpperCase())}` }] : [];
 }

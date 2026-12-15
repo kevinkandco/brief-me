@@ -227,7 +227,8 @@ export function freeLine(now: number, freeUntil: number | null, next: { start: n
   if (!freeUntil || freeUntil - now < 10 * 60_000) return null;
   const m = Math.round((freeUntil - now) / 60_000);
   const len = m >= 90 ? `${Math.round(m / 30) / 2} hours` : `${m} min`;
-  const who = next && Math.abs(next.start - freeUntil) < 5 * 60_000 ? clip(next.title.replace(/^(coffee|lunch|call|sync|meeting)\s+with\s+/i, ""), 24) : clock(freeUntil);
+  // "Adult Swim · Southwest Pool" → "Adult Swim": the place only makes the line run long.
+  const who = next && Math.abs(next.start - freeUntil) < 5 * 60_000 ? clip(next.title.split(" · ")[0].replace(/^(coffee|lunch|call|sync|meeting)\s+with\s+/i, ""), 28) : clock(freeUntil);
   return `${len} free until ${who}`;
 }
 

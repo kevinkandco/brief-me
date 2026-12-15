@@ -318,7 +318,7 @@ export function registerTools(server: McpServer) {
         await log("would_interrupt");
         return json({ sent: false, logged_as: "would_interrupt", why: "inside cooldown" });
       }
-      const ok = (await pushToPhone("Brief Me", message, loop_id ? `${base()}/?item=${loop_id}` : source_url || `${base()}/`, loop_id)) > 0;
+      const ok = (await pushToPhone("Brief Me", message, loop_id ? `${base()}/needs?open=${loop_id}` : source_url || `${base()}/`, loop_id)) > 0;
       if (ok) {
         // Already sent, so mark it pushed and the database trigger won't send it twice.
         await db`insert into events (user_id, type, summary, reason, loop_id, source_url, model, pushed_at)

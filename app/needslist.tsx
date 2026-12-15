@@ -11,8 +11,9 @@ import type { LaterDefaults } from "@/lib/later";
  * actions, arrow keys). The panel comes from <Rows>, kept mounted but with its own list hidden, so this page
  * gets the same panel as the brief without a second copy of it.
  */
-export function NeedsList({ groups, items, canWrite, canSend, later }: { groups: { label: string; rows: LRowProps[] }[]; items: RowItem[]; canWrite: boolean; canSend: boolean; later?: Partial<LaterDefaults> | null }) {
-  const [open, setOpen] = useState<{ id: string; n: number } | null>(null);
+export function NeedsList({ groups, items, canWrite, canSend, later, initial }: { groups: { label: string; rows: LRowProps[] }[]; items: RowItem[]; canWrite: boolean; canSend: boolean; later?: Partial<LaterDefaults> | null; initial?: string | null }) {
+  // initial: the item an alert pointed at (/needs?open=<id>), open in the panel as the page loads.
+  const [open, setOpen] = useState<{ id: string; n: number } | null>(initial ? { id: initial, n: 0 } : null);
   const router = useRouter();
   // When the panel closes (it drops body.has-ipanel), refresh so rows acted on in the panel leave the list.
   useEffect(() => {
@@ -20,7 +21,12 @@ export function NeedsList({ groups, items, canWrite, canSend, later }: { groups:
     let was = document.body.classList.contains("has-ipanel");
     const mo = new MutationObserver(() => {
       const now = document.body.classList.contains("has-ipanel");
-      if (was && !now) { setOpen(null); router.refresh(); }
+      if (was && !now) {
+        setOpen(null);
+        // Drop ?open= so a refresh or Back doesn't reopen the item that was just handled.
+        if (new URLSearchParams(window.location.search).has("open")) router.replace("/needs", { scroll: false });
+        else router.refresh();
+      }
       was = now;
     });
     mo.observe(document.body, { attributes: true, attributeFilter: ["class"] });

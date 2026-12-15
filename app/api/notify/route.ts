@@ -18,7 +18,7 @@ export async function POST(req: NextRequest) {
     where id = ${event_id} and user_id = ${USER_ID} and type = 'notified' and pushed_at is null and created_at > now() - interval '10 minutes'
     returning summary, reason, loop_id`;
   if (!ev) return NextResponse.json({ ok: true, sent: 0 });
-  const url = ev.loop_id ? `${BASE}/?item=${ev.loop_id}` : BASE;
+  const url = ev.loop_id ? `${BASE}/needs?open=${ev.loop_id}` : BASE;
   const sent = await pushToPhone("Brief Me", ev.reason ? `${ev.summary} ${ev.reason}` : ev.summary, url, ev.loop_id ?? undefined);
   return NextResponse.json({ ok: true, sent });
 }

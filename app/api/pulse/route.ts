@@ -94,14 +94,14 @@ export async function GET() {
     // calm = nothing waiting on Kevin; look = something's worth a look when convenient; now = something urgent.
     state: urgent > 0 ? "now" : needs > 0 ? "look" : "calm",
     runs_today: runs.map((r) => r.created_at),
-    interrupt: ev ? { id: ev.id, summary: ev.summary, reason: ev.reason, at: ev.created_at, path: ev.loop_id ? `/?item=${ev.loop_id}` : "/" } : null,
+    interrupt: ev ? { id: ev.id, summary: ev.summary, reason: ev.reason, at: ev.created_at, path: ev.loop_id ? `/needs?open=${ev.loop_id}` : "/" } : null,
     last_check: beat?.last ?? null,
     next_check: beat?.next ?? null,
     check_late: beat?.late ?? false,
     next_brief: brief,
     brief_drop: drop ? { id: drop.id, kind: drop.kind, at: drop.created_at, label: fmtTime(drop.created_at), minutes: Math.max(1, Math.round(drop.chars / 900)) } : null,
     // What a glanceable surface can say in words. Titles only, never counts.
-    top: top ? { title: top.title, who: top.counterparty, urgency: top.urgency, path: `/?item=${top.id}` } : null,
+    top: top ? { title: top.title, who: top.counterparty, urgency: top.urgency, path: `/needs?open=${top.id}` } : null,
     next_meeting: meet ? {
       title: meet.title, at: meet.start, end: meet.end, label: fmtTime(meet.start), people: meet.people ?? [],
       now: meet.start <= now, in_min: Math.round((meet.start.getTime() - now.getTime()) / 60_000),

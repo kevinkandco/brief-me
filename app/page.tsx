@@ -45,7 +45,9 @@ const row = (r: { id: string; title: string; source: string | null; why: string 
 export default async function Calm({ searchParams }: { searchParams: Promise<{ item?: string; triage?: string; peek?: string; back?: string }> }) {
   const sp = await searchParams;
   // Old links (interrupt alerts, "triage" in Claude) land on the triage screen.
-  if (sp.item || sp.triage !== undefined) redirect(`/triage${sp.item ? `?item=${sp.item}` : "?one"}`);
+  // An alert or the widget points at one item: open it in the panel on Needs you, not the triage queue (Dec 15).
+  if (sp.item) redirect(`/needs?open=${encodeURIComponent(sp.item)}`);
+  if (sp.triage !== undefined) redirect("/triage?one");
 
   const t = await loadToday();
   const { profile, brief, beat, away, items, name, upNext, newer, timebox, score, agentDone, waitingRows } = t;

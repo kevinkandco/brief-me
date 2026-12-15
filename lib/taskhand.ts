@@ -100,6 +100,8 @@ export type TaskHand = {
   line: string; dispatch_id: string | null; result_title: string | null;
   /** Which round of replies this is (1 = the first hand-off; 2+ = Kevin replied, lib/followup.ts). */
   round: number;
+  /** The task's own title, so a list of hand-offs can name them. */
+  title?: string;
 };
 
 /**
@@ -146,7 +148,7 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
       else h = { kind: "person", tone: "waiting", line: `With ${who}${r.h_sent ? ` since ${hm(r.h_sent)}` : ""}${r.h_signal ? ` · ${clip(r.h_signal, 50)}` : " · no reply yet"}` } as TaskHand;
     }
     if (!h) continue;
-    const full: TaskHand = { ...h, key: taskKeyOf({ id: r.task.id ?? null, title: r.task.title, source: r.task.source }), loop_id: r.loop_id, dispatch_id: r.d_id, result_title: r.d_title ?? r.d_plan_title, round: r.d_round ?? 1 };
+    const full: TaskHand = { ...h, key: taskKeyOf({ id: r.task.id ?? null, title: r.task.title, source: r.task.source }), loop_id: r.loop_id, dispatch_id: r.d_id, result_title: r.d_title ?? r.d_plan_title, round: r.d_round ?? 1, title: r.task.title };
     if (r.task.id) out[`id:${r.task.id}`] = full;
     out[`t:${r.task.title.trim().toLowerCase()}`] = full;
   }

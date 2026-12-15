@@ -16,7 +16,7 @@ import "./focusblock.css";
 
 /** done: what you checked off in this focus session (keys or titles). The page passes it because once you check a
  * task off nothing is "being worked on", so `working` itself doesn't reach Focus. */
-export type BlockT = { tasks: PickT[]; done?: string[] };
+export type BlockT = { tasks: PickT[]; done?: string[]; /** The calendar block holding them; null when the set was picked in this Focus. */ id?: string | null };
 
 /** A block task and who has it now. */
 export type BlockRow = { task: PickT; who: "you" | "claude" | "person"; done: boolean; hand: TaskHand | null; ask: ClaudeItem | null };

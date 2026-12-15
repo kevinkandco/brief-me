@@ -82,8 +82,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const { lastDone } = await import("@/lib/taskdone");
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
     const batch = await (await import("@/lib/awaybatch")).batchState(new Date(away.session.started_at).toISOString()).catch(() => ({ on: 0, done: 0, needs: 0 }));
-    const hands = m === "focus" ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
     const cnow = await (await import("@/lib/claudenow")).claudeNow().catch(() => ({ needs: [], moving: [], done: 0 }));
+    const hands = m === "focus" ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
     const done = new Set(working?.done ?? []);
     // A block with several tasks: they lead the list, in the order you picked them, so ‹ › steps through them.
     const blockNow = m === "focus" ? (await heldToday().catch(() => [])).find((h) => h.tasks.length > 1 && new Date(h.start).getTime() <= Date.now() && new Date(h.end).getTime() > Date.now()) : undefined;
@@ -91,9 +91,12 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const setTasks = blockNow?.tasks ?? ((working?.picked?.length ?? 0) > 1 ? working!.picked! : []);
     const blockPicks = setTasks.map((t) => ({ key: t.key, title: t.title, why: null, source: t.source, url: t.url, minutes: t.minutes }));
     const inBlock = new Set(blockPicks.flatMap((p) => [p.key, p.title.toLowerCase()]));
-    const picks = [...blockPicks, ...picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()))].filter((p) => !done.has(p.key) && !done.has(p.title));
+    // Handed to someone (Kelsey has it, no reply owed by you yet): not yours to work on, so it leaves the list.
+    const { handFor, withSomeoneElse } = await import("@/lib/taskhand");
+    const mine = (p: { key: string; title: string }) => !withSomeoneElse(handFor(hands, p.key, p.title));
+    const picks = [...blockPicks, ...picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()) && mine(p))].filter((p) => !done.has(p.key) && !done.has(p.title));
     const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll]) : { rest: [], more: 0, source: null };
-    const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title)) };
+    const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title) && mine(p)) };
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
     // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.
     const keep = m === "focus" ? await (await import("@/lib/leave")).keepGoingOffer(working).catch(() => null) : null;
@@ -145,10 +148,13 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const listPicks = wantsList ? await focusPicks(null).catch(() => []) : [];
   const listRest = wantsList ? await todayRest(listPicks, 80).catch(() => ({ rest: [], more: 0, source: null })) : { rest: [], more: 0, source: null };
   const toTask = (p: (typeof listPicks)[number], pick: boolean): ListTask => ({ key: p.key, title: p.title, minutes: p.minutes ?? null, url: p.url, source: p.source, project: p.project ?? null, rolled: p.rolled ?? null, pick });
-  const listTasks: ListTask[] = [...listPicks.map((p) => toTask(p, true)), ...listRest.rest.map((p) => toTask(p, false))];
+  const th = await import("@/lib/taskhand");
+  const hands = listPicks.length + listRest.rest.length ? await th.taskHands().catch(() => ({})) : {};
+  // A task someone else has (and owes nothing back to you yet) isn't one to block time for.
+  const mineNow = (p: { key: string; title: string }) => !th.withSomeoneElse(th.handFor(hands, p.key, p.title));
+  const listTasks: ListTask[] = [...listPicks.filter(mineNow).map((p) => toTask(p, true)), ...listRest.rest.filter(mineNow).map((p) => toTask(p, false))];
   const fromSrc = listRest.source ?? listPicks.find((p) => p.key.startsWith("task:"))?.source ?? null;
-  const hands = listTasks.length ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
-  const listFrom: ListFrom | null = listTasks.length ? { n: listPicks.filter((p) => p.key.startsWith("task:")).length + listRest.rest.length + listRest.more, source: fromSrc, href: null } : null;
+  const listFrom: ListFrom | null = listTasks.length ? { n: listTasks.filter((p) => p.key.startsWith("task:")).length + listRest.more, source: fromSrc, href: null } : null;
 
   // The one next step, chosen for right now (Kevin: "this should be contextual"): prep for a call that's
   // close, a brief you haven't heard, the top thing to focus on, the rest of what needs you, or protect time.

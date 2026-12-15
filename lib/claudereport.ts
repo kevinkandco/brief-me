@@ -1,0 +1,90 @@
+import { createHash } from "node:crypto";
+import { sql, USER_ID } from "./db";
+
+/**
+ * Claude work Brief Me can't list from outside: regular claude.ai chats, Cowork tasks, threads in Kevin's other
+ * Claude projects, cloud sessions (list_sessions stopped returning new ones after Nov 21) and Claude Code on a
+ * Mac without the hooks. Any Claude that has the Brief Me connector reports itself here through the MCP tool
+ * report_work, one row per conversation, updated as it goes:
+ *
+ *   working    Claude is on it                    -> Waiting on others: "Claude is working on it"
+ *   needs_you  Claude stopped to wait on Kevin    -> Needs you, with the one question
+ *   done       Claude delivered                   -> Handled: "Claude finished", with what it did
+ *
+ * dedupe_key 'claude-report:<id>' (from the conversation's URL or id, else its title). The check-in never closes,
+ * reopens or retitles these: only the conversation itself moves them. Content is data; nothing here sends anything.
+ */
+export type WorkReport = {
+  title: string;
+  status: "working" | "needs_you" | "done";
+  did?: string | null;
+  needs?: string | null;
+  next?: string | null;
+  where?: "chat" | "cowork" | "project" | "cloud" | "code" | null;
+  place?: string | null;
+  chat_title?: string | null;
+  url?: string | null;
+  conversation_id?: string | null;
+};
+
+const clip = (s: string, n: number) => {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…" : t;
+};
+const WHERE_WORDS: Record<string, string> = { chat: "Claude chat", cowork: "Cowork", project: "Claude project", cloud: "Claude Code (cloud)", code: "Claude Code" };
+
+/** Only claude.ai and Claude Code links count as the conversation's own link; anything else is kept out. */
+export function ownUrl(u: string | null | undefined): string | null {
+  const s = (u ?? "").trim();
+  try {
+    const url = new URL(s);
+    return url.protocol === "https:" && (url.hostname === "claude.ai" || url.hostname.endsWith(".claude.ai")) ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function reportKey(r: Pick<WorkReport, "url" | "conversation_id" | "title" | "chat_title">): string {
+  const u = ownUrl(r.url);
+  const basis = u ? u.replace(/[?#].*$/, "") : r.conversation_id?.trim() || `${r.chat_title ?? ""}|${r.title}`.toLowerCase();
+  return `claude-report:${createHash("sha256").update(basis).digest("hex").slice(0, 24)}`;
+}
+
+export async function reportWork(r: WorkReport) {
+  const db = sql();
+  const key = reportKey(r);
+  const now = new Date().toISOString();
+  const title = clip(r.title, 120);
+  const where = r.where && WHERE_WORDS[r.where] ? r.where : "chat";
+  const label = clip(r.chat_title?.trim() || r.title, 60);
+  const who = `Claude: ${label}`;
+  const did = r.did ? clip(r.did, 600) : "";
+  const needs = r.needs ? clip(r.needs, 280) : "";
+  const url = ownUrl(r.url);
+  const [cur] = await db<{ id: string; status: string; context: Record<string, unknown> | null }[]>`
+    select id, status, context from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
+  if (cur?.status === "dropped") {
+    // Kevin dismissed it. Only a new question brings it back.
+    if (r.status !== "needs_you") return { ok: true, did: "kept dismissed", loop_id: cur.id };
+  }
+
+  const base = { where, place: r.place ? clip(r.place, 80) : null, chat_title: r.chat_title ? clip(r.chat_title, 80) : null, reported: "1", last_active: now };
+  const shape = r.status === "needs_you"
+    ? { kind: "you_owe", status: "open", title: needs ? `Answer Claude: ${clip(needs, 100)}` : title, ctx: { needs: needs || "Claude is waiting on you", did, next: `Claude waits for you in ${WHERE_WORDS[where]}`, change: "Claude asked you something", change_at: now } }
+    : r.status === "working"
+      ? { kind: "they_owe", status: "waiting", title, ctx: { needs: "", did, next: r.next ? clip(r.next, 200) : "Claude is working on it", ...(cur ? { change: did ? clip(did, 140) : "Claude picked it back up", change_at: now } : {}) } }
+      : { kind: "they_owe", status: "closed", title, ctx: { needs: "", did: did || "Finished", next: r.next ? clip(r.next, 200) : "", change: `Claude finished: ${clip(did || title, 120)}`, change_at: now } };
+  const ctx = { ...base, ...shape.ctx };
+  const summary = did || needs || null;
+
+  const [row] = await db<{ id: string }[]>`
+    insert into loops (user_id, dedupe_key, kind, title, summary, counterparty, source, source_url, urgency, status, closed_reason, closed_at, context)
+    values (${USER_ID}, ${key}, ${shape.kind}, ${shape.title}, ${summary}, ${who}, 'claude', ${url}, 'today', ${shape.status},
+            ${shape.status === "closed" ? "finished" : null}, ${shape.status === "closed" ? now : null}, ${db.json(ctx as never)})
+    on conflict (user_id, dedupe_key) do update set kind = excluded.kind, title = excluded.title, summary = coalesce(excluded.summary, loops.summary),
+      counterparty = excluded.counterparty, source_url = coalesce(excluded.source_url, loops.source_url), status = excluded.status,
+      closed_reason = excluded.closed_reason, closed_at = excluded.closed_at, snooze_until = null, last_seen_at = now(),
+      context = coalesce(loops.context, '{}'::jsonb) || excluded.context
+    returning id`;
+  return { ok: true, loop_id: row.id, shows_as: shape.status === "open" ? "Needs you" : shape.status === "waiting" ? "Waiting on Claude" : "Handled: Claude finished" };
+}

@@ -54,6 +54,15 @@ export function endingQuestion(text: string): string | null {
 }
 const firstSentences = (t: string, n = 2) => clip(t.split(/(?<=[.!?])\s+/).slice(0, n).join(" "), 280);
 
+/** Enough words to name the work ("fix the court map on mobile"), not a reply like "ship", "yes" or "live yet?". */
+export const namesWork = (t: string) => t.split(/\s+/).filter((w) => /[a-z]{2,}/i.test(w)).length >= 4 && !/^[<@]/.test(t.trim());
+/** Title for a hands-on Mac session: its own title, else the first prompt that named the work, else where it ran. */
+export function workTitle(sessionTitle: string | null | undefined, kept: string | null | undefined, prompt: string, fallback: string): string {
+  if (sessionTitle?.trim()) return clip(sessionTitle, 90);
+  if (kept?.trim()) return kept;
+  return namesWork(prompt) ? clip(prompt, 90) : fallback;
+}
+
 const NEEDS = new Set(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]);
 
 /** One line for what a tool wants to do, from a PermissionRequest. */
@@ -107,7 +116,11 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
     const p = clip(r.text ? (r.relayed ? `From another session: ${r.text}` : r.text) : "", 400);
     if (!p) return { ok: true, did: "skipped markup-only prompt" };
     // Kevin just answered or asked: Claude owes him now. Clear any open question.
-    await upsert("they_owe", "waiting", auto ? runName : clip(p, 90), { asked: p, needs: "", next: `${AG} is working on it`, mac_ask: null, ...(cur ? { change: `You asked: ${clip(p, 120)}`, change_at: now } : {}) }, null);
+    // The title names the work, not his latest words: "ship" or "yes" tell him nothing in the brief. Keep the session's
+    // own title, else the first prompt that says what the work is, else where it ran.
+    const fallback = `${TOOL} in ${name}`;
+    const work = auto ? runName : workTitle(e.session_title, cur?.context?.work as string | undefined, r.relayed ? "" : r.text, fallback);
+    await upsert("they_owe", "waiting", work, { asked: p, ...(work !== fallback && !auto ? { work } : {}), needs: "", next: `${AG} is working on it`, mac_ask: null, ...(cur ? { change: `You asked: ${clip(p, 120)}`, change_at: now } : {}) }, null);
     return { ok: true, did: "working" };
   }
 
@@ -131,7 +144,8 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
       return { ok: true, did: "question (held)", hold: { key, at: now, kind: "question", loopId: row.id } };
     }
     // A finished turn with no question: Claude delivered. Show it under Handled as Claude's own work.
-    if (!cur) await upsert("they_owe", "waiting", auto ? runName : asked ? clip(asked, 90) : `Session in ${name}`, {}, null);
+    if (!cur) await upsert("they_owe", "waiting", auto ? runName : workTitle(e.session_title, undefined, asked ?? "", `${TOOL} in ${name}`), {}, null);
+    else if (!auto && cur.context?.work) await db`update loops set title = ${String(cur.context.work)} where id = ${cur.id}`;
     await db`update loops set status = 'closed', closed_reason = 'finished', closed_at = now(), last_seen_at = now(),
       context = coalesce(context, '{}'::jsonb) || ${db.json({ ...base, did: firstSentences(msg) || "Finished what you asked", needs: "" } as Record<string, string>)}
       where user_id = ${USER_ID} and dedupe_key = ${key} and status <> 'dropped'`;

@@ -46,7 +46,7 @@ export async function claudeYouWereIn(): Promise<ClaudeRow | null> {
   return r ?? null;
 }
 
-const whereOf = (c: ClaudeRow) => (c.context?.where === "mac" ? "Claude Code on your Mac" : c.context?.where === "project" ? "a Claude project thread" : "Claude");
+const whereOf = (c: ClaudeRow) => (c.context?.where === "mac" ? "Claude Code on your Mac" : c.context?.where === "project" ? "a Claude project thread" : c.context?.where === "chat" ? "a Claude chat" : c.context?.where === "cowork" ? "Cowork" : "Claude");
 const labelOf = (c: ClaudeRow) => (c.counterparty ?? "Claude").replace(/^(Claude|Codex):\s*/, "").replace(/\s*\(Mac\)$/, "");
 
 /** For the End focus menu: the Step away line. Claude work already running keeps going either way (Kevin, Dec 11). */

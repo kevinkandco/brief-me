@@ -61,7 +61,7 @@ export type RowItem = {
     /** Linked task in Kevin's task tool (any connected task tool). */
     task?: { source?: string; id?: string; title?: string; url?: string; timebox?: { start?: string; end?: string } }; conflict?: { when?: string; a?: string; b?: string; detail?: string }; promise?: { said?: string; to?: string; said_at?: string; due?: string; started?: boolean };
     /** Claude work: where it runs (a project thread, a cloud session, or Claude Code on the Mac). */
-    where?: "mac" | "project" | "cloud"; cwd?: string; project?: string; thread_id?: string;
+    where?: "mac" | "project" | "cloud" | "chat" | "cowork" | "code"; cwd?: string; project?: string; thread_id?: string;
     /** Claude Code on the Mac is holding for Kevin's answer from here until `until` (only while he's away). */
     mac_ask?: { kind?: "permission" | "question"; at?: string; until?: string; what?: string } | null;
     /** The decision card option Kevin picked in Brief Me, on its way to the thread. */
@@ -560,7 +560,7 @@ function Chips({ it, goals = [] }: { it: RowItem; goals?: GoalOpt[] }) {
     <div className="ents">
       {who && isAgent ? (
         <Chip cls="agent" icon="✳" label={who}>
-          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>{c?.where === "mac" ? (it.source === "codex" ? "Codex on your Mac" : "Claude Code on your Mac") : c?.where === "project" ? "Claude project thread" : "Claude session"}</small></span></span>
+          <span className="hc-top"><i className="av agent">✳</i><span><b>{who}</b><small>{c?.where === "mac" ? (it.source === "codex" ? "Codex on your Mac" : "Claude Code on your Mac") : c?.where === "project" ? "Claude project thread" : c?.where === "chat" ? "Claude chat" : c?.where === "cowork" ? "Cowork" : c?.where === "code" ? "Claude Code" : "Claude session"}</small></span></span>
           {c?.needs ? <><H t="On its mind" /><span className="hc-p">{c.needs}</span></> : c?.next ? <><H t="On its mind" /><span className="hc-p">{c.next}</span></> : null}
           {c?.change || c?.did ? <><H t="Recent context" /><span className="hc-p dim">{c.change ?? c.did}</span></> : null}
           {c?.last_active || it.last ? <span className="hc-foot">Last active: {stamp(c?.last_active ?? it.last)}</span> : null}

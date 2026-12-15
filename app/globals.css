@@ -2123,3 +2123,18 @@ html[data-theme=dark] .h2-next{background:#1C1E21;border:1px solid rgba(255,255,
 .tri-handed li{justify-content:flex-start;align-items:baseline}
 .tri-handed li b{font-weight:600;color:var(--ink);flex:none}
 .tri-handed li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Focus: what you need to do the task (Dec 15). One quiet line on what it is, then the links to act on, as outline pills. */
+.fx{display:flex;flex-direction:column;align-items:center;gap:14px;width:min(620px,100%);margin-top:18px;animation:fadein .3s ease}
+.fx-about{margin:0;max-width:540px;font-size:15px;line-height:22px;color:rgba(255,255,255,.66);text-wrap:pretty}
+.fx-links{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.fx-pill{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:999px;border:1px solid rgba(255,255,255,.28);color:#fff;font-size:14px;max-width:100%}
+.fx-pill b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fx-pill small{font-size:12px;color:rgba(255,255,255,.5);white-space:nowrap}
+.fx-pill i{font-style:normal;font-size:12px;color:rgba(255,255,255,.5)}
+.fx-pill:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.45)}
+.fx-pill.act{border-color:rgba(127,209,179,.6)}
+.fx-pill.act b{color:#7FD1B3}
+.fx-pill:focus-visible{outline:2px solid rgba(127,209,179,.7);outline-offset:2px}
+/* An item panel opened from a guard screen: the guard's column moves over so the panel doesn't cover it. */
+@media (min-width:901px){body.has-ipanel .guard{padding-right:560px;transition:padding-right .3s var(--ease-out)}}
+@media (max-width:640px){.fx-pill small{display:none}.fx-about{font-size:14px;line-height:20px}}

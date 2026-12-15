@@ -1217,3 +1217,8 @@ export async function noteBlockAction(id: string) {
   revalidatePath("/");
   return r;
 }
+
+/** Focus: what's under the task you're on (its action links, where it came from, the email to read). */
+export async function focusContext(key: string, title?: string | null) {
+  try { return await (await import("@/lib/focusctx")).focusContext(key, title); } catch (e) { console.error("focusContext", (e as Error).message); return null; }
+}

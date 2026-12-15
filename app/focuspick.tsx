@@ -6,6 +6,7 @@ import { HandOffMenu, TaskHandLine } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
 import { BlockList, HandLink, TakeBack, blockRows, claudeState, type BlockT } from "./focusblock";
 import { ClaudeInPlace } from "./claudenow";
+import { FocusContext } from "./focusctx";
 import type { ClaudeNow } from "@/lib/claudeline";
 
 export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean };
@@ -192,6 +193,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
           <button type="button" className="fp-link" aria-expanded={open} onClick={() => setOpen(!open)}><span className="fp-u">{working?.none ? "Pick something" : "Something else"}</span></button>
         </div>
       ) : null}
+      {title && !working?.none && !open && !own && !hand ? <FocusContext taskKey={cur?.key ?? working?.key ?? null} title={title} /> : null}
       {hand && handTask && !open && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
       {checked && recent && !open && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} tool={tool} /> : null}
       {own || (!title && !working?.none) ? <OwnForm cancel={title ? () => setOwn(false) : null} /> : null}

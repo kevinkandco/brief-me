@@ -1,0 +1,43 @@
+/* Now playing: the brief keeps playing after you leave it (app/nowplaying.tsx). One quiet bar at the
+   bottom of whatever page you're on, above the page's own dock when it has one. Neutral surface, no green
+   tint; green only on the play button and the progress line. */
+.np{position:fixed;z-index:55;left:0;right:0;bottom:calc(16px + env(safe-area-inset-bottom));margin:0 auto;width:min(420px,calc(100% - 24px));
+  display:flex;align-items:center;gap:4px;padding:7px 8px 9px 7px;border-radius:16px;overflow:hidden;
+  background:var(--ipbg,var(--card));border:1px solid var(--line2);box-shadow:0 14px 36px -14px rgba(0,0,0,.28),0 2px 6px rgba(0,0,0,.05);
+  animation:npIn var(--t-surface,300ms) var(--ease-out,ease-out) both;transition:bottom var(--t-ui,200ms) var(--ease-io,ease)}
+html[data-theme=dark] .np{background:#1A1D20;border-color:rgba(255,255,255,.10);box-shadow:0 16px 40px -12px rgba(0,0,0,.7)}
+@keyframes npIn{from{opacity:0;translate:0 10px}}
+
+.np button{min-height:0;height:auto;padding:0;border:0;background:none;box-shadow:none;border-radius:999px;color:var(--mute);cursor:pointer;flex:none;display:inline-flex;align-items:center;justify-content:center}
+.np .np-orb{width:36px;height:36px;background:var(--green);color:#fff;margin-right:6px}
+.np .np-orb:hover{background:var(--green2)}
+.np .np-btn{width:32px;height:32px}
+.np .np-btn:hover{color:var(--ink);background:var(--mint2)}
+.np .np-btn:disabled{opacity:.35;cursor:default;background:none}
+
+.np-txt{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;text-decoration:none;color:inherit;padding:2px 4px;border-radius:8px}
+.np-ttl{font-size:14px;line-height:19px;font-weight:500;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-sub{font:500 10.5px/15px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.np-txt:hover .np-ttl{color:var(--green)}
+
+.np-bar{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--line)}
+.np-bar i{display:block;height:100%;background:var(--green);transition:width .25s linear}
+
+/* Stay above a page's own bottom bar: the home/brief dock, meeting prep's sticky bar, the floating ask box. */
+body:has(.dock) .np,body:has(.ask.floating) .np{bottom:calc(88px + env(safe-area-inset-bottom))}
+body:has(.pp-sticky) .np{bottom:calc(76px + env(safe-area-inset-bottom))}
+body:has(.np) .toast{bottom:calc(92px + env(safe-area-inset-bottom))}
+body:has(.np):has(.dock) .toast{bottom:calc(164px + env(safe-area-inset-bottom))}
+
+/* Desktop: centre it in the space the page has, beside the rail and left of an open item panel. */
+@media (min-width:900px){
+  body.has-rail .np{left:60px}
+  body.has-rail.rail-pinned .np{left:224px}
+  body.has-rail.rail-pinned.has-ipanel .np{left:60px}
+}
+@media (min-width:901px){
+  body.has-ipanel .np{right:560px}
+}
+@media (prefers-reduced-motion:reduce){.np{animation:none;transition:none}.np-bar i{transition:none}}
+/* Room under the last row so the bar never sits on top of it. */
+body:has(.np){padding-bottom:84px}

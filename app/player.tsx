@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-const fmt = (t: number) => (Number.isFinite(t) ? `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}` : "");
+import { fmt, useNowPlaying, type Mark } from "./nowplaying";
 
 const PlayIcon = ({ fill }: { fill: string }) => <svg width="10" height="10" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill={fill} /></svg>;
 const PauseIcon = () => <svg width="10" height="10" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1" fill="#fff" /><rect x="14" y="5" width="4" height="14" rx="1" fill="#fff" /></svg>;
@@ -10,27 +10,26 @@ const SkipIcon = ({ back }: { back?: boolean }) => (
   <svg width="12" height="12" viewBox="0 0 24 24" style={back ? { transform: "scaleX(-1)" } : undefined}><path d="M6 5v14l9-7z" fill="currentColor" /><rect x="16" y="5" width="2.5" height="14" rx="1" fill="currentColor" /></svg>
 );
 
-export type Mark = { key: string; title: string; frac?: number; at?: number };
+export type { Mark };
 
 /**
  * Minimal brief player after the Lite design. Chapters work like a podcast or audiobook: the track is
  * split into chapter segments, previous/next skip between chapters (also from the lock screen and
  * headphones, via Media Session), and a chapter list lets you start from any one.
+ *
+ * The audio itself lives in AudioHost (app/nowplaying.tsx) in the root layout, so it keeps playing when
+ * you leave the brief; this is the brief's own view of it.
  */
 export function Player(props: { madeAt: string; src: string | null; chapters?: Mark[]; lazy?: boolean; pill?: boolean }) {
-  // The recording you started is the one you hear to the end. If the brief is rewritten while you
-  // listen (you came back, a check-in landed), the page updates but the audio doesn't jump to the new
-  // version and start over: that's what made Monday's brief sound like it repeated itself.
-  type Take = { madeAt: string; src: string | null; chapters: Mark[] };
-  const incoming: Take = { madeAt: props.madeAt, src: props.src, chapters: props.chapters ?? [] };
-  const [take, setTake] = useState<Take>(incoming);
-  const [waiting, setWaiting] = useState<Take | null>(null);
-  const { madeAt, src, chapters } = take;
-  const a = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [t, setT] = useState(0);
-  const [d, setD] = useState(NaN);
-  const [rate, setRate] = useState(1);
+  const np = useNowPlaying();
+  const chapKey = JSON.stringify(props.chapters ?? []);
+  useEffect(() => {
+    np?.offer({ madeAt: props.madeAt, src: props.src, chapters: props.chapters ?? [], lazy: props.lazy });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.src, props.madeAt, props.lazy, chapKey]);
+  const inline = np?.inline;
+  useEffect(() => { if (!inline) return; inline(true); return () => inline(false); }, [inline]);
+
   const [open, setOpen] = useState(false);
   const chapRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -41,79 +40,17 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
-  const started = t > 0 || playing;
-  const [ended, setEnded] = useState(false);
 
-  useEffect(() => {
-    if (incoming.src === take.src) return;
-    if (started && take.src) setWaiting(incoming);
-    else { setTake(incoming); setWaiting(null); }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [incoming.src]);
-  const playNewer = () => { if (!waiting) return; setTake(waiting); setWaiting(null); setT(0); setD(NaN); setEnded(false); };
-
-  useEffect(() => {
-    const el = a.current;
-    if (!el) return;
-    // If the connection drops mid-play, the browser either errors or quietly "ends" early. Pick up where it
-    // stopped instead of leaving the brief cut off (a few tries, so a truly broken file doesn't loop).
-    let tries = 0;
-    let resumeAt: number | null = null;
-    const recover = () => {
-      if (tries >= 3 || resumeAt !== null) return false;
-      tries++;
-      resumeAt = el.currentTime;
-      el.load();
-      return true;
-    };
-    const on = () => { setPlaying(true); setEnded(false); }, off = () => setPlaying(false);
-    const end = () => {
-      const full = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : NaN;
-      if (Number.isFinite(full) && el.currentTime < full - 1.5 && recover()) return;
-      setPlaying(false); setEnded(true);
-    };
-    const err = () => { if (el.currentTime > 0 && recover()) return; setPlaying(false); };
-    const tu = () => { if (resumeAt === null) setT(el.currentTime); };
-    const md = () => {
-      setD(el.duration);
-      if (resumeAt !== null) { const at = resumeAt; resumeAt = null; el.currentTime = at; void el.play().catch(() => setPlaying(false)); }
-    };
-    const ev: [string, () => void][] = [["play", on], ["pause", off], ["ended", end], ["error", err], ["timeupdate", tu], ["loadedmetadata", md], ["durationchange", () => setD(el.duration)]];
-    ev.forEach(([k, f]) => el.addEventListener(k, f));
-    return () => ev.forEach(([k, f]) => el.removeEventListener(k, f));
-  }, [src]);
-
-  // Chapter starts in seconds: ElevenLabs timings when we have them, else the chapter's share of the text.
+  if (!np) return null;
+  // Until the host has picked up this page's recording (the first paint), show the page's own.
+  const take = np.take ?? { madeAt: props.madeAt, src: props.src, chapters: props.chapters ?? [] };
+  const { madeAt, src } = take;
+  const { playing, t, d, rate, marks, ci, started, ended, waiting, toggle, playFrom, next, prev, speed, playNewer } = np;
   const known = Number.isFinite(d) && d > 0;
-  // Timed chapters don't need the duration, so they show before the audio loads (iPhone Safari won't load
-  // metadata until you press play). Untimed ones wait for the duration.
-  const timed = chapters.length > 1 && chapters.every((c, i) => i === 0 || Number.isFinite(c.at));
-  const marks = chapters.length > 1 && (timed || known) ? chapters.map((c, i) => ({ ...c, s: i === 0 ? 0 : c.at ?? (c.frac ?? 0) * d })) : [];
-  const ci = marks.length ? Math.max(0, marks.findLastIndex((c) => t >= c.s - 0.25)) : -1;
   const cur = ci >= 0 ? marks[ci] : null;
-
-  const playFrom = (s: number) => { const el = a.current; if (!el) return; el.currentTime = s; void el.play(); };
-  const next = () => { if (ci >= 0 && ci < marks.length - 1) playFrom(marks[ci + 1].s); };
-  // Like a podcast app: a few seconds into a chapter, "previous" restarts it; at its start, it goes back one.
-  const prev = () => { if (ci < 0) return; playFrom(t - marks[ci].s > 3 || ci === 0 ? marks[ci].s : marks[ci - 1].s); };
-
-  // Lock screen and headphone controls skip chapters too.
-  useEffect(() => {
-    if (!("mediaSession" in navigator) || !src) return;
-    const ms = navigator.mediaSession;
-    try {
-      ms.metadata = new MediaMetadata({ title: cur ? cur.title : "Your brief", artist: "Brief Me", album: `Brief · ${madeAt}` });
-      ms.setActionHandler("nexttrack", marks.length ? next : null);
-      ms.setActionHandler("previoustrack", marks.length ? prev : null);
-    } catch {}
-  });
-
-  const toggle = () => { const el = a.current; if (!el) return; if (el.paused) void el.play(); else el.pause(); };
-  const speed = () => { const r = rate === 1 ? 1.5 : rate === 1.5 ? 2 : 1; setRate(r); if (a.current) a.current.playbackRate = r; };
   const seek = (e: React.MouseEvent<HTMLDivElement>) => {
-    const el = a.current; if (!el || !Number.isFinite(el.duration)) return;
     const r = e.currentTarget.getBoundingClientRect();
-    el.currentTime = ((e.clientX - r.left) / r.width) * el.duration;
+    np.seekTo((e.clientX - r.left) / r.width);
   };
   const pct = known ? (t / d) * 100 : 0;
   const len = fmt(d);
@@ -147,8 +84,6 @@ export function Player(props: { madeAt: string; src: string | null; chapters?: M
 
   return (
     <div className={props.pill ? "player pilled" : "player"}>
-      {/* Not voiced yet: don't fetch on load, or every page view would voice it. Play voices it (a few seconds). */}
-      {src ? <audio ref={a} src={src} preload={props.lazy && src === props.src ? "none" : "metadata"} /> : null}
       {src ? (
         started ? (
           <div className="strip on">

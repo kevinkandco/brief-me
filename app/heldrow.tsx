@@ -2,6 +2,7 @@
 
 import "./blockit.css";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { markEvent, startNow, unblock } from "./actions/blocks";
 import { BlockMenu, FRESH_KEY, type ListFrom, type ListTask } from "./blockmenu";
@@ -30,6 +31,7 @@ function useMenu() {
  * shortcut to change tasks, start now or remove it.
  */
 export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false }: { on?: boolean; h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number }) {
+  const router = useRouter();
   const [undo, setUndo] = useState(false);
   const [change, setChange] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -76,7 +78,7 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false }:
         {m.open ? (
           <div className="h2-menu" role="menu">
             {h.mode === "focus" && future ? <button type="button" role="menuitem" className="h2-mi" onClick={() => { m.setOpen(false); setChange(true); }}>Change tasks<small>Pick again from your list</small></button> : null}
-            {future || !on ? <button type="button" role="menuitem" className="h2-mi" onClick={() => { m.setOpen(false); start(async () => { const r = await startNow(h.id); if (!r.ok) setErr("error" in r && r.error ? r.error : "Couldn't start it"); else window.location.href = "/"; }); }}>Start now<small>{h.mode === "focus" ? "Focus" : "Away"} turns on now, until it ends</small></button> : null}
+            {future || !on ? <button type="button" role="menuitem" className="h2-mi" onClick={() => { m.setOpen(false); start(async () => { const r = await startNow(h.id); if (!r.ok) setErr("error" in r && r.error ? r.error : "Couldn't start it"); else { router.push("/"); router.refresh(); } }); }}>Start now<small>{h.mode === "focus" ? "Focus" : "Away"} turns on now, until it ends</small></button> : null}
             <button type="button" role="menuitem" className="h2-mi danger" onClick={() => { m.setOpen(false); remove(); }}>Remove<small>Takes it off your calendars too</small></button>
           </div>
         ) : null}

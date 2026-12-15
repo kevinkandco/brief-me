@@ -141,7 +141,7 @@ html[data-theme=dark] .ip textarea.ip-draft{background:rgba(255,255,255,.035)}
 .ip-doc{border:1px solid var(--line2);border-radius:12px;padding:20px 22px 22px;background:var(--bg2)}
 html[data-theme=dark] .ip-doc{background:#181A1C}
 .ip-doc-t{margin:0 0 12px;font-size:18px;line-height:24px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
-.md{font-size:14px;line-height:22px;color:var(--sub);overflow-wrap:anywhere}
+.md{font-size:14px;line-height:22px;color:var(--sub);overflow-wrap:anywhere;container-type:inline-size}
 .md>*:first-child{margin-top:0}
 .md>*:last-child{margin-bottom:0}
 .md p{margin:0 0 12px}
@@ -162,10 +162,24 @@ html[data-theme=dark] .ip-doc{background:#181A1C}
 .md hr{border:0;border-top:1px solid var(--line);margin:18px 0}
 .md-tw{margin:0 0 14px;overflow-x:auto;border:1px solid var(--line);border-radius:8px}
 .md table{border-collapse:collapse;width:100%;font-size:13px;line-height:18px}
+/* .md breaks words anywhere (long links); inside tables that squeezes columns to one letter wide, so wrap at spaces only. */
+.md th,.md td{overflow-wrap:normal;word-break:normal;max-width:260px;min-width:72px;white-space:normal}
 .md th{text-align:left;font:500 10.5px/14px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute);background:var(--card2)}
 .md th,.md td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
 .md tr:last-child td{border-bottom:0}
-.md td:first-child{min-width:120px}
+.md td:first-child{min-width:120px;color:var(--ink)}
+/* Wide tables in a narrow panel: one card per row, first cell as its title, the rest labelled. */
+@container (max-width:560px){
+  .md-wide{border:0;border-radius:0;overflow:visible}
+  .md-wide table,.md-wide tbody,.md-wide tr,.md-wide td{display:block;width:auto;min-width:0;max-width:none}
+  .md-wide thead{display:none}
+  .md-wide tr{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:0 0 10px}
+  .md-wide td{padding:0;border:0;overflow-wrap:anywhere}
+  .md-wide td:first-child{font-size:14px;line-height:20px;font-weight:600;color:var(--ink);margin:0 0 8px;min-width:0}
+  .md-wide td+td{display:grid;grid-template-columns:minmax(84px,32%) 1fr;gap:10px;padding:6px 0;border-top:1px solid var(--line)}
+  .md-wide td+td::before{content:attr(data-label);font:500 10.5px/18px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+  .md-wide td.md-nil{display:none}
+}
 html[data-theme=dark] .md th,html[data-theme=dark] .md code,html[data-theme=dark] .md pre{background:rgba(255,255,255,.05)}
 /* The whole thread (Paper Pa1G): earlier messages one line each, opening in place; files as small cards. */
 .ip-tm{border-bottom:1px solid var(--line)}

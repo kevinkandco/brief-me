@@ -12,6 +12,8 @@ import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { setItemGoal } from "./actions";
 import { Markdown } from "./mdview";
+import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
+import "./taskhand.css";
 import { agentResult, answerClaudeCode, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
@@ -673,10 +675,10 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
           <ul className="agent-steps">{plan.steps.map((s, i) => <li key={i} className={d.steps_done == null || i < d.steps_done ? "ok" : ""}>{s}</li>)}</ul>
         ) : null}
         {d.user_part ? <p className="agent-part">Your part: {d.user_part}</p> : null}
+        {/* No grading (Kevin, Dec 11): reply until it's right, then Done. Replying happens in the panel. */}
         <div className="btns">
-          <button className="primary" onClick={() => verdict("accepted", "Kept as is. Agents earn more room from this.")}>Looks good</button>
-          <button onClick={() => verdict("edited", "Kept with your changes")}>I changed it</button>
-          <button onClick={() => verdict("rejected", "Thrown out. I'll be more careful handing this kind off.")}>Throw it out</button>
+          <button onClick={() => { setState("gone"); onDone("Done"); start(async () => { await finishThreadAction(d.id); }); }}>✓ Done</button>
+          {onRead ? <button type="button" className="ghost" onClick={onRead}>Reply to {who}</button> : null}
         </div>
         {gave ? <p className="agent-meta">{gave}</p> : null}
       </div>
@@ -963,10 +965,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     setToast(msg); setTimeout(() => setToast(null), teaches ? 4000 : 1600);
     start(async () => { await triage(it.id, action, snooze, lesson); });
   };
-  /** Keep, changed, or throw out an agent's result from the panel: same as on the row, then on to the next item. */
-  const agentVerdict = (it: RowItem, v: "accepted" | "edited" | "rejected") => {
-    const d = it.dispatch;
-    if (!d || isLeaving(it.id)) return;
+  /** Done with an agent's result, or a reply sent to it: the row folds away and the panel moves on to the next item.
+   *  Same as Focus results (Kevin, Dec 11): no grading, reply until it's right, then Done. Z undoes a Done. */
+  const agentLeave = (it: RowItem, msg: string, ms = 1800) => {
     foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "agent" })));
     setOpen((o) => {
       if (o !== it.id) return null;
@@ -974,9 +975,24 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
     });
     setMenu(null);
-    setToast(v === "accepted" ? "Kept as is. Agents earn more room from this." : v === "edited" ? "Kept with your changes" : "Thrown out. I'll be more careful handing this kind off.");
-    setTimeout(() => setToast(null), 1800);
-    start(async () => { await reviewAgentWork(d.id, v); });
+    setToast(msg); setTimeout(() => setToast(null), ms);
+  };
+  const agentDone = (it: RowItem) => {
+    const d = it.dispatch;
+    if (!d || isLeaving(it.id)) return;
+    agentLeave(it, "Done");
+    setUndo(() => {
+      setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+      setToast("Back in your list"); setTimeout(() => setToast(null), 1600);
+      start(async () => { await undoDoneAction(d.id); });
+    });
+    start(async () => { await finishThreadAction(d.id); });
+  };
+  const agentReplied = (it: RowItem) => {
+    if (isLeaving(it.id)) return;
+    const who = AGENT[it.dispatch?.agent ?? ""] ?? "Claude";
+    agentLeave(it, `Sent to ${who}. The answer comes back in your brief.`, 2600);
+    router.refresh();
   };
   // The countdown only counts. Sending happens once, outside any state updater: React can replay an
   // updater while it re-renders, and on Dec 9 that replay sent one reply to Ashutosh 18 times.
@@ -1061,7 +1077,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       ev.preventDefault();
       const show = () => { setOpen(it.id); };
       if (k === "open") { show(); setMenu(null); setReplying(null); }
-      else if (k === "done") { if (it.dispatch?.status === "done") agentVerdict(it, "accepted"); else act(it, it.draft_text ? "approve_draft" : "done"); }
+      else if (k === "done") { if (it.dispatch?.status === "done") agentDone(it); else act(it, it.draft_text ? "approve_draft" : "done"); }
       else if (k === "waiting") act(it, "waiting");
       else if (k === "later") { show(); setMenu((m) => (m?.id === it.id && m.kind === "later" ? null : { id: it.id, kind: "later" })); }
       else if (k === "dismiss") { show(); setMenu((m) => (m?.id === it.id && m.kind === "dismiss" ? null : { id: it.id, kind: "dismiss" })); }
@@ -1213,15 +1229,13 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
           openHref={made.result_url ?? it.source_url}
           openLabel={place ? `Open in ${place}` : "Open"}
           footer={(
-            <>
-              <button type="button" className="primary" onClick={() => agentVerdict(it, "accepted")}>Looks good</button>
-              <button type="button" onClick={() => agentVerdict(it, "edited")}>I changed it</button>
-              <button type="button" className="ghost" onClick={() => agentVerdict(it, "rejected")}>Throw it out</button>
+            <AgentReply key={made.id} dispatchId={made.id} who={who} canReply={!!made.plan} onSent={() => agentReplied(it)}>
+              <button type="button" onClick={() => agentDone(it)}>✓ Done</button>
               <span className="ip-pop">
                 <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
                 {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
               </span>
-            </>
+            </AgentReply>
           )}
         >
           <PanelFacts rows={[["Your part", made.user_part, true]]} />
@@ -1394,5 +1408,51 @@ export function Calls({ calls }: { calls: RowCall[] }) {
         </div>
       ))}
     </>
+  );
+}
+
+/**
+ * Footer for an agent's result in the brief's panel, the same as Focus results (TaskResultPanel, Paper Pa1C E):
+ * a reply box with a few suggested replies, then the quiet buttons (Done, Later). A reply starts the next round
+ * on the same hand-off right away; the answer comes back in the brief.
+ */
+function AgentReply({ dispatchId, who, canReply, onSent, children }: { dispatchId: string; who: string; canReply: boolean; onSent: () => void; children: React.ReactNode }) {
+  const [text, setText] = useState("");
+  const [ideas, setIdeas] = useState<string[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  useEffect(() => {
+    if (!canReply) return;
+    let on = true;
+    replyIdeasAction(dispatchId).then((x) => { if (on) setIdeas(x); }).catch(() => {});
+    return () => { on = false; };
+  }, [dispatchId, canReply]);
+  const send = (words: string) => {
+    if (!words.trim() || busy) return;
+    setErr(null);
+    start(async () => {
+      const r = await replyToClaudeAction(dispatchId, words);
+      if (!r.ok) { setErr(r.error); return; }
+      setText(""); onSent();
+    });
+  };
+  return (
+    <div className="th-foot-col">
+      {canReply ? (
+        <form className="th-reply" onSubmit={(e) => { e.preventDefault(); send(text); }}>
+          {ideas.length && !text ? (
+            <div className="th-ideas">{ideas.map((x) => <button key={x} type="button" disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
+          ) : null}
+          <div className="th-box">
+            <textarea rows={1} value={text} placeholder={`Reply to ${who}…`} aria-label={`Reply to ${who}`} disabled={busy}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
+            <button type="submit" aria-label={`Send to ${who}`} disabled={busy || !text.trim()}>↑</button>
+          </div>
+          {err ? <p className="ip-note th-err">{err}</p> : null}
+        </form>
+      ) : null}
+      <div className="th-verdicts">{children}</div>
+    </div>
   );
 }

@@ -31,7 +31,15 @@ function friday() {
 }
 const sameDay = (a: Date, b?: string | null) => !!b && new Date(b).toDateString() === a.toDateString();
 
-export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onClose: () => void; onSent?: (to: string) => void }) {
+export function DelegatePanel({ loopId, onClose, onSent, person, from, backLabel }: {
+  loopId: string; onClose: () => void; onSent?: (to: string) => void;
+  /** Start with this person (triage's suggestion) instead of letting the planner pick. */
+  person?: Person | null;
+  /** Eyebrow when opened over another view, e.g. "From triage · 3 of 8". */
+  from?: string;
+  /** Label for the quiet way out, e.g. "Back to triage". Defaults to "Not now". */
+  backLabel?: string;
+}) {
   const router = useRouter();
   const [d, setD] = useState<PanelData | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -51,7 +59,7 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
 
   useEffect(() => {
     let live = true;
-    openDelegateAction(loopId).then((r) => {
+    openDelegateAction(loopId, person ?? null).then((r) => {
       if (!live) return;
       if (r.ok) {
         setD(r.data); setNote(r.data.note);
@@ -76,7 +84,7 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
 
   if (!d) {
     return (
-      <ItemPanel onClose={onClose} eyebrow="Hand to a person" title={err ? "Couldn't get this ready" : "Getting it ready…"} label="Hand to a person">
+      <ItemPanel onClose={onClose} eyebrow={from ?? "Hand to a person"} title={err ? "Couldn't get this ready" : "Getting it ready…"} label="Hand to a person">
         <p className="ip-note">{err ?? "Finding what to send with it and writing a note in your words. Nothing goes out until you tap Send."}</p>
       </ItemPanel>
     );
@@ -103,7 +111,7 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
       <ItemPanel
         onClose={onClose}
         label="Hand to a person"
-        eyebrow="Hand to a person"
+        eyebrow={from ?? "Hand to a person"}
         title={d.title}
         lede={d.why_them}
         footer={
@@ -117,7 +125,7 @@ export function DelegatePanel({ loopId, onClose, onSent }: { loopId: string; onC
               })}>
               {busy ? "Working…" : who ? `Send to ${firstName(who.name)}` : "Pick who"}
             </button>
-            <button type="button" className="ghost" disabled={busy} onClick={() => after(() => dropDelegateAction(d.id))}>Not now</button>
+            <button type="button" className="ghost" disabled={busy} onClick={() => after(() => dropDelegateAction(d.id))}>{backLabel ?? "Not now"}</button>
             <span className="sp" />
             <span className="hint">Nothing goes out until you tap Send</span>
           </>

@@ -10,7 +10,8 @@ import { MailComposer } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
 import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
-import { setItemGoal } from "./actions";
+import { handoffHintsAction, setItemGoal } from "./actions";
+import type { HandoffHint } from "@/lib/delegate";
 import { Markdown } from "./mdview";
 import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
 import "./taskhand.css";
@@ -729,6 +730,30 @@ function LaterMenu({ defaults, onPick, onClose }: { defaults: LaterDefaults; onP
   );
 }
 
+const canClaude = (it: RowItem) => !it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it);
+const canPerson = (it: RowItem) => it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex";
+const fname = (n: string) => n.trim().split(/[\s@]+/)[0] || n;
+const senderOf = (c: string) => c.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
+
+/** Hand off, in triage: Claude does it, a person does it, or they already have it (was "Waiting on them"). */
+function HandOffMenu({ it, hint, onClaude, onPerson, onWaiting, onClose }: {
+  it: RowItem; hint?: HandoffHint;
+  onClaude: (() => void) | null; onPerson: ((p?: HandoffHint["person"] | null) => void) | null; onWaiting: () => void; onClose: () => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.querySelector("button")?.focus({ preventScroll: true }); ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, []);
+  const them = it.counterparty ? fname(senderOf(it.counterparty)) : null;
+  return (
+    <div className="tri-pop tri-handoff" ref={ref} role="menu" aria-label="Hand off" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      {onClaude ? <button role="menuitem" onClick={onClaude}><span><b>Claude does it</b><small>Drafts, looks things up, or writes code. You check what comes back.</small></span><kbd>A</kbd></button> : null}
+      {onPerson && hint ? <button role="menuitem" onClick={() => onPerson(hint.person)}><span><b>{fname(hint.person.name)} does it</b><small>You handed {fname(hint.person.name)} the last {hint.n === 1 ? "one" : hint.n} from {senderOf(hint.from)}.</small></span><kbd>P</kbd></button> : null}
+      {onPerson ? <button role="menuitem" onClick={() => onPerson(null)}><span><b>{hint ? "Someone else…" : "A person does it"}</b><small>Pick who. It goes by email or Missive, from you.</small></span>{hint ? null : <kbd>P</kbd>}</button> : null}
+      {onClaude || onPerson ? <hr /> : null}
+      <button role="menuitem" onClick={onWaiting}><span><b>They already have it</b><small>I watch for {them ?? "their"}{them ? "'s" : ""} reply and bring it back if it goes quiet.</small></span><kbd>W</kbd></button>
+    </div>
+  );
+}
+
 /** Dismiss: clear just this one, teach a rule, or say it belongs to someone else. Only the rule ones teach. */
 function DismissMenu({ it, onPick, onClose }: { it: RowItem; onPick: (action: "dismiss" | "not_important" | "not_mine", lesson?: string) => void; onClose: () => void }) {
   const from = it.counterparty?.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
@@ -926,7 +951,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const [skipped, setSkipped] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(focus ?? null);
-  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" | "handoff" } | null>(null);
   // One-tap send: a 10-second window to undo, then it goes. The recipient is shown while it counts down.
   const [pend, setPend] = useState<{ id: string; to: string; left: number } | null>(null);
   const pendTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -935,6 +960,11 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [toast, setToast] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<string | null>(null);
   const [delegate, setDelegate] = useState<string | null>(null);
+  // Triage hand-offs (Paper "Hand off from triage (Dec 15)"): who to suggest, who to start the person panel with,
+  // and what's now with someone else, for the end of triage.
+  const [hints, setHints] = useState<Record<string, HandoffHint>>({});
+  const [delegateTo, setDelegateTo] = useState<HandoffHint["person"] | null>(null);
+  const [handed, setHanded] = useState<{ id: string; who: string; title: string; how: string }[]>([]);
   const router = useRouter();
   const [, start] = useTransition();
   const defaults = laterDefaults(laterPrefs);
@@ -976,6 +1006,14 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     });
     setMenu(null);
     setToast(msg); setTimeout(() => setToast(null), ms);
+  };
+  /** Handed off from triage: the card moves on. No Undo here, because an email that went out can't come back;
+   *  take it back from Waiting on others instead. */
+  const handOff = (it: RowItem, who: string, how: string, msg: string) => {
+    setHandoff(null); setDelegate(null); setDelegateTo(null); setMenu(null); setReplying(null); setUndo(null);
+    setHanded((h) => [...h.filter((x) => x.id !== it.id), { id: it.id, who, title: it.title, how }]);
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "handed" })));
+    setToast(msg); setTimeout(() => setToast(null), 3200);
   };
   const agentDone = (it: RowItem) => {
     const d = it.dispatch;
@@ -1036,7 +1074,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     });
   };
   const undoSend = () => { if (pendTimer.current) clearInterval(pendTimer.current); setPend(null); };
-  const toggle = (id: string, kind: "later" | "dismiss" | "more") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
+  const toggle = (id: string, kind: "later" | "dismiss" | "more" | "handoff") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
 
   const live = items.filter((i) => !gone[i.id]);
   const all = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
@@ -1046,13 +1084,28 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const cur = queue[0];
   const skip = () => { if (cur) { setSkipped((s) => [...s, cur.id]); setMenu(null); setReplying(null); } };
 
+  const hintKey = oneByOne ? items.map((i) => i.id).join(",") : "";
+  useEffect(() => {
+    if (!hintKey) return;
+    let on = true;
+    handoffHintsAction(hintKey.split(",")).then((h) => { if (on) setHints(h ?? {}); }).catch(() => null);
+    return () => { on = false; };
+  }, [hintKey]);
+  const toClaude = (it: RowItem) => { if (canClaude(it)) { setMenu(null); setHandoff(it.id); } };
+  const toPerson = (it: RowItem, p?: HandoffHint["person"] | null) => { if (canPerson(it)) { setMenu(null); setDelegateTo(p ?? null); setDelegate(it.id); } };
+
   useEffect(() => {
     if (!oneByOne || !cur) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (handoff || delegate) return; // a hand-off panel is open over the card; it has its own keys
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT") { if (e.key === "Escape") { setReplying(null); setMenu(null); } return; }
       if (e.key === "Escape") { if (menu) setMenu(null); else setTriage(false); }
+      else if (e.key === "h") { e.preventDefault(); toggle(cur.id, "handoff"); }
+      else if (e.key === "a" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toClaude(cur); }
+      else if (e.key === "p" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toPerson(cur, hints[cur.id]?.person); }
+      else if (e.key === "w" && menu?.kind === "handoff") act(cur, "waiting");
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
       else if (e.key === "r") { e.preventDefault(); setReplying((v) => (v ? null : cur.id)); }
       else if (e.key === "w") act(cur, "waiting");
@@ -1093,6 +1146,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   if (oneByOne) {
     const doneN = Object.keys(gone).length;
     const total = doneN + live.length;
+    const doneKinds = Object.values(gone);
+    const hint = cur ? hints[cur.id] : undefined;
+    const pos = (id: string) => `From triage · ${doneN + 1 + Math.max(0, queue.findIndex((i) => i.id === id))} of ${total}`;
     return (
       <div className="triage" role="dialog" aria-label="Triage">
         <div className="tri-head">
@@ -1100,7 +1156,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done${leftOver.length ? ` · ${leftOver.length} skipped` : ""}`}</span>
             <button className="tri-x" onClick={() => setTriage(false)}>Exit</button>
           </div>
-          <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? "on" : ""} />)}</div>
+          <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? (doneKinds[i] === "handed" ? "ring" : "on") : ""} />)}</div>
         </div>
         {cur ? (
           <div className="tri-card" key={cur.id}>
@@ -1131,19 +1187,28 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <button type="button" className="draft" onClick={() => setReplying(cur.id)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
             {cur.source_url && cur.source !== "gmail" ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">{openLabel(cur)} ↗</a> : null}
+            {hint && canPerson(cur) ? (
+              <p className="tri-hint">You handed {fname(hint.person.name)} the last {hint.n === 1 ? "one" : hint.n} from {senderOf(hint.from)} · <button type="button" className="link" onClick={() => toPerson(cur, hint.person)}>Hand to {fname(hint.person.name)}</button></p>
+            ) : null}
             <div className="tri-btns">
               {cur.draft_text && canSendIt(cur, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
               {macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null : <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>}
               <button className={menu?.id === cur.id && menu.kind === "later" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "later"} onClick={() => toggle(cur.id, "later")}>Later ▾</button>
-              <button onClick={() => act(cur, "waiting")}>Waiting on them</button>
+              <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>
               <button className={menu?.id === cur.id && menu.kind === "dismiss" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "dismiss"} onClick={() => toggle(cur.id, "dismiss")}>Dismiss ▾</button>
               {queue.length > 1 || leftOver.length ? <button className="tri-skip" onClick={skip}>Skip</button> : null}
             </div>
             {menu?.id === cur.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(cur, "snooze", iso, undefined, label)} /> : null}
             {menu?.id === cur.id && menu.kind === "dismiss" ? <DismissMenu it={cur} onClose={() => setMenu(null)} onPick={(a, lesson) => act(cur, a, undefined, lesson)} /> : null}
-            <div className="tri-keys">C done · R reply · D later · W waiting · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</div>
+            {menu?.id === cur.id && menu.kind === "handoff" ? (
+              <HandOffMenu it={cur} hint={hint} onClose={() => setMenu(null)}
+                onClaude={canClaude(cur) ? () => toClaude(cur) : null}
+                onPerson={canPerson(cur) ? (p) => toPerson(cur, p) : null}
+                onWaiting={() => act(cur, "waiting")} />
+            ) : null}
+            <div className="tri-keys">C done · R reply · D later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</div>
           </div>
         ) : leftOver.length ? (
           <div className="tri-card tri-end">
@@ -1160,13 +1225,23 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         ) : (
           <div className="tri-card tri-end">
             <h2>That&apos;s everything.</h2>
-            <p>You went through {doneN}. Every call taught me something.</p>
+            {handed.length ? (
+              <>
+                <p>You went through {doneN}. {handed.length === 1 ? "One is" : `${handed.length === 2 ? "Two" : handed.length} are`} with someone else now:</p>
+                <ul className="tri-left tri-handed">
+                  {handed.map((h) => <li key={h.id}><b>{h.who}</b><span>{h.title}</span><small>{h.how}</small></li>)}
+                </ul>
+                <p className="why">{handed.length === 1 ? "It comes" : "They come"} back in your brief when {handed.length === 1 ? "it moves" : "they move"}, or if {handed.length === 1 ? "it goes" : "they go"} quiet.</p>
+              </>
+            ) : <p>You went through {doneN}. Every call taught me something.</p>}
             {end ?? <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>}
             {end ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
           </div>
         )}
-        {handoff ? createPortal(<HandoffPanel loopId={handoff} onClose={() => setHandoff(null)} onStarted={(m) => { setToast(m); setTimeout(() => setToast(null), 3200); router.refresh(); }} />, document.body) : null}
-        {delegate ? createPortal(<DelegatePanel loopId={delegate} onClose={() => setDelegate(null)} />, document.body) : null}
+        {handoff ? createPortal(<HandoffPanel loopId={handoff} from={pos(handoff)} backLabel="Back to triage" onClose={() => setHandoff(null)}
+          onStarted={(m) => { const it = items.find((i) => i.id === handoff); if (it) handOff(it, "Claude", "started", m); }} />, document.body) : null}
+        {delegate ? createPortal(<DelegatePanel loopId={delegate} person={delegateTo} from={pos(delegate)} backLabel="Back to triage" onClose={() => { setDelegate(null); setDelegateTo(null); }}
+          onSent={(to) => { const it = items.find((i) => i.id === delegate); if (it) handOff(it, fname(to), `sent ${clock(new Date().toISOString())}`, `Sent to ${fname(to)}. It's in Waiting on others.`); }} />, document.body) : null}
       {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
       </div>
     );

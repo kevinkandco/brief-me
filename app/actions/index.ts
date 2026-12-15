@@ -834,9 +834,15 @@ export async function stepAwaySheet(): Promise<import("../away/picker").PickerPr
 
 const delegateDone = () => { revalidatePath("/"); revalidatePath("/brief"); revalidatePath("/waiting"); };
 
-export async function openDelegateAction(loopId: string) {
+export async function openDelegateAction(loopId: string, person?: import("@/lib/delegate").Person | null) {
   const { openDelegate } = await import("@/lib/delegate");
-  try { return await openDelegate(loopId); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+  try { return await openDelegate(loopId, person ?? null); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** Triage Hand off menu: who took things from the same sender before. History only, no model call. */
+export async function handoffHintsAction(loopIds: string[]) {
+  const { handoffHints } = await import("@/lib/delegate");
+  try { return await handoffHints(loopIds); } catch { return {}; }
 }
 
 export async function trackDelegateAction(loopId: string) {

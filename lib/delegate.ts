@@ -199,14 +199,14 @@ async function get(id: string) {
 }
 
 /** Open the panel for an item: the live hand-off if there is one, else a fresh draft. */
-export async function openDelegate(loopId: string): Promise<{ ok: true; data: PanelData } | { ok: false; error: string }> {
+export async function openDelegate(loopId: string, fixed?: Person | null): Promise<{ ok: true; data: PanelData } | { ok: false; error: string }> {
   const db = sql();
   const [cur] = await db<Delegation[]>`
     select * from people_handoffs where loop_id = ${loopId} and user_id = ${USER_ID} and state not in ('closed','taken_back','cancelled')
     order by created_at desc limit 1`;
   if (cur) return { ok: true, data: await toPanel(cur) };
   let d;
-  try { d = await draft(loopId); } catch (e) { return { ok: false, error: `Couldn't write the note: ${(e as Error).message.slice(0, 120)}` }; }
+  try { d = await draft(loopId, fixed ?? null); } catch (e) { return { ok: false, error: `Couldn't write the note: ${(e as Error).message.slice(0, 120)}` }; }
   const ch: Channel = d.person ? channelsFor(d.person)[0] ?? "email" : "email";
   const [row] = await db<Delegation[]>`
     insert into people_handoffs (user_id, loop_id, person_name, person_email, missive_user_id, channel, title, waiting_title, note, done_when, why_them, quiet_at, found, nudge_auto)
@@ -606,4 +606,32 @@ export async function delegateThreads(): Promise<Set<string>> {
     select thread_ref from people_handoffs where user_id = ${USER_ID} and channel = 'email' and thread_ref is not null
     and state in ('sent','moving','asked','quiet','looks_done')`.catch(() => []);
   return new Set(rows.map((r) => `gmail:${r.thread_ref}`));
+}
+
+/**
+ * Who Kevin handed things like this to before, for the triage Hand off menu (Paper "Hand off from triage (Dec 15)").
+ * Plain history, no model call: the same sender (loops.counterparty) went to the same person at least once.
+ * "You handed Kathleen the last 2 from City Light."
+ */
+export type HandoffHint = { person: Person; n: number; from: string };
+export async function handoffHints(loopIds: string[]): Promise<Record<string, HandoffHint>> {
+  const ids = loopIds.filter((x) => /^[0-9a-f-]{36}$/i.test(x)).slice(0, 100);
+  if (!ids.length) return {};
+  const db = sql();
+  const rows = await db<{ id: string; from: string; person_name: string; person_email: string | null; missive_user_id: string | null; n: number }[]>`
+    with cur as (select id, counterparty from loops where user_id = ${USER_ID} and id = any(${ids}::uuid[]) and coalesce(counterparty, '') <> '')
+    select cur.id, cur.counterparty as "from", h.person_name, max(h.person_email) as person_email, max(h.missive_user_id) as missive_user_id, count(*)::int as n,
+      max(h.sent_at) as last
+    from cur
+    join loops l on l.user_id = ${USER_ID} and lower(l.counterparty) = lower(cur.counterparty) and l.id <> cur.id
+    join people_handoffs h on h.loop_id = l.id and h.user_id = ${USER_ID} and h.person_name is not null
+      and h.state not in ('draft', 'cancelled', 'taken_back')
+    group by cur.id, cur.counterparty, h.person_name
+    order by cur.id, n desc, last desc nulls last`.catch(() => []);
+  const out: Record<string, HandoffHint> = {};
+  for (const r of rows) {
+    if (out[r.id]) continue;
+    out[r.id] = { person: { name: r.person_name, email: r.person_email, missive_id: r.missive_user_id, note: null }, n: r.n, from: r.from };
+  }
+  return out;
 }

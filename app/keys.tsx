@@ -52,6 +52,7 @@ export const SHORTCUTS: Short[] = [
   { group: "Move around", label: "Calendar", k: ["J"] },
   { group: "Move around", label: "Go through one by one", k: ["T"] },
   { group: "Move around", label: "Focus", k: ["F"] },
+  { group: "Move around", label: "Focus: previous / next task", k: ["←", "→"] },
   { group: "Move around", label: "Step away", k: ["K"] },
   { group: "Move around", label: "Play the brief", k: ["P"] },
   { group: "Move around", label: "Jump anywhere or ask", k: ["⌘", "K"] },
@@ -172,6 +173,9 @@ export function Keys() {
       }
       if (key === "<") { if (click(".rl-pin")) e.preventDefault(); return; }
       if (e.shiftKey) return;
+      // Focus: ← / → flip to the previous / next task, same as the arrows beside the title.
+      if (key === "ArrowLeft" && click('[data-k="ft-prev"]')) { e.preventDefault(); return; }
+      if (key === "ArrowRight" && click('[data-k="ft-next"]')) { e.preventDefault(); return; }
 
       if (key === "ArrowDown" || key === "ArrowUp") {
         if (document.body.classList.contains("has-ipanel")) return; // the panel steps through its own list

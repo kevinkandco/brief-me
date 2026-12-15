@@ -1,4 +1,5 @@
 import { sql, USER_ID } from "./db";
+import { unescapeMd } from "./unescape";
 import { getIntegration, saveIntegration } from "./realtime";
 import { isOnline, macName, type Machine, type PlaceUse } from "./placeline";
 import type { Plan } from "./handoff";
@@ -119,7 +120,7 @@ export async function report(dispatchId: string, ev: { event?: string; text?: st
   const f = readFinal(String(ev.text ?? ""));
   const [d] = await db<{ loop_id: string | null; steps: number }[]>`
     update dispatches set status = 'done', finished_at = now(), result = ${clip(f.result, 600)}, result_url = coalesce(${f.url}, result_url),
-      result_title = coalesce(${f.title}, result_title), result_body = coalesce(${f.body}, result_body),
+      result_title = coalesce(${f.title}, result_title), result_body = coalesce(${unescapeMd(f.body) ?? null}, result_body),
       result_body_at = case when ${f.body}::text is not null then now() else result_body_at end,
       user_part = coalesce(${f.user_part}, user_part), steps_done = coalesce(jsonb_array_length(plan->'steps'), steps_done)
     where id = ${dispatchId} and user_id = ${USER_ID} and status = 'running'

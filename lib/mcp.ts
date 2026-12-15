@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { activeMode, getProfile, RANK, sql, USER_ID, type Loop } from "./db";
+import { unescapeMd } from "./unescape";
 import { pushToPhone } from "./notify";
 import { synthesize, attachAudio, VOICE_EAGERLY } from "./audio";
 import { classifyItems, DECISION_MODEL, BUCKETS } from "./classify";
@@ -1013,7 +1014,7 @@ export function registerTools(server: McpServer) {
       const [d] = await db<{ loop_id: string | null }[]>`
         update dispatches set status = ${status}, session_id = coalesce(${session_id ?? null}, session_id), session_url = coalesce(${session_url ?? null}, session_url),
           result = coalesce(${result ?? null}, result), result_url = coalesce(${result_url ?? null}, result_url), user_part = coalesce(${user_part ?? null}, user_part),
-          result_title = coalesce(${result_title ?? null}, result_title), result_body = coalesce(${result_body ?? null}, result_body),
+          result_title = coalesce(${result_title ?? null}, result_title), result_body = coalesce(${unescapeMd(result_body) ?? null}, result_body),
           result_body_at = case when ${result_body ?? null}::text is not null then now() else result_body_at end,
           error = ${error ?? null}, progress = coalesce(${progress ?? null}, progress), steps_done = coalesce(${steps_done ?? null}, steps_done),
           started_at = case when ${status} = 'running' then coalesce(started_at, now()) else started_at end,

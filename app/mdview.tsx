@@ -1,4 +1,5 @@
 import { Fragment, type ReactNode } from "react";
+import { unescapeMd } from "@/lib/unescape";
 
 /**
  * A small, safe Markdown reader for agent results shown in the item panel (Notion pages, docs, PR write-ups).
@@ -12,7 +13,7 @@ export function Markdown({ md }: { md: string }) {
 
 function clean(md: string) {
   const c = md.match(/<content>([\s\S]*?)<\/content>/);
-  let s = c ? c[1] : md;
+  let s = unescapeMd(c ? c[1] : md);
   s = s.replace(/<(properties|ancestor-path|iconMetadata)>[\s\S]*?<\/\1>/g, "");
   return s.replace(/\r\n/g, "\n");
 }

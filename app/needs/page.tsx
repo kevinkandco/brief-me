@@ -6,7 +6,10 @@ import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { focusRank } from "@/lib/focus";
 import { clock, dayShape, hm, hmFull } from "@/lib/day";
-import { loadToday, plural } from "@/lib/today";
+import { ago, loadRow, loadToday, plural } from "@/lib/today";
+import { sql, USER_ID } from "@/lib/db";
+import { fmtTime } from "@/lib/away";
+import { InterruptCard, type InterruptEv } from "../interrupt";
 import { firstName, shortAgo, SOURCE_NAME, tomorrowNine } from "@/lib/listfmt";
 import type { RowItem } from "../rows";
 
@@ -44,9 +47,23 @@ function row(it: RowItem, later: string): LRowProps {
  * Needs you (Paper C, Dec 10): every item, grouped by when you can do it, in the standard list rows. Tapping a
  * row opens the item; Triage goes one by one. Nothing is hidden behind "+N more".
  */
-export default async function NeedsPage() {
+export default async function NeedsPage({ searchParams }: { searchParams: Promise<{ open?: string }> }) {
+  const { open } = await searchParams;
   const [t, shape] = await Promise.all([loadToday(), dayShape().catch(() => null)]);
-  const { items, profile, score, waitingRows } = t;
+  const { items, profile, score, waitingRows, away } = t;
+  // ?open=<id>: a phone alert (or the widget) lands here with that item already open in the panel, wherever
+  // it sits (a sign-in link, something waiting, a slipping task). Kevin, Dec 15: "take me directly to that message".
+  const listed = open ? [...items, ...t.slipping, ...t.ahead].find((i) => i.id === open) ?? null : null;
+  const extra = open && !listed ? await loadRow(open).catch(() => null) : null;
+  const opened = listed ?? extra;
+  const panelItems = opened && !items.some((i) => i.id === opened.id) ? [opened, ...items] : items;
+  // Came from an alert: say why it broke through and ask whether it was worth it, as triage used to.
+  const [ev] = opened ? await sql()<{ id: string; type: string; summary: string; reason: string | null; created_at: Date; grade: "right" | "wrong" | null }[]>`
+    select id, type, summary, reason, created_at, grade from events
+    where user_id = ${USER_ID} and loop_id = ${opened.id} and type in ('notified','would_interrupt') and created_at > now() - interval '3 days'
+    order by created_at desc limit 1` : [];
+  const intr: InterruptEv | null = ev ? { id: ev.id, type: ev.type, summary: ev.summary, reason: ev.reason, when: ago(ev.created_at), grade: ev.grade } : null;
+  const live = away?.live ? away.session : null;
   const later = tomorrowNine();
   const nextCall = shape?.nextBusy ?? null;
   const win = shape?.windows.find((w) => w.end - w.start >= 30 * 60_000) ?? null;
@@ -56,11 +73,12 @@ export default async function NeedsPage() {
   const today = sorted.filter((i) => !first.includes(i) && i.urgency === "today");
   const week = sorted.filter((i) => !first.includes(i) && !today.includes(i));
   const urgent = items.filter((i) => i.urgency === "now").length;
-  const canSend = items.length ? !!(await gmailConnected().catch(() => null)) : false;
+  const canSend = panelItems.length ? !!(await gmailConnected().catch(() => null)) : false;
 
   return (
     <main className="shell listpage">
       <Nav on="needs" profile={profile} score={score} counts={{ needs: items.length, waiting: waitingRows.length, next: nextCall ? clock(nextCall.start) : null }} />
+      {intr ? <InterruptCard ev={intr} mode={live?.mode ?? null} untilLabel={live?.planned_until ? fmtTime(live.planned_until) : null} /> : null}
       <header className="lp-head">
         <div>
           <h1>What needs your attention</h1>
@@ -68,7 +86,7 @@ export default async function NeedsPage() {
         </div>
         {items.length ? <Link className="btn primary" href="/triage?one">Triage {items.length}</Link> : null}
       </header>
-      <NeedsList items={items} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} groups={[
+      <NeedsList items={panelItems} initial={opened?.id ?? null} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} groups={[
         { label: nextCall ? `Before your ${hmFull(nextCall.start)} call` : "First", rows: first.map((i) => row(i, later)) },
         { label: win ? `Today · fits your ${hm(win.start)}–${hm(win.end)} window` : "Today", rows: today.map((i) => row(i, later)) },
         { label: "This week", rows: week.map((i) => row(i, later)) },

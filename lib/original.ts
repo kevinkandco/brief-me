@@ -68,7 +68,7 @@ function tidy(text: string) {
 
 // Only real actions become buttons (Kevin, Dec 8): pay, sign, RSVP, approve, review a doc. The label itself
 // has to say it; a URL that merely contains "review" or a "View in browser" link stays in the text.
-const ACTION_WORDS = /\b(pay( now| your| this| bill| invoice)?|sign(?! ?(in|up|out|on)\b)( now| here| the| document)?|(view|see) (your )?(bill|invoice)|review (and sign|document|the doc|contract|agreement)|docusign|approve|rsvp|accept (the )?invit|confirm (your )?(attendance|booking|appointment|order)|verify (your )?(email|account)|complete (your )?(signing|payment|form)|renew)\b/i;
+const ACTION_WORDS = /\b(pay( now| your| this| bill| invoice)?|sign(?! ?(in|up|out|on)\b)( now| here| the| document)?|(view|see) (your )?(bill|invoice)|review (and sign|document|the doc|contract|agreement)|docusign|approve|rsvp|accept (the )?invit|confirm (your )?(attendance|booking|appointment|order)|verify (your )?(email|account)|complete (your )?(signing|payment|form)|renew|upgrade|(view|check) (your )?usage|add (a )?payment)\b/i;
 const SKIP_LINK = /(unsubscribe|optout|opt-out|preferences|privacy|terms|manage.*(email|subscription)|view.*(in|this).*browser|facebook\.com|twitter\.com|x\.com\/|linkedin\.com|instagram\.com|youtube\.com|mailto:|tel:|list-manage|email-settings)/i;
 const GENERIC = /^(click here|here|link|this link|learn more|view|open|go|button)$/i;
 
@@ -77,7 +77,7 @@ function hostOf(u: string) {
 }
 
 /** Action links from the message, best first, at most two. */
-export function actionLinks(html: string, plain: string): ActionLink[] {
+export function actionLinks(html: string, plain: string, also?: RegExp | null, max = 2): ActionLink[] {
   const found: ActionLink[] = [];
   const add = (url: string, label: string) => {
     url = decode(url.trim());
@@ -85,12 +85,12 @@ export function actionLinks(html: string, plain: string): ActionLink[] {
     const host = hostOf(url);
     if (!host || found.some((f) => f.url === url)) return;
     const clean = label.replace(/\s+/g, " ").trim().slice(0, 48);
-    if (!clean || GENERIC.test(clean) || clean.startsWith("http") || !ACTION_WORDS.test(clean)) return;
+    if (!clean || GENERIC.test(clean) || clean.startsWith("http") || !(ACTION_WORDS.test(clean) || (also && also.test(clean)))) return;
     found.push({ url, host, label: clean });
   };
   for (const m of html.matchAll(/<a\b[^>]*href\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) add(m[1], decode(m[2].replace(/<[^>]+>/g, " ")));
   if (!html) for (const m of plain.matchAll(/([^\n]{0,60}?)\s*<?(https?:\/\/[^\s>]+)>?/g)) add(m[2], m[1].replace(/[:\-–(\[]+$/, ""));
-  return found.slice(0, 2);
+  return found.slice(0, max);
 }
 
 // For a sign-in email, the link that signs you in. Its label or URL has to say so; otherwise the one

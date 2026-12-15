@@ -891,7 +891,7 @@ function ThreadRow({ m }: { m: ThreadMsg }) {
   );
 }
 
-function PanelEmail({ it }: { it: RowItem }) {
+export function PanelEmail({ it }: { it: RowItem }) {
   const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
   const mail = it.source === "gmail";
   useEffect(() => {

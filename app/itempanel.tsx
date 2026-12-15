@@ -11,7 +11,7 @@ import "./itempanel.css";
  * While open, <body> gets the class "has-ipanel" so pages can make room (the brief shifts left; the left rail
  * folds to its closed width under 1440px).
  *
- * Keys: Esc closes; ↑/↓ step through the list when nothing is being typed in. The item keys (C done, R reply…)
+ * Keys: Esc closes; ↑/↓ step through the list when nothing is being typed in. The item keys (D done, R reply…)
  * come from app/keys.tsx.
  */
 export type PanelNav = { pos: number; total: number; prev?: () => void; next?: () => void; label?: string };

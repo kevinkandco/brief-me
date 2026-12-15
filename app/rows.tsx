@@ -1109,8 +1109,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
       else if (e.key === "r") { e.preventDefault(); setReplying((v) => (v ? null : cur.id)); }
       else if (e.key === "w") act(cur, "waiting");
-      else if (e.key === "c" || e.key === "e") act(cur, cur.draft_text ? "approve_draft" : "done");
-      else if (e.key === "d" || e.key === "l") { e.preventDefault(); toggle(cur.id, "later"); }
+      else if (e.key === "d" || e.key === "c" || e.key === "e") act(cur, cur.draft_text ? "approve_draft" : "done");
+      else if (e.key === "l") { e.preventDefault(); toggle(cur.id, "later"); }
       else if (e.key === "x" || e.key === "n") { e.preventDefault(); toggle(cur.id, "dismiss"); }
       else if (e.key === "g" || e.key === "o") { const a = document.querySelector<HTMLAnchorElement>(".tri-card .act-link"); if (a) a.click(); }
       else if (e.key === "s" || e.key === "ArrowRight" || e.key === "j") skip();
@@ -1208,7 +1208,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 onPerson={canPerson(cur) ? (p) => toPerson(cur, p) : null}
                 onWaiting={() => act(cur, "waiting")} />
             ) : null}
-            <div className="tri-keys">C done · R reply · D later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</div>
+            <div className="tri-keys">D done · R reply · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</div>
           </div>
         ) : leftOver.length ? (
           <div className="tri-card tri-end">

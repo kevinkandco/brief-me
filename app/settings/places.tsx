@@ -2,7 +2,7 @@
 import { useState, useTransition } from "react";
 import { ItemPanel, PanelSection } from "../itempanel";
 import { savePlacesAction } from "../actions";
-import { runsLabel, type Place, type Places } from "@/lib/placeline";
+import { baseName, isOnline, macName, modelLabel, runsLabel, tildePath, type Place, type Places } from "@/lib/placeline";
 import "./places.css";
 
 /**
@@ -19,6 +19,7 @@ export function PlacesRow({ places, open: startOpen }: { places: Places; open?: 
   const [busy, start] = useTransition();
   const envs = places.seen?.envs ?? [];
   const macs = envs.filter((e) => e.kind === "bridge");
+  const machines = (places.machines ?? []).filter((m) => m.runs);
   const connectors = places.seen?.connectors ?? [];
 
   const save = (next: Place[]) => {
@@ -29,7 +30,7 @@ export function PlacesRow({ places, open: startOpen }: { places: Places; open?: 
   const patch = (id: string, p: Partial<Place>) => setList((xs) => xs.map((x) => (x.id === id ? { ...x, ...p } : x)));
   const add = () => {
     const id = `p${Date.now().toString(36)}`;
-    setList((xs) => [...xs, { id, name: "", match: [], runs: "cloud", repo: null, reads: null }]);
+    setList((xs) => [...xs, { id, name: "", match: [], runs: "cloud", repo: null, reads: null, model: "sonnet", offline: "wait" }]);
     setEditing(id);
   };
   const noRepo = list.filter((x) => !x.repo).map((x) => x.name);
@@ -44,7 +45,8 @@ export function PlacesRow({ places, open: startOpen }: { places: Places; open?: 
             <small>{x.match.length ? x.match.join(", ") : "No words yet"}</small>
           </span>
           <span className="pl-chips">
-            <i>{runsLabel(x.runs, envs)}</i>
+            <i>{runsLabel(x.runs, envs, x, machines)}</i>
+            <i>{modelLabel(x.model)}</i>
             <i>{x.repo ?? "No repo"}</i>
             <i>{x.reads?.length ? `Reads ${x.reads.join(", ")}` : "Reads all your connectors"}</i>
           </span>
@@ -54,13 +56,51 @@ export function PlacesRow({ places, open: startOpen }: { places: Places; open?: 
           <div className="pl-form">
             <label><span>Name</span><input value={x.name} placeholder="The Sound" onChange={(e) => patch(x.id, { name: e.target.value })} /></label>
             <label><span>Matches tasks with</span><input value={x.match.join(", ")} placeholder="the sound, sound deck" onChange={(e) => patch(x.id, { match: e.target.value.split(",").map((w) => w.trim().toLowerCase()).filter(Boolean) })} /><small>Your Sunsama channel, the topic, or words in the title. Comma between each.</small></label>
-            <label><span>Runs in</span>
-              <select value={x.runs} onChange={(e) => patch(x.id, { runs: e.target.value })}>
-                <option value="cloud">Cloud (works while your Mac sleeps)</option>
-                {macs.map((m) => <option key={m.id} value={m.id}>{runsLabel(m.id, envs)} (only when your Mac is on)</option>)}
-              </select>
-              {!macs.length ? <small>Mac folders you&apos;ve opened in Claude Code show up here after the next check-in.</small> : null}
-            </label>
+            <div className="pl-seg-row"><span>Runs on</span>
+              <div className="pl-seg" role="radiogroup" aria-label="Runs on">
+                <button type="button" role="radio" aria-checked={x.runs === "cloud"} onClick={() => patch(x.id, { runs: "cloud", machine: null, folder: null })}>Cloud</button>
+                {machines.map((m) => (
+                  <button key={m.id} type="button" role="radio" aria-checked={x.runs === "mac" && x.machine === m.id}
+                    onClick={() => patch(x.id, { runs: "mac", machine: m.id, folder: x.machine === m.id && x.folder ? x.folder : m.folders.find((f) => baseName(f.path) === baseName(x.folder))?.path ?? m.folders[0]?.path ?? null })}>
+                    {macName(m.name)}
+                  </button>
+                ))}
+                {macs.some((e) => e.id === x.runs) ? <button type="button" role="radio" aria-checked>{runsLabel(x.runs, envs)}</button> : null}
+              </div>
+              <small>{machines.length ? "On a Mac, Claude can open local files and the apps you're signed in to there. The cloud keeps working while your Macs sleep." : "Open the Brief Me Mac app on a Mac to run hand-offs there. It shows up here a minute later."}</small>
+            </div>
+            {x.runs === "mac" ? (() => {
+              const m = machines.find((y) => y.id === x.machine);
+              const known = m?.folders ?? [];
+              const custom = !!x.folder && !known.some((f) => f.path === x.folder);
+              return (
+                <>
+                  <label><span>Folder</span>
+                    <select value={custom ? "__other" : x.folder ?? ""} onChange={(e) => patch(x.id, { folder: e.target.value === "__other" ? (x.folder || "/Users/") : e.target.value })}>
+                      {!x.folder ? <option value="">Pick a folder</option> : null}
+                      {known.map((f) => <option key={f.path} value={f.path}>{tildePath(f.path)}</option>)}
+                      <option value="__other">Another folder…</option>
+                    </select>
+                    {custom ? <input value={x.folder ?? ""} placeholder="/Users/you/Documents/project" onChange={(e) => patch(x.id, { folder: e.target.value })} /> : null}
+                    <small>{m ? `Folders you've used Claude Code in on ${macName(m.name)}, newest first. Claude starts here and only changes files inside it.` : "That Mac hasn't checked in lately."}{m && !isOnline(m) ? ` ${macName(m.name)} is off right now.` : ""}</small>
+                  </label>
+                  <div className="pl-seg-row"><span>If {m ? macName(m.name) : "that Mac"} is off</span>
+                    <div className="pl-seg" role="radiogroup" aria-label="If the Mac is off">
+                      <button type="button" role="radio" aria-checked={x.offline !== "cloud"} onClick={() => patch(x.id, { offline: "wait" })}>Wait for it</button>
+                      <button type="button" role="radio" aria-checked={x.offline === "cloud"} onClick={() => patch(x.id, { offline: "cloud" })}>Use the cloud</button>
+                    </div>
+                    <small>Waiting keeps your local files in reach. The cloud can&apos;t see them.</small>
+                  </div>
+                </>
+              );
+            })() : null}
+            <div className="pl-seg-row"><span>Model</span>
+              <div className="pl-seg" role="radiogroup" aria-label="Model">
+                <button type="button" role="radio" aria-checked={x.model !== "opus"} onClick={() => patch(x.id, { model: "sonnet" })}>Sonnet</button>
+                <button type="button" role="radio" aria-checked={x.model === "opus"} onClick={() => patch(x.id, { model: "opus" })}>Opus</button>
+              </div>
+              <small>Sonnet is quick and costs less. Opus for big code changes.</small>
+            </div>
             <label><span>Code goes to</span><input value={x.repo ?? ""} placeholder="No repo (owner/name to add one)" onChange={(e) => patch(x.id, { repo: e.target.value.trim() || null })} /><small>Always a new branch and a draft pull request. Leave empty and Claude never opens a repo for this project.</small></label>
             {connectors.length ? (
               <div className="pl-reads"><span>Can read</span>
@@ -74,7 +114,7 @@ export function PlacesRow({ places, open: startOpen }: { places: Places; open?: 
               </div>
             ) : null}
             <div className="pl-btns">
-              <button type="button" className="primary sm" disabled={busy || !x.name.trim()} onClick={() => { save(list); setEditing(null); }}>{busy ? "Saving…" : "Save"}</button>
+              <button type="button" className="primary sm" disabled={busy || !x.name.trim() || (x.runs === "mac" && !x.folder?.startsWith("/"))} onClick={() => { save(list); setEditing(null); }}>{busy ? "Saving…" : "Save"}</button>
               <button type="button" className="sm ghost" onClick={() => { save(list.filter((y) => y.id !== x.id)); setEditing(null); }}>Remove</button>
             </div>
           </div>

@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { ask } from "./actions";
+import { openPerson } from "./person";
+import { openDelegatePanel } from "./delegatehost";
+import "./person.css";
 
 const Bubble = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
@@ -22,6 +25,9 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(autoFocus);
   const [answer, setAnswer] = useState<string | null>(null);
+  // "What's the email for the guy from the Sound deck?": one likely person (Paper Pa1H D).
+  const [person, setPerson] = useState<{ name: string; email: string; why: string; date: string | null; claude: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [pending, start] = useTransition();
   const wrap = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -31,34 +37,56 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
       if (wrap.current && !wrap.current.contains(e.target as Node) && !q.trim()) {
         setFocused(false);
         // In the brief's mode dock, tapping away with nothing typed goes back to the mode buttons.
-        if (onClose && !answer && !pending) onClose();
+        if (onClose && !answer && !person && !pending) onClose();
       }
     };
     document.addEventListener("mousedown", out);
     return () => document.removeEventListener("mousedown", out);
-  }, [q, onClose, answer, pending]);
+  }, [q, onClose, answer, person, pending]);
 
   useEffect(() => { if (autoFocus) input.current?.focus(); }, [autoFocus]);
 
   const go = (text: string) => {
     if (!text.trim()) return;
-    setQ(""); setAnswer(null);
+    setQ(""); setAnswer(null); setPerson(null); setCopied(false);
     start(async () => {
       const r = await ask(text);
+      if (r.ok && "delegate" in r && r.delegate) { openDelegatePanel(String(r.delegate)); setAnswer(null); setFocused(false); return; }
+      if (r.ok && "person" in r && r.person) { setPerson({ ...(r.person as { name: string; email: string; why: string; date: string | null }), claude: String((r as { claude?: string }).claude ?? "https://claude.ai/new") }); setAnswer(""); return; }
       setAnswer(r.ok && r.answer ? r.answer : r.error ?? "Couldn't answer that");
     });
   };
 
   return (
     <div ref={wrap} className={`ask ${floating ? "floating" : ""} ${focused ? "on" : ""}`}>
-      {answer || pending ? (
+      {person && !pending ? (
+        <div className="ask-a">
+          <div className="ask-person">
+            <span className="h">✦ Probably this person</span>
+            <div className="c">
+              <div>
+                <b>{person.name}</b>
+                <span className="m">{person.email}
+                  <button type="button" className="pp-copy" aria-label="Copy email" title={copied ? "Copied" : "Copy"} onClick={() => { void navigator.clipboard?.writeText(person.email).then(() => setCopied(true)); }}>
+                    <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5" /><path d="M10.5 3.5v-.5A1.5 1.5 0 009 1.5H3A1.5 1.5 0 001.5 3v6A1.5 1.5 0 003 10.5h.5" /></svg>
+                  </button>{copied ? <span className="pp-ok">Copied</span> : null}
+                </span>
+                {person.why ? <span className="f">From: {person.why}{person.date ? `, ${new Date(`${person.date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}` : ""}</span> : null}
+              </div>
+              <button type="button" className="o" onClick={() => openPerson({ name: person.name, email: person.email })}>Open ›</button>
+            </div>
+            <a className="more" href={person.claude} target="_blank" rel="noreferrer">Not them? Ask Claude for more ↗</a>
+          </div>
+          <button type="button" className="x" aria-label="Dismiss" onClick={() => { setPerson(null); setAnswer(null); }}>×</button>
+        </div>
+      ) : answer || pending ? (
         <div className="ask-a">
           <span className="spark" aria-hidden>✦</span>
           <p>{pending ? "Thinking…" : answer}</p>
           {!pending ? <button type="button" className="x" aria-label="Dismiss" onClick={() => setAnswer(null)}>×</button> : null}
         </div>
       ) : null}
-      {floating && focused && !answer && !pending ? (
+      {floating && focused && !answer && !person && !pending ? (
         <div className="ask-sugg">{suggestions.map((s) => <button key={s} type="button" onClick={() => go(s)}>{s}</button>)}</div>
       ) : null}
       <form className="ask-box" onClick={() => input.current?.focus()} onSubmit={(e) => { e.preventDefault(); go(q); }}>
@@ -70,7 +98,7 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
           : onClose ? <button type="button" className="close" aria-label="Back to modes" onClick={(e) => { e.stopPropagation(); onClose(); }}><CloseIcon /></button>
           : focused && chip ? <span className="chip">{chip}</span> : null}
       </form>
-      {!floating && focused && !answer && !pending ? (
+      {!floating && focused && !answer && !person && !pending ? (
         <div className="ask-sugg">{suggestions.map((s) => <button key={s} type="button" onClick={() => go(s)}>{s}</button>)}</div>
       ) : null}
     </div>

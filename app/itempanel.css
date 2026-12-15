@@ -208,3 +208,8 @@ html[data-theme=dark] .md th,html[data-theme=dark] .md code,html[data-theme=dark
 .ip-view-in{flex:1;width:min(1000px,100%);display:flex;align-items:center;justify-content:center;min-height:0}
 .ip-view-in img{max-width:100%;max-height:100%;object-fit:contain;border-radius:6px;background:#fff}
 .ip-view-in iframe{width:100%;height:100%;border:0;border-radius:6px;background:#fff}
+/* A panel over another (a person opened from an email): above it, same place. */
+.ip-root.ip-top{z-index:66}
+.ip-back{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--sub);padding:6px 8px 6px 2px;border-radius:8px}
+.ip-back span{font-size:17px;line-height:1}
+.ip-back:hover,.ip-back:focus-visible{color:var(--ink)}

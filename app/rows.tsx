@@ -7,13 +7,15 @@ import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { MailComposer } from "./mailcomposer";
+import { SlackComposer, SlackConvo } from "./slackpanel";
 import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { setItemGoal } from "./actions";
 import { Markdown } from "./mdview";
-import { agentResult, answerClaudeCode, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { agentResult, answerClaudeCode, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
+import { PersonName } from "./person";
 import { resultWhere as resultPlace } from "@/lib/resultplace";
 import type { AgentResult } from "@/lib/result";
 
@@ -67,7 +69,7 @@ export type RowItem = {
   dispatch?: {
     id: string; status: string; agent: string; result: string | null; result_url: string | null; user_part: string | null; session_url: string | null; started_by: string;
     /** The hand-off as Kevin saw it before tapping (lib/handoff.ts). Older dispatches have none. */
-    plan?: { title: string; doing: string; steps: string[]; with: string | null } | null; progress?: string | null; steps_done?: number | null; started_at?: string | null;
+    plan?: { title: string; doing: string; steps: string[]; with: string | null; mac?: { name: string; folder: string | null; waiting: boolean; alt: { id: string; name: string } | null } | null } | null; progress?: string | null; steps_done?: number | null; started_at?: string | null;
   } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
@@ -611,10 +613,16 @@ function BackNow({ it }: { it: RowItem }) {
 function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: string) => void; onOpen: () => void; onRead?: () => void }) {
   const d = it.dispatch;
   const [state, setState] = useState<string | null>(null);
+  const [moving, startMove] = useTransition();
   const [, start] = useTransition();
   if (!d || state === "gone") return null;
   const who = AGENT[d.agent] ?? "An agent";
   const plan = d.plan;
+  const mac = plan?.mac ?? null;
+  const move = (to: string) => startMove(async () => {
+    const r = await moveMacJobAction(d.id, to);
+    onDone(r.ok ? (r.where === "cloud" ? "Moved to the cloud. It starts in a minute." : `Moved to your ${r.where}.`) : "It already started");
+  });
   const verdict = (v: "accepted" | "edited" | "rejected" | "cancelled", msg: string) => {
     setState("gone"); onDone(msg);
     start(async () => { await reviewAgentWork(d.id, v); });
@@ -639,11 +647,19 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
         <p className="agent-line"><span className="agent-dot" />{plan ? `${who} is ${plan.doing.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}.` : `${who} is on it.`}</p>
         {d.progress ? <p className="agent-sub">{d.progress}{step ? ` · ${step}` : ""}</p> : null}
         <p className="agent-meta">
-          {d.status === "queued" ? "Starting in a minute or two" : at ? `Started ${at}` : "Started"}
+          {mac?.waiting ? `Starts when your ${mac.name} is on` : d.status === "queued" ? (mac ? `Starting on ${mac.name}` : "Starting in a minute or two") : at ? `Started ${at}${mac ? ` on ${mac.name}${mac.folder ? ` · ${mac.folder}` : ""}` : ""}` : "Started"}
           {plan?.with ? ` · ${plan.with}` : ""}
           {d.session_url ? <> · <a href={d.session_url} target="_blank" rel="noreferrer">watch ↗</a></> : null}
           {gave ? <> · {gave}</> : null}
         </p>
+        {mac?.waiting && d.status === "queued" ? (
+          <p className="agent-meta">
+            <button type="button" className="link" disabled={moving} onClick={() => move(mac.alt?.id ?? "cloud")}>
+              {moving ? "Moving…" : mac.alt ? `Run it on ${mac.alt.name} instead` : "Run it in the cloud instead"}
+            </button>
+            {mac.alt ? null : " · the cloud can't see files on your Mac"}
+          </p>
+        ) : null}
         <p className="agent-meta">The result comes back in your next brief. No ping.</p>
       </div>
     );
@@ -726,41 +742,6 @@ function DismissMenu({ it, onPick, onClose }: { it: RowItem; onPick: (action: "d
       </div>
       <button role="menuitem" onClick={() => onPick("not_mine")}><span><b>Not mine</b><small>Someone else owns this. Clears it, and I&apos;ll learn who handles these.</small></span></button>
     </div>
-  );
-}
-
-/** The original email, read here instead of in Gmail, with any action link (pay, sign, RSVP) as a button. */
-function Original({ it }: { it: RowItem }) {
-  const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
-  const [full, setFull] = useState(false);
-  useEffect(() => {
-    if (it.source !== "gmail") return;
-    let on = true;
-    original(it.id).then((r) => { if (on) setO(r); }).catch(() => { if (on) setO(null); });
-    return () => { on = false; };
-  }, [it.id, it.source]);
-  if (it.source !== "gmail") return null;
-  if (o === undefined) return <div className="orig loading" aria-busy="true"><span>Loading the email…</span></div>;
-  if (!o) return null;
-  const long = o.text.length > 420 || o.text.split("\n").length > 7;
-  const date = o.date ? new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
-  return (
-    <>
-      {o.actions.map((a) => (
-        <a key={a.url} className="act-link" href={a.url} target="_blank" rel="noreferrer noopener">
-          <span><b>{a.label}</b><small>From the email · {a.host}</small></span>
-          <i>Open ↗</i>
-        </a>
-      ))}
-      <figure className="orig">
-        <figcaption><b>{o.from}</b><span>{date}</span></figcaption>
-        <div className={`orig-t ${full || !long ? "full" : ""}`}>{o.text || "(No text in this email.)"}</div>
-        <div className="orig-f">
-          {long ? <button type="button" onClick={() => setFull((v) => !v)}>{full ? "Show less" : "Show full email"}</button> : <span />}
-          {it.source_url ? <a href={it.source_url} target="_blank" rel="noreferrer">Open in Gmail ↗</a> : null}
-        </div>
-      </figure>
-    </>
   );
 }
 
@@ -856,6 +837,15 @@ function Files({ files }: { files?: MailAtt[] }) {
   );
 }
 
+/** "Mia Chen <mia@x.com>, bob@y.com" → names (for showing) with addresses (for tapping). */
+function splitCc(h: string) {
+  return (h.match(/(?:"[^"]*"|[^,])+/g) ?? []).map((p) => {
+    const email = p.match(/<([^>]+)>/)?.[1]?.trim() ?? (p.trim().match(/^[^\s<>@]+@[^\s<>@]+$/)?.[0] ?? null);
+    const name = p.replace(/\s*<[^>]+>\s*$/, "").replace(/"/g, "").trim() || email || "";
+    return { name, email };
+  }).filter((x) => x.name);
+}
+
 /** An earlier message in the thread: one line, opens in place to the email as sent. */
 function ThreadRow({ m }: { m: ThreadMsg }) {
   const [open, setOpen] = useState(false);
@@ -864,7 +854,7 @@ function ThreadRow({ m }: { m: ThreadMsg }) {
   return (
     <div className={`ip-tm${open ? " open" : ""}`}>
       <button type="button" className="ip-tm-h" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <b>{m.from}</b>
+        <b>{m.fromAddr ? <PersonName name={m.from} email={m.fromAddr} back="Back to email" /> : m.from}</b>
         <span>{open ? "" : m.snippet}</span>
         {m.files.length && !open ? <i className="ip-tm-f">{m.files.length === 1 ? (kindOf(m.files[0]) === "pdf" ? "PDF" : "1 file") : `${m.files.length} files`}</i> : null}
         <small>{open && d ? d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : day}</small>
@@ -898,7 +888,7 @@ function PanelEmail({ it }: { it: RowItem }) {
     );
   }
   const date = o.date ? new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
-  const cc = o.cc ? o.cc.split(/,\s*/).map((c) => c.replace(/\s*<[^>]+>$/, "").replace(/"/g, "").trim()).filter(Boolean) : [];
+  const cc = o.cc ? splitCc(o.cc) : [];
   return (
     <>
     {otp ? <SignIn it={it} o={o} /> : null}
@@ -918,7 +908,7 @@ function PanelEmail({ it }: { it: RowItem }) {
           </div>
         ) : null}
         <div className="ip-mail-in">
-          <div className="ip-mail-h"><span><b>{o.from}</b>{cc.length ? ` · cc ${cc.join(", ")}` : ""}</span><span>{date}</span></div>
+          <div className="ip-mail-h"><span><b>{o.fromAddr && !o.mine ? <PersonName name={o.from} email={o.fromAddr} back="Back to email" /> : o.from}</b>{cc.length ? <> · cc {cc.map((c, i) => <span key={`${c.email}-${i}`}>{i ? ", " : ""}<PersonName name={c.name} email={c.email} back="Back to email" /></span>)}</> : null}</span><span>{date}</span></div>
           <EmailFrame html={o.html} text={o.text} />
           <Files files={o.files} />
         </div>
@@ -993,6 +983,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const sentOnce = useRef<Set<string>>(new Set());
   // Reply or Reply all, per item (email only). Plain Reply unless Kevin picks Reply all.
   const [replyAll, setReplyAll] = useState<Record<string, boolean>>({});
+  const [slackInfo, setSlackInfo] = useState<Record<string, { dm: boolean; channelName: string | null }>>({});
   const [target, setTarget] = useState<{ id: string; to?: string; toAll?: string; cc?: string[] } | null>(null);
   const fire = (it: RowItem, to: string, all: boolean) => {
     if (sentOnce.current.has(it.id)) return;
@@ -1113,7 +1104,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 {cur.why ? <p className="why">{cur.why}</p> : null}
               </>
             )}
-            <Original it={cur} />
+            <PanelEmail it={cur} />
             <Card it={cur} />
             <MacAsk it={cur} />
             <Linked it={cur} />
@@ -1192,6 +1183,18 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     const otp = !!it.context?.otp;
     // Email gets the real composer, docked at the bottom of the panel (Paper Pa1G v3).
     const composing = replying === it.id && it.source === "gmail" && canSend && !otp;
+    const slacking = replying === it.id && it.source === "slack";
+    const sent = (msg: string) => {
+      sentOnce.current.add(it.id);
+      foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
+      setOpen((o) => {
+        if (o !== it.id) return o;
+        const at = items.findIndex((i) => i.id === it.id);
+        return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
+      });
+      setReplying(null);
+      setToast(msg); setTimeout(() => setToast(null), 2600);
+    };
     const lede = otp ? null : it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
     const eyebrow = [it.kind === "waiting" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
@@ -1243,7 +1246,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
         openHref={it.source_url}
         openLabel={openLabel(it)}
-        footer={composing ? (
+        footer={slacking ? (
+          <SlackComposer key={it.id} loopId={it.id} draft={it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
+            onClose={() => setReplying(null)} onSent={sent} />
+        ) : composing ? (
           <MailComposer
             key={it.id} loopId={it.id} draft={it.draft_text} canWrite={canWrite} later={laterPrefs}
             onClose={() => setReplying(null)}
@@ -1304,7 +1310,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         <Card it={it} />
         <MacAsk it={it} />
         {macOnly(it) ? <p className="ip-note">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
-        {composing ? null : replying === it.id ? (
+        {composing || slacking ? null : replying === it.id ? (
           <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
         ) : it.draft_text ? (
           <PanelSection
@@ -1322,6 +1328,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         ) : null}
         {chipFor(it) && !it.draft_text ? <p className="ip-note" data-delivering={delivering(it) || undefined}>{chipFor(it)}</p> : null}
         <PanelEmail it={it} />
+        {it.source === "slack" ? <SlackConvo loopId={it.id} onDone={() => act(it, "done")} onInfo={(i) => setSlackInfo((s) => ({ ...s, [it.id]: i }))} /> : null}
         <Linked it={it} />
       </ItemPanel>
     );

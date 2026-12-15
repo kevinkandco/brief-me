@@ -15,6 +15,14 @@ import "./prep.css";
 
 const TZ = "America/Los_Angeles";
 export const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(":00", "");
+/** "4:05 PM" today, "yesterday 4:05 PM", or "Mon 4:05 PM", so an old prep never reads as fresh. */
+export function builtWhen(iso: string, now = Date.now()) {
+  const day = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
+  const t = new Date(iso).getTime();
+  if (day(t) === day(now)) return clock(iso);
+  if (day(t) === day(now - 86_400_000)) return `yesterday ${clock(iso)}`;
+  return `${new Date(t).toLocaleDateString("en-US", { weekday: "short", timeZone: TZ })} ${clock(iso)}`;
+}
 const mins = (p: Prep) => (p.end_at ? Math.round((new Date(p.end_at).getTime() - new Date(p.start_at).getTime()) / 60_000) : null);
 const first = (n: string) => n.trim().split(/\s+/)[0];
 const initials = (n: string) => n.trim().split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -24,7 +32,7 @@ const src = (s?: string | null) => (s ? SRC[s.toLowerCase()] ?? s : null);
 /** Rough listening time: the audio script runs about 150 words a minute. */
 export function listenMin(p: Prep) {
   const b = p.brief;
-  const words = JSON.stringify([b.about, b.people, b.bring_up, b.heads_up, b.last_notes?.summary, b.mine]).split(/\s+/).length * 0.55;
+  const words = JSON.stringify([b.about, b.sections, b.people, b.bring_up, b.heads_up, b.last_notes?.summary, b.mine, b.open_with, b.bring]).split(/\s+/).length * 0.55;
   return Math.max(1, Math.round(words / 150));
 }
 
@@ -93,20 +101,29 @@ export function PrepBody({ p }: { p: Prep }) {
     );
   }
   const counts = Object.entries((b.sources ?? []).reduce<Record<string, number>>((m, s) => { const k = src(s.source) ?? "Other"; m[k] = (m[k] ?? 0) + 1; return m; }, {}));
-  const bring = [...(b.bring_up ?? []), ...(b.mine ?? []).map((text) => ({ text, source: "You added", url: null }))];
+  const bring = [...(b.sections?.length ? [] : b.bring_up ?? []), ...(b.mine ?? []).map((text) => ({ text, source: b.sections?.length ? null : "You added", url: null }))];
   const heads = [...(b.heads_up ?? []), ...(b.people ?? []).filter((x) => x.heads_up).map((x) => ({ text: `${first(x.name)}: ${x.heads_up}`, source: null, url: null }))];
   return (
     <>
       {st === "started" ? (
         <p className="pp-started">Started {clock(p.start_at)}. {b.notes_by ? `${b.notes_by} is taking notes. When it's done I'll pull them into your next brief, with anything you agreed to.` : "Notes and anything you agreed to will land in your next brief."}</p>
       ) : null}
-      {b.about || b.last_notes?.summary ? (
-        <PanelSection label="What it's about">
-          {b.about ? <p className="pp-p">{b.about}</p> : null}
-          {b.last_notes?.summary ? (
-            <p className="pp-p mute">Last time{b.last_notes.when ? ` (${b.last_notes.when})` : ""}: {b.last_notes.summary} <Chip s={b.last_notes.source} url={b.last_notes.url} /></p>
-          ) : null}
+      {b.about ? <p className="pp-lede">{b.about}</p> : null}
+      {b.last_notes?.summary && !b.sections?.length ? (
+        <p className="pp-p mute">Last time{b.last_notes.when ? ` (${b.last_notes.when})` : ""}: {b.last_notes.summary} <Chip s={b.last_notes.source} url={b.last_notes.url} /></p>
+      ) : null}
+      {(b.sections ?? []).map((sec, i) => (
+        <PanelSection key={i} label={sec.title} rule>
+          <ul className="pp-items">{sec.items.map((x, j) => (
+            <li key={j}>{x.label ? <b>{x.label.replace(/:$/, "")}:</b> : null} {x.text} <Chip s={x.source} url={x.url} /></li>
+          ))}</ul>
         </PanelSection>
+      ))}
+      {b.open_with || b.bring ? (
+        <div className="pp-howto">
+          {b.open_with ? <p><span>Open with</span>{b.open_with}</p> : null}
+          {b.bring ? <p><span>Bring</span>{b.bring.replace(/^bring:?\s*/i, "")}</p> : null}
+        </div>
       ) : null}
       {b.people?.length ? (
         <PanelSection label={`Who's coming · ${b.people.length}`} rule>
@@ -115,7 +132,7 @@ export function PrepBody({ p }: { p: Prep }) {
               <li key={i} className={open === i ? "open" : ""}>
                 <button type="button" onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}>
                   <span className="pp-av">{initials(x.name)}</span>
-                  <span className="pp-pn"><b>{x.name}</b><span>{[x.who, x.last ? `last talked ${x.last}` : null].filter(Boolean).join(" · ")}</span></span>
+                  <span className="pp-pn"><b>{x.name}</b><span>{[x.who, x.link, x.last ? `last talked ${x.last}` : null].filter(Boolean).join(" · ")}</span></span>
                   {x.mind || x.heads_up ? <span className="pp-car" aria-hidden>{open === i ? "−" : "+"}</span> : null}
                 </button>
                 {open === i && (x.mind || x.heads_up) ? (
@@ -129,12 +146,13 @@ export function PrepBody({ p }: { p: Prep }) {
           </ul>
         </PanelSection>
       ) : null}
-      {bring.length ? (
-        <PanelSection label="Worth bringing up" rule>
+      {b.unknown?.length ? <p className="pp-p mute pp-unknown">{b.unknown.join(" ")}</p> : null}
+      {bring.length && (!b.sections?.length || b.mine?.length) ? (
+        <PanelSection label={b.sections?.length ? "You added" : "Worth bringing up"} rule>
           <ul className="pp-lines">{bring.map((x, i) => <li key={i}><span className="pp-ar" aria-hidden>→</span><span>{x.text} <Chip s={x.source} url={x.url} /></span></li>)}</ul>
         </PanelSection>
       ) : null}
-      {heads.length ? (
+      {heads.length && !b.sections?.length ? (
         <PanelSection label="Heads up" rule>
           <ul className="pp-lines warn">{heads.map((x, i) => <li key={i}><span className="pp-ar" aria-hidden>!</span><span>{x.text} <Chip s={x.source} url={x.url} /></span></li>)}</ul>
         </PanelSection>
@@ -146,13 +164,16 @@ export function PrepBody({ p }: { p: Prep }) {
           ))}</ul>
         </PanelSection>
       ) : null}
+      {b.previous?.url ? (
+        <p className="pp-prev"><a href={b.previous.url} target="_blank" rel="noreferrer">View previous meeting{b.previous.title ? `: ${b.previous.title}` : ""}{b.previous.when ? ` (${b.previous.when})` : ""} ↗</a></p>
+      ) : null}
       {b.sources?.length ? (
         <PanelSection label="From your sources" rule aside={<button type="button" onClick={() => setSrcOpen(!srcOpen)}>{srcOpen ? "Hide" : "Show"}</button>}>
           <p className="pp-p mute">{counts.map(([k, n]) => `${n} ${k}`).join(" · ")}</p>
           {srcOpen ? <ul className="pp-srcs">{b.sources.map((s, i) => <li key={i}><Chip s={s.source} /> {s.url ? <a href={s.url} target="_blank" rel="noreferrer">{s.title ?? "Open"} ↗</a> : <span>{s.title}</span>}</li>)}</ul> : null}
         </PanelSection>
       ) : null}
-      <p className="pp-foot">Built from your {counts.length ? counts.map(([k]) => k).join(", ") : "sources"}. Updated {clock(p.built_at)}.</p>
+      <p className="pp-foot">Built from your {counts.length ? counts.map(([k]) => k).join(", ") : "sources"}{p.checked ? ` (checked ${p.checked.replace(/^checked\s+/i, "")})` : ""}. Updated {builtWhen(p.built_at)}.</p>
     </>
   );
 }
@@ -234,7 +255,7 @@ export function PrepPanel({ prep: initial, onClose }: { prep: Prep; onClose: () 
     <ItemPanel
       onClose={onClose}
       label={`Prep for ${p.title}`}
-      eyebrow={<>Meeting prep · {st === "started" ? `Started ${clock(p.start_at)}` : st === "nothing" ? "Nothing new" : <><i className="pp-dot" aria-hidden /> Ready {clock(p.built_at)}</>}</>}
+      eyebrow={<>Meeting prep · {st === "started" ? `Started ${clock(p.start_at)}` : st === "nothing" ? "Nothing new" : <><i className="pp-dot" aria-hidden /> Ready {builtWhen(p.built_at)}</>}</>}
       tone={st === "ready" ? "green" : undefined}
       title={p.title}
       lede={[`${clock(p.start_at)}${m ? ` · ${m} min` : ""}`, people ? `${people + 1} people` : null, p.brief.notes_by ? `${p.brief.notes_by} takes notes` : null, st !== "started" && inMin < 120 ? `in ${inMin} min` : null].filter(Boolean).join(" · ")}

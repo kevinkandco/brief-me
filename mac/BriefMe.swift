@@ -49,12 +49,23 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
         web.load(URLRequest(url: URL(string: BASE)!))
 
         let menu = NSMenu()
+        // What Claude is doing on this Mac for a Brief Me hand-off (MacJobs.swift). Hidden when nothing runs.
+        jobItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        jobItem.isEnabled = false
+        stopItem = NSMenuItem(title: "Stop it", action: #selector(stopJob), keyEquivalent: "")
+        stopItem.target = self
+        jobSep = .separator()
+        [jobItem!, stopItem!, jobSep!].forEach { $0.isHidden = true; menu.addItem($0) }
         let openItem = NSMenuItem(title: "Open Brief Me", action: #selector(show), keyEquivalent: "b")
         openItem.keyEquivalentModifierMask = [.control, .option]; openItem.target = self
         menu.addItem(openItem)
         menu.addItem(withTitle: "Focus for an hour", action: #selector(focusHour), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Connect Claude Code and Codex…", action: #selector(connectAgents), keyEquivalent: "").target = self
         menu.addItem(withTitle: "Disconnect Claude Code and Codex", action: #selector(disconnectAgents), keyEquivalent: "").target = self
+        runItem = NSMenuItem(title: "Run hand-offs on this Mac", action: #selector(toggleRuns), keyEquivalent: "")
+        runItem.target = self
+        runItem.state = MacJobs.shared.enabled ? .on : .off
+        menu.addItem(runItem)
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         status.menu = nil
@@ -63,10 +74,34 @@ final class App: NSObject, NSApplicationDelegate, WKNavigationDelegate, NSWindow
 
         registerHotKey()
         Presence.shared.start()  // notices when you leave the Mac (lock or 10 min idle) and when you're back
+        MacJobs.shared.onChange = { [weak self] in self?.showJob() }
+        MacJobs.shared.start()  // runs hand-offs Brief Me sends to this Mac, in the folder you picked
         poll()
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.poll() }
     }
     var menu: NSMenu!
+    var jobItem: NSMenuItem!
+    var stopItem: NSMenuItem!
+    var jobSep: NSMenuItem!
+    var runItem: NSMenuItem!
+
+    /// The menu's top lines while Claude works here: "Claude is working here", the task and folder, the current step.
+    func showJob() {
+        let j = MacJobs.shared.current
+        [jobItem!, stopItem!, jobSep!].forEach { $0.isHidden = j == nil }
+        guard let j else { status.button?.toolTip = nil; return }
+        let folder = (j.folder as NSString).lastPathComponent
+        let lines = ["Claude is working here", "\(j.title.prefix(48)) · \(folder)", MacJobs.shared.step ?? "Starting"]
+        let text = NSMutableAttributedString(string: lines[0], attributes: [.font: NSFont.menuFont(ofSize: 13).bold])
+        text.append(NSAttributedString(string: "\n" + lines[1...].joined(separator: "\n"), attributes: [.font: NSFont.menuFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]))
+        jobItem.attributedTitle = text
+        status.button?.toolTip = "Claude is working on \(j.title) in \(folder)"
+    }
+    @objc func stopJob() { MacJobs.shared.stop() }
+    @objc func toggleRuns() {
+        MacJobs.shared.enabled.toggle()
+        runItem.state = MacJobs.shared.enabled ? .on : .off
+    }
 
     @objc func toggle() {
         if NSApp.currentEvent?.type == .rightMouseUp || NSApp.currentEvent?.modifierFlags.contains(.option) == true {
@@ -354,3 +389,7 @@ let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate
 app.run()
+
+extension NSFont {
+    var bold: NSFont { NSFontManager.shared.convert(self, toHaveTrait: .boldFontMask) }
+}

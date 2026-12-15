@@ -2,7 +2,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { dropHandoffAction, editHandoffAction, placesAction, planHandoffAction, startHandoffAction } from "./actions";
 import type { Plan } from "@/lib/handoff";
-import { placeLine, runsLabel, type Places } from "@/lib/placeline";
+import { isOnline, macName, placeLine, runsLabel, tildePath, type Places } from "@/lib/placeline";
 
 /**
  * Hand to Claude Code (Paper "Claude Code hand-off (Dec 9)", artboards A and B). Before anything runs,
@@ -47,12 +47,12 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
     setPicking(!picking);
     if (!places) placesAction().then(setPlaces).catch(() => null);
   };
-  const edit = (e: { toggle?: string; change?: string; place?: string; remember?: boolean }) => {
+  const edit = (e: { toggle?: string; change?: string; place?: string; remember?: boolean; runs?: string; folder?: string; model?: "sonnet" | "opus" }) => {
     if (!state) return;
     if (e.toggle) setState({ ...state, plan: { ...state.plan, sources: state.plan.sources.map((s) => (s.key === e.toggle ? { ...s, on: !s.on } : s)) } });
     start(async () => {
       const r = await editHandoffAction(state.id, e);
-      if (r.ok) { setState((s) => (s ? { ...s, plan: r.plan, prompt: r.prompt } : s)); if (e.change) { setChanging(false); setChange(""); } if (e.place) setPicking(false); }
+      if (r.ok) { setState((s) => (s ? { ...s, plan: r.plan, prompt: r.prompt } : s)); if (e.change) { setChanging(false); setChange(""); } if (e.place || e.runs || e.model) setPicking(false); }
       else setErr(r.error);
     });
   };
@@ -61,7 +61,8 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
     start(async () => {
       const r = await startHandoffAction(state.id);
       if (!r.ok) { setErr("It already started"); return; }
-      onStarted(r.fired ? "Claude Code starts in about a minute. The result comes back in your next brief." : "Claude Code starts at the next check. The result comes back in your next brief.");
+      const mac = state.plan.place?.machine_id ? macName(state.plan.place.machine_name) : null;
+      onStarted(mac ? `Claude Code starts on your ${mac} when it's on. The result comes back in your next brief.` : r.fired ? "Claude Code starts in about a minute. The result comes back in your next brief." : "Claude Code starts at the next check. The result comes back in your next brief.");
       onClose();
     });
   };
@@ -96,14 +97,15 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
                       <>
                         {places.projects.map((x) => (
                           <button key={x.id} type="button" role="option" aria-selected={p!.place?.id === x.id} disabled={busy} onClick={() => edit({ place: x.id, remember: keep })}>
-                            <b>{x.name}</b><small>{runsLabel(x.runs, places.seen?.envs)} · {x.repo ?? "no repo"}</small>
+                            <b>{x.name}</b><small>{runsLabel(x.runs, places.seen?.envs, x, places.machines)} · {x.repo ?? "no repo"}</small>
                           </button>
                         ))}
                         <button type="button" role="option" aria-selected={p!.place?.id === null} disabled={busy} onClick={() => edit({ place: "none" })}>
                           <b>No project</b><small>Cloud · no repo</small>
                         </button>
-                        {p!.task?.project ? (
-                          <label className="ho-keep"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Use it for {p!.task.project} from now on</label>
+                        <MacPick places={places} place={p!.place!} busy={busy} onPick={(e) => edit({ ...e, remember: keep })} />
+                        {p!.task?.project || p!.place?.id ? (
+                          <label className="ho-keep"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} /> Use this for {p!.task?.project ?? p!.place?.name} from now on</label>
                         ) : null}
                       </>
                     )}
@@ -137,7 +139,7 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
               <section className="ho-sec ho-foot">
                 <p className="ho-back">You&apos;ll get it back in your next brief. Your part: {p!.user_part.replace(/^./, (c) => c.toLowerCase())}</p>
                 <div className="btns ho-btns">
-                  <button className="primary" disabled={busy} onClick={go}>Start now</button>
+                  <button className="primary" disabled={busy} onClick={go}>{p!.place?.machine_id ? `Start on ${macName(p!.place.machine_name)}` : "Start now"}</button>
                   {!changing ? <button disabled={busy} onClick={() => setChanging(true)}>Change the ask</button> : null}
                   <button className="ghost" onClick={close}>Not now</button>
                 </div>
@@ -155,5 +157,38 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
         )}
       </aside>
     </div>
+  );
+}
+
+/** Runs on / Folder / Model in the Works in menu (Paper "Run on your Mac" Pb1J, B). Macs come from the Brief Me Mac app. */
+function MacPick({ places, place, busy, onPick }: { places: Places; place: NonNullable<Plan["place"]>; busy: boolean; onPick: (e: { runs?: string; folder?: string; model?: "sonnet" | "opus" }) => void }) {
+  const macs = (places.machines ?? []).filter((m) => m.runs);
+  const here = place.runs === "mac" && place.machine_id ? macs.find((m) => m.id === place.machine_id) : null;
+  return (
+    <>
+      {macs.length ? (
+        <>
+          <p className="ho-pick-h">Runs on</p>
+          <button type="button" role="option" aria-selected={!place.machine_id} disabled={busy} onClick={() => onPick({ runs: "cloud" })}><b>Cloud</b><small>works while your Macs sleep</small></button>
+          {macs.map((m) => (
+            <button key={m.id} type="button" role="option" aria-selected={place.machine_id === m.id} disabled={busy} onClick={() => onPick({ runs: m.id })}>
+              <b>{macName(m.name)}</b><small>{isOnline(m) ? "on" : "off, it waits"}</small>
+            </button>
+          ))}
+        </>
+      ) : null}
+      {here ? (
+        <>
+          <p className="ho-pick-h">Folder</p>
+          <select className="ho-folder" value={place.folder ?? ""} disabled={busy} onChange={(e) => onPick({ runs: here.id, folder: e.target.value })}>
+            {place.folder && !here.folders.some((f) => f.path === place.folder) ? <option value={place.folder}>{tildePath(place.folder)}</option> : null}
+            {here.folders.map((f) => <option key={f.path} value={f.path}>{tildePath(f.path)}</option>)}
+          </select>
+        </>
+      ) : null}
+      <p className="ho-pick-h">Model</p>
+      <button type="button" role="option" aria-selected={place.model !== "opus"} disabled={busy} onClick={() => onPick({ model: "sonnet" })}><b>Sonnet</b><small>quick, costs less</small></button>
+      <button type="button" role="option" aria-selected={place.model === "opus"} disabled={busy} onClick={() => onPick({ model: "opus" })}><b>Opus</b><small>for big code changes</small></button>
+    </>
   );
 }

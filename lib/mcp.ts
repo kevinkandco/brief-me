@@ -318,7 +318,7 @@ export function registerTools(server: McpServer) {
         await log("would_interrupt");
         return json({ sent: false, logged_as: "would_interrupt", why: "inside cooldown" });
       }
-      const ok = (await pushToPhone("Brief Me", message, loop_id ? `${base()}/?item=${loop_id}` : source_url || `${base()}/`, loop_id)) > 0;
+      const ok = (await pushToPhone("Brief Me", message, loop_id ? `${base()}/needs?open=${loop_id}` : source_url || `${base()}/`, loop_id)) > 0;
       if (ok) {
         // Already sent, so mark it pushed and the database trigger won't send it twice.
         await db`insert into events (user_id, type, summary, reason, loop_id, source_url, model, pushed_at)
@@ -836,7 +836,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Save a meeting prep brief",
       description:
-        "For each upcoming meeting with other people (next 36 hours), save the prep you built from the user's own connectors: mail, chat, docs, past meeting notes (whatever notes tool they use) and open loops with those people. The app shows it as a prep panel and voices it when they press Listen, so write plain, specific, short lines with where each came from. For a routine meeting where nothing changed, save nothing_new=true with `checked` saying what you looked at (e.g. 'email, Slack, Notion and Granola since last Thursday'). Never invent facts; leave a field out rather than pad it.",
+        "For each upcoming meeting with other people (next 36 hours), save the prep you built from the user's own connectors: the real invite, every mail account, chat, docs, past meeting notes and transcripts (whatever notes tool they use), their task tool and open loops with those people. Write it like a chief of staff's call prep: a framing `about`, then `sections` of specific facts (dates, numbers, names, who owes what) with bold labels, `people` with how they connect, `unknown` for what isn't on file, `open_with` and `bring`. The app shows it as a prep panel and voices it when they press Listen. For a routine meeting where nothing changed, save nothing_new=true with `checked` saying what you looked at (e.g. 'email, Slack, Notion and Granola since last Thursday'). Never invent facts; leave a field out rather than pad it.",
       inputSchema: {
         event_key: z.string().describe("'cal:<calendar event id>'; same key as the prep loop's dedupe_key"),
         title: z.string(),
@@ -848,10 +848,23 @@ export function registerTools(server: McpServer) {
         nothing_new: z.boolean().default(false),
         checked: z.string().optional().describe("What you looked at, in a few words"),
         brief: z.object({
-          about: z.string().optional().describe("2-3 sentences: why this meeting exists and what's expected of the user"),
+          about: z.string().optional().describe("1-2 sentences framing it: who, what kind of meeting, who else joins, and where it sits (after X, ahead of the Dec 15 decision)"),
+          sections: z.array(z.object({
+            title: z.string().describe("e.g. 'Where things stand (Nov 20 session)', 'Open commitments', 'Follow-ups to report on', 'Open issues to raise', 'Context'"),
+            items: z.array(z.object({
+              label: z.string().optional().describe("Short bold lead-in, e.g. 'Funding path'"),
+              text: z.string().describe("One specific fact or ask: dates, numbers, names, who owes what"),
+              source: z.string().optional(), url: z.string().optional(),
+            })).min(1).max(8),
+          })).max(5).optional(),
+          unknown: z.array(z.string()).max(3).optional().describe("What isn't on file, plainly, e.g. 'No history with Ivailo and no company or role on file.'"),
+          open_with: z.string().optional().describe("One or two sentences of advice on how to open the call"),
+          bring: z.string().optional().describe("One line: what to bring"),
+          previous: z.object({ title: z.string().optional(), when: z.string().optional(), url: z.string().optional(), source: z.string().optional() }).optional().describe("The last meeting with these people"),
           people: z.array(z.object({
             name: z.string(), email: z.string().optional(),
-            who: z.string().optional().describe("Who they are to the user, one line"),
+            who: z.string().optional().describe("Role and company, or who they are to the user, one line"),
+            link: z.string().optional().describe("How they connect to the user or who introduced them ('likely' when inferred)"),
             last: z.string().optional().describe("When you last talked, e.g. 'Nov 28 call'"),
             mind: z.string().optional().describe("What's on their mind, from recent threads"),
             heads_up: z.string().optional(),

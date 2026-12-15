@@ -5,7 +5,7 @@ import { awayState, heartbeat, trustRecord } from "@/lib/away";
 import { getProfile, sql, USER_ID, type Brief } from "@/lib/db";
 import { keptOut } from "@/lib/kept";
 import { draftClaudeQuestions } from "@/lib/claudeanswer";
-import { getQueue, getWaiting, ungradedCalls } from "@/lib/triage";
+import { getItem, getQueue, getWaiting, ungradedCalls, type QueueItem } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
 import { readableTitle } from "@/lib/readable";
 import { focusRank, isSlipping, latestFocus, latestTime } from "@/lib/focus";
@@ -36,6 +36,24 @@ function agentWhat(d: { status: string; task: string; plan?: { title: string; st
   const of = d.plan?.steps.length && d.steps_done != null ? ` · step ${Math.min(d.steps_done + 1, d.plan.steps.length)} of ${d.plan.steps.length}` : "";
   if (d.status === "queued") return `Starting: ${title.replace(/\.$/, "")}`;
   return `${title.replace(/\.$/, "")}${d.progress ? `. ${d.progress}` : ""}${of}`;
+}
+
+/** A loop as a list row (the shape the item panel and lists take). */
+export function toRow(l: QueueItem): RowItem {
+  return {
+    id: l.id, title: l.source === "claude" || l.source === "codex" ? readableTitle(l.title) : l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
+    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
+    due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
+    age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
+    context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
+  };
+}
+
+/** One item by id, as a row, whatever list it sits in (or none): for landing straight on it from an alert. */
+export async function loadRow(id: string): Promise<RowItem | null> {
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const l = await getItem(id);
+  return l ? toRow(l) : null;
 }
 
 export async function loadToday() {
@@ -92,13 +110,7 @@ export async function loadToday() {
     return true;
   }).slice(0, 10);
 
-  const all: RowItem[] = queue.map((l) => ({
-    id: l.id, title: l.source === "claude" || l.source === "codex" ? readableTitle(l.title) : l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
-    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
-    due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
-    age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
-    context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
-  }));
+  const all: RowItem[] = queue.map(toRow);
   // A Claude ask about a pull request that has since merged or closed is done: drop it now and close the
   // loop, instead of waiting for the next check-in to notice ("Say ship on PR 42" after PR 42 shipped).
   const [shipped, newer, disp] = await Promise.all([mergedPulls(all), brief ? sinceBrief(brief.created_at) : Promise.resolve([]), dispatchesFor(all.map((i) => i.id))]);
@@ -122,7 +134,7 @@ export async function loadToday() {
   for (const it of all) {
     const d = disp.get(it.id);
     if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by,
-      plan: d.plan ? { title: d.plan.title, doing: d.plan.doing, steps: d.plan.steps, with: sourcesPhrase(d.plan) } : null, progress: d.progress ?? null, steps_done: d.steps_done ?? null,
+      plan: d.plan ? { title: d.plan.title, doing: d.plan.doing, steps: d.plan.steps, with: sourcesPhrase(d.plan), mac: macWhere(d.plan.place) } : null, progress: d.progress ?? null, steps_done: d.steps_done ?? null,
       started_at: d.started_at ? new Date(d.started_at).toISOString() : null };
   }
   // One row per topic: the most urgent item leads, the rest ride along as connected sources. Only when
@@ -233,4 +245,11 @@ async function mergedPulls(items: RowItem[]): Promise<Map<string, string>> {
     if (hit.state !== "open") out.set(id, `PR ${m[3]} ${hit.state}`);
   }));
   return out;
+}
+
+/** Which Mac a hand-off runs on, for the row (Paper Pb1J C): "Mac Studio · sound", and whether it's waiting for that Mac. */
+function macWhere(p: import("./placeline").PlaceUse | null | undefined) {
+  if (!p || p.runs !== "mac" || !p.machine_id) return null;
+  const name = p.machine_name ? p.machine_name.replace(/^.+?[’']s\s+/, "") : "Mac";
+  return { name, folder: p.folder ? p.folder.split("/").pop() ?? null : null, waiting: !!p.waiting, alt: p.waiting?.alt ?? null };
 }

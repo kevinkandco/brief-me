@@ -74,9 +74,30 @@ function shortlist(items: Pending[], open: OpenLoop[]): OpenLoop[] {
   return scored.sort((a, b) => b.best - a.best).slice(0, 40).map((x) => x.o);
 }
 
+// The first complete top-level JSON array in the reply. Sonnet sometimes adds a
+// note after the array that itself contains brackets, so lastIndexOf("]") is not safe.
+export function firstArray(raw: string): string {
+  const start = raw.indexOf("[");
+  if (start < 0) throw new Error("no JSON array in reply");
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < raw.length; i++) {
+    const ch = raw[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === "\\") esc = true;
+      else if (ch === '"') inStr = false;
+    } else if (ch === '"') inStr = true;
+    else if (ch === "[" || ch === "{") depth++;
+    else if (ch === "]" || ch === "}") {
+      depth--;
+      if (depth === 0) return raw.slice(start, i + 1);
+    }
+  }
+  throw new Error("unterminated JSON array in reply");
+}
+
 function parse(raw: string): Call[] {
-  const s = raw.slice(raw.indexOf("["), raw.lastIndexOf("]") + 1);
-  const arr = JSON.parse(s) as Call[];
+  const arr = JSON.parse(firstArray(raw)) as Call[];
   return arr.filter((c) => c && typeof c.id === "string" && ["interrupt", "next_meal", "right_moment", "kept_out"].includes(c.call));
 }
 

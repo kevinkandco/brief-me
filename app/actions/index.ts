@@ -9,6 +9,7 @@ import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
 import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } from "@/lib/reply";
 import { loadOriginal } from "@/lib/original";
 import { cancelScheduled, composeContext, sendMail, type SendMailInput } from "@/lib/mail";
+import { loadSlackThread, reactSlack, searchSlackPeople } from "@/lib/slackread";
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 import * as fyi from "@/lib/fyi";
@@ -187,6 +188,31 @@ export async function sendEmail(loopId: string, input: SendMailInput) {
   } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
+/** The Slack conversation behind an item, for the panel. */
+export async function slackThread(loopId: string) {
+  try { return await loadSlackThread(loopId); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** React on a Slack message from the panel. */
+export async function slackReact(loopId: string, ts: string, name: string, add: boolean) {
+  try { return await reactSlack(loopId, ts, name, add); } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+/** People to @mention in a Slack reply. */
+export async function slackPeople(q: string) {
+  try { return await searchSlackPeople(q); } catch { return []; }
+}
+
+/** Post Kevin's Slack reply (tapped Post, so confirmed); optionally also to the channel. */
+export async function postSlack(loopId: string, text: string, broadcast: boolean) {
+  try {
+    const r = await sendReply(loopId, text, "", true, { broadcast });
+    const now = r.ok && r.later ? await fireNow(loopId).catch(() => false) : false;
+    revalidatePath("/"); revalidatePath("/brief");
+    return { ...r, now };
+  } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
 /** Take back a Send later; the email stays in Gmail drafts. */
 export async function unschedule(loopId: string) {
   try { const r = await cancelScheduled(loopId); revalidatePath("/"); return r; } catch (e) { return { ok: false, error: plainError(e) }; }
@@ -328,6 +354,12 @@ export async function setMode(formData: FormData) {
       const { setSuggestSmall } = await import("@/lib/modes");
       await setSuggestSmall(formData.get("suggest_small") === "on");
     }
+    // Started from Start here on home (Pa1I): remember the pick, so the check-in learns what you start with.
+    const startKey = String(formData.get("start_key") ?? "");
+    if (startKey) {
+      const { markStart } = await import("@/lib/starthere");
+      await markStart({ key: startKey, title: String(formData.get("work_title") ?? startKey), kind: String(formData.get("start_kind") ?? "task"), choice: "picked" }).catch(() => null);
+    }
     // Started from "What next" with a task already chosen.
     const workTitle = String(formData.get("work_title") ?? "").trim();
     if (mode === "focus" && workTitle) {
@@ -428,6 +460,18 @@ export async function ask(question: string) {
     revalidatePath("/");
     return r.ok ? { ok: true, answer: `Got it. I'll bring "${r.title}" back at the right time, with a reason.` } : { ok: false, error: r.error };
   }
+  // "Have Kelsey look over the preschool options in Notion": a hand-off to a person, with the link found for Kevin.
+  const { DELEGATE_RE, startTyped } = await import("@/lib/delegate");
+  if (DELEGATE_RE.test(question)) {
+    const r = await startTyped(question);
+    if (r.ok) return { ok: true, answer: "", delegate: r.loopId, error: undefined as string | undefined };
+  }
+  // "What's the email for the guy from the Sound deck?": one person, found in Gmail.
+  const { PERSON_RE, findPerson } = await import("@/lib/people");
+  if (PERSON_RE.test(question)) {
+    const r = await findPerson(question).catch(() => null);
+    if (r?.ok && r.person) return { ok: true, answer: "", person: r.person, claude: r.claude, error: undefined as string | undefined };
+  }
   const { askBrief } = await import("@/lib/ask");
   return askBrief(question);
 }
@@ -454,9 +498,22 @@ export async function planHandoffAction(loopId: string) {
   return planHandoff(loopId);
 }
 
-export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean }) {
+export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean; runs?: string; folder?: string; model?: "sonnet" | "opus" }) {
   const { editHandoff } = await import("@/lib/handoff");
   return editHandoff(id, edit);
+}
+
+/** A hand-off waiting for an off Mac: run it on the other Mac, or in the cloud, instead. */
+export async function moveMacJobAction(id: string, to: string) {
+  const { moveTo } = await import("@/lib/macjobs");
+  const r = await moveTo(id, to);
+  if (r.ok) {
+    const { fireAgent } = await import("@/lib/opencheck");
+    await fireAgent(id).catch(() => false);
+  }
+  revalidatePath("/");
+  revalidatePath("/brief");
+  return r;
 }
 
 export async function startHandoffAction(id: string) {
@@ -787,7 +844,7 @@ export async function trackDelegateAction(loopId: string) {
   try { return await trackDelegate(loopId); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
 
-export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string }) {
+export async function editDelegateAction(id: string, e: { person?: { name: string; email: string | null; missive_id: string | null; note: string | null }; note?: string; channel?: "email" | "missive"; quiet_at?: string; done_when?: string; link?: string | null; pick?: { title: string; url: string; source: "notion" | "gmail" | "link"; detail: string | null }; nudge_auto?: number }) {
   const { editDelegate } = await import("@/lib/delegate");
   try { return await editDelegate(id, e); } catch (err) { return { ok: false as const, error: plainError(err) }; }
 }
@@ -817,9 +874,20 @@ export async function takeBackAction(id: string) {
   try { const r = await takeBack(id); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
-export async function draftNudgeForAction(id: string) {
+export async function draftNudgeForAction(id: string, style: "nudge" | "firmer" | "text" = "nudge") {
   const { draftNudgeFor } = await import("@/lib/delegate");
-  try { return await draftNudgeFor(id); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+  try { return await draftNudgeFor(id, style); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** Search box in Hand to a person: Notion and Gmail results, grouped by source. Read only. */
+export async function searchSourcesAction(q: string) {
+  const { searchSources } = await import("@/lib/delegatefind");
+  try { return { ok: true as const, groups: await searchSources(q) }; } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+export async function anotherWeekAction(id: string) {
+  const { anotherWeek } = await import("@/lib/delegate");
+  try { const r = await anotherWeek(id); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
 export async function followUpAction(id: string, text: string) {
@@ -1073,4 +1141,73 @@ export async function savePlacesAction(projects: import("@/lib/places").Place[])
   const saved = await savePlaces(projects);
   revalidatePath("/settings");
   return saved;
+}
+
+// ---------- people (Paper Pa1H, Dec 13): no contact list, read live ----------
+
+/** Tap a name: who they are, your threads, your meetings. */
+export async function personAction(email: string, name?: string | null) {
+  const { personInfo } = await import("@/lib/people");
+  try { return await personInfo(email, name); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** To / Cc: people you've emailed. */
+export async function peopleSearch(q: string) {
+  const { searchPeople } = await import("@/lib/people");
+  try { return await searchPeople(q); } catch { return []; }
+}
+
+/** "Email Ivailo": a new email, not a reply. */
+export async function newMailInfo() {
+  const { newMailContext } = await import("@/lib/people");
+  try { return await newMailContext(); } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+export async function sendNewEmail(input: import("@/lib/people").NewMailInput) {
+  const { sendNewMail } = await import("@/lib/people");
+  try { return await sendNewMail(input); } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+/** What I know about a person, from the person panel: Always tell me / Use judgment / Keep out. */
+export async function setPersonPriority(name: string, email: string, priority: string) {
+  return rememberWho(name, email, "", priority);
+}
+
+/** One of a person's threads, read in the panel (no item behind it, so files stay in Gmail). */
+export async function personThread(threadId: string, account: string | null) {
+  const { loadThread } = await import("@/lib/original");
+  try { return await loadThread(threadId, account, "last", false); } catch { return null; }
+}
+
+/** Start here (Pa1I): a pick was tapped, or skipped from the × menu. */
+export async function startMarkAction(p: { key: string; title: string; kind: string; choice: "picked" | "later" | "done" | "week" | "wrong"; note?: string | null; laterUntil?: string | null }) {
+  if (!["picked", "later", "done", "week", "wrong"].includes(p.choice)) return { ok: false };
+  const { markStart } = await import("@/lib/starthere");
+  await markStart(p);
+  if (p.choice !== "picked") revalidatePath("/");
+  return { ok: true };
+}
+
+// ---- Note something from Focus / Away (Paper Pb1K) ----------------------------------------------------------------
+
+export async function noteAction(p: { text: string; via: string; at: string | null; line: string | null }) {
+  const { saveNote } = await import("@/lib/notes");
+  const r = await saveNote(String(p.text ?? ""), String(p.via ?? "focus"), p.at ?? null, p.line ?? null);
+  return r.ok ? { ok: true as const, id: r.id, title: r.title } : { ok: false as const, error: r.error };
+}
+export async function noteWhenAction(id: string, at: string | null, line: string) {
+  const { setNoteWhen } = await import("@/lib/notes");
+  await setNoteWhen(id, at, line);
+  return { ok: true };
+}
+export async function noteUndoAction(id: string) {
+  const { undoNote } = await import("@/lib/notes");
+  await undoNote(id);
+  return { ok: true };
+}
+export async function noteBlockAction(id: string) {
+  const { noteToBlock } = await import("@/lib/notes");
+  const r = await noteToBlock(id);
+  revalidatePath("/");
+  return r;
 }

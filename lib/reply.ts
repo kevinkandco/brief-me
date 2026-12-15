@@ -242,7 +242,7 @@ async function movedToWaiting(loopId: string, title: string, note: string, perso
            values (${USER_ID}, ${loopId}, 'waiting', 'app', ${note}, ${db.json({ title })})`.catch(() => null);
 }
 
-export async function sendReply(loopId: string, text: string, confirmedTo: string, all = true): Promise<{ ok: boolean; later?: boolean; error?: string; url?: string }> {
+export async function sendReply(loopId: string, text: string, confirmedTo: string, all = true, opts: { broadcast?: boolean } = {}): Promise<{ ok: boolean; later?: boolean; error?: string; url?: string }> {
   const body = text.trim();
   if (!body) return { ok: false, error: "Nothing to send" };
   const db = sql();
@@ -258,7 +258,7 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
         and not (coalesce(context->>'send_claim', '') = ${hash} and (context->>'send_claim_at')::timestamptz > now() - interval '10 minutes')
       returning id`;
     if (!claim) return { ok: false, error: "Already trying to post this one. Give it a moment." };
-    const p = await postSlackReply(row.dedupe_key, body);
+    const p = await postSlackReply(row.dedupe_key, body, !!opts.broadcast);
     if (p.ok) {
       await db`update loops set draft_text = ${body},
         context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'slack_post' - 'slack_post_error' - 'send_claim' - 'send_claim_at')

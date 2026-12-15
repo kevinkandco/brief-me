@@ -2022,6 +2022,7 @@ html[data-theme=dark] .rl-i.on{background:rgba(255,255,255,.07)}
 .h2-listen .pl{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--green);color:#FFFFFF}
 .h2-listen .m{color:var(--mute);font-weight:400}
 .h2-listen:hover{border-color:var(--ring)}
+.h2-listen.new{border-color:color-mix(in oklab,var(--green) 55%,transparent)}
 .h2-live{font:500 11px/18px var(--mono);color:var(--faint)}
 .h2-next{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;margin:22px 0 6px;padding:18px 20px;border-radius:16px;background:#14191B;color:#E8ECEB;text-decoration:none;text-align:left;border:0;font:inherit;cursor:pointer}
 html[data-theme=dark] .h2-next{background:#1C1E21;border:1px solid rgba(255,255,255,.08)}

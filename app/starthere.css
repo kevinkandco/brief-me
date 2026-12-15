@@ -58,3 +58,12 @@ html[data-theme=dark] .sh-pop{background:#1C1E21;border-color:rgba(255,255,255,.
   .sh-act .sh-skip{margin-left:auto}
   .sh-pop{right:0}
 }
+
+/* Dec 15 cleanup: Start here shares the home column, and every row's button lines up on the right. */
+.home2 .calmhome{max-width:640px}
+.home2 .sh{width:100%}
+.sh-act .th-dots,.sh-dsp{flex:none;box-sizing:border-box;width:26px;text-align:center;padding:0}
+.sh-dsp{display:inline-block;height:1px}
+.sh-act{gap:4px}
+.sh-free{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-left:16px}
+.sh-h>span:first-child{flex:none}

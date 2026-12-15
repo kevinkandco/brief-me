@@ -101,3 +101,6 @@ html[data-theme=dark] .h2-r::before{border-left-color:rgba(255,255,255,.45)}
 @media (hover:none){.h2-r .sg-dur{display:none}}
 .bl-rw{display:flex;flex-direction:column}
 .bl-rw .th-line.v-line{padding-left:25px;margin-top:-4px}
+
+/* Free-stretch rows keep the same right edge as meetings (which end in a ··· menu). */
+.h2-sp{flex:none;width:22px}

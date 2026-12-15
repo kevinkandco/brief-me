@@ -59,10 +59,10 @@ export const SHORTCUTS: Short[] = [
   { group: "On an item", label: "Select", k: ["↑", "↓"] },
   { group: "On an item", label: "Open it", k: ["↵"] },
   { group: "On an item", label: "Close", k: ["Esc"] },
-  { group: "On an item", label: "Done", k: ["C"] },
+  { group: "On an item", label: "Done", k: ["D"] },
   { group: "On an item", label: "Reply or edit the draft", k: ["R"] },
   { group: "On an item", label: "Send", k: ["⌘", "↵"] },
-  { group: "On an item", label: "Later", k: ["D"] },
+  { group: "On an item", label: "Later", k: ["L"] },
   { group: "On an item", label: "Waiting on them", k: ["W"] },
   { group: "On an item", label: "Dismiss", k: ["X"] },
   { group: "On an item", label: "Open in Gmail or Slack", k: ["G"] },
@@ -77,7 +77,7 @@ export const SHORTCUTS: Short[] = [
 ];
 
 const PAGES: Record<string, string> = { h: "/", b: "/brief", n: "/needs", j: "/calendar" };
-const ITEM: Record<string, ItemKey> = { c: "done", r: "reply", d: "later", w: "waiting", x: "dismiss", g: "source", a: "claude" };
+const ITEM: Record<string, ItemKey> = { d: "done", c: "done", r: "reply", l: "later", w: "waiting", x: "dismiss", g: "source", a: "claude" };
 const OFF = /^\/(login|landing|k\/)/;
 
 function click(sel: string) {
@@ -214,6 +214,7 @@ export function Keys() {
         if (!click(".orb.solid") && !click(".lp-play") && !click(".listen .play") && !click(".b-listen .play")) router.push("/brief");
         return;
       }
+      if (lower === "l" && document.querySelector(".lpk")) return; // Focus: L opens the task list
       if (ITEM[lower]) { if (itemKey(ITEM[lower])) e.preventDefault(); }
     };
     window.addEventListener("mousemove", onMove, { passive: true });

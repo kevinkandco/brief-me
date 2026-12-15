@@ -115,14 +115,18 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
     d_steps: number | null; d_total: number | null; d_round: number | null; d_title: string | null; d_plan_title: string | null; d_attached: string | null;
     h_state: string | null; h_name: string | null; h_sent: Date | null; h_signal: string | null;
   }[]>`
-    select l.id as loop_id, l.context->'task' as task,
+    select l.id as loop_id,
+      -- A note you captured that the check-in filed as a task (context.filed, e.g. a Sunsama link ?taid=<id>) is that task too.
+      case when l.context ? 'task' then l.context->'task'
+        else jsonb_build_object('id', coalesce(l.context->'filed'->>'id', substring(l.context->'filed'->>'url' from 'taid=([A-Za-z0-9]+)')),
+          'title', l.title, 'source', l.context->'filed'->>'tool') end as task,
       d.id as d_id, d.status as d_status, d.progress as d_progress, d.steps_done as d_steps, jsonb_array_length(coalesce(d.plan->'steps','[]'::jsonb)) as d_total, (d.plan->>'round')::int as d_round,
       d.result_title as d_title, d.plan->>'title' as d_plan_title, case when d.plan ? 'task' then coalesce(d.plan->>'attached', 'pending') end as d_attached,
       h.state as h_state, h.person_name as h_name, h.sent_at as h_sent, h.signal as h_signal
     from loops l
     left join lateral (select * from dispatches where loop_id = l.id and status in ('queued','running','done','failed','accepted','edited') order by created_at desc limit 1) d on true
     left join lateral (select * from people_handoffs where loop_id = l.id and state not in ('draft','cancelled','taken_back','closed') order by created_at desc limit 1) h on true
-    where l.user_id = ${USER_ID} and l.context ? 'task' and coalesce((l.context->>'from_task')::boolean, false)
+    where l.user_id = ${USER_ID} and ((l.context ? 'task' and coalesce((l.context->>'from_task')::boolean, false)) or l.context ? 'filed')
       and l.status <> 'dropped' and l.last_seen_at > now() - interval '14 days'
       and (d.id is not null or h.state is not null)`.catch(() => []);
   const out: Record<string, TaskHand> = {};
@@ -154,6 +158,12 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
   }
   return out;
 }
+
+/**
+ * Handed to a person and nothing for you to do yet (sent, or quiet while Brief Me nudges): it isn't yours to work on,
+ * so it leaves your to-do lists. It comes back when they ask you something or say it's done.
+ */
+export const withSomeoneElse = (h: TaskHand | null | undefined) => h?.kind === "person" && (h.tone === "waiting" || h.tone === "quiet");
 
 /** Look up a task's hand-off from what a list row knows (its key like task:<id>, and its title). */
 export function handFor(hands: Record<string, TaskHand> | null | undefined, key: string | null | undefined, title: string | null | undefined): TaskHand | null {

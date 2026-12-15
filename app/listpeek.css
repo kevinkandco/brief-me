@@ -38,14 +38,29 @@
 .lpk-d.pulse{border:0;background:#D97757;box-shadow:0 0 0 3px rgba(217,119,87,.35)}
 .lpk-d.ck{border:0;width:8px;height:8px;background:no-repeat center/8px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.5l4.5 4.5L19 7.5' fill='none' stroke='rgba(255,255,255,.4)' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E")}
 .lpk-spark{font-style:normal;font-size:9px;line-height:8px;width:6px;flex-shrink:0;display:flex;justify-content:center;color:#D97757}
-.lpk-r.add .lpk-add{display:none;color:#7FD6AD}
-.lpk-r.add:hover .lpk-add,.lpk-r.add:focus-within .lpk-add{display:inline}
+.lpk-r.add{cursor:pointer}
+.lpk-r.add .lpk-add{all:unset;display:none;flex-shrink:0;cursor:pointer;padding:1px 8px;border-radius:999px;font-size:11px;line-height:14px;color:#BFF0D9;background:rgba(63,168,154,.2);border:1px solid rgba(63,168,154,.5)}
+.lpk-r.add .lpk-add:hover{background:rgba(63,168,154,.35);color:#fff}
+.lpk-r.add:hover .lpk-add,.lpk-r.add:focus-within .lpk-add{display:inline-block}
+.lpk-r.add:hover .lpk-d{border-color:#7FD6AD}
 .lpk-r.add:hover .lpk-m,.lpk-r.add:focus-within .lpk-m{display:none}
 .lpk-more{margin:4px 0 0;font-size:12px;line-height:16px;color:rgba(255,255,255,.36)}
-.lpk-foot{display:flex;gap:16px;padding-top:10px;border-top:1px solid rgba(255,255,255,.06)}
-.lpk-foot form{display:inline-flex}
-.lpk-foot button{all:unset;cursor:pointer;font-size:12px;color:rgba(255,255,255,.56)}
-.lpk-foot button:hover{color:#fff}
+.lpk-foot{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid rgba(255,255,255,.06)}
+.lpk-new{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:10px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.03)}
+.lpk-new:focus-within{border-color:rgba(63,168,154,.6)}
+.lpk-new>span{color:#7FD6AD;font-size:14px;line-height:18px}
+.lpk-new input[name=title]{all:unset;flex:1;min-width:0;font-size:13px;line-height:18px;color:#fff}
+.lpk-new input[name=title]::placeholder{color:rgba(255,255,255,.4)}
+.lpk-new button{all:unset;cursor:pointer;font-size:11px;color:#7FD6AD}
+.lpk-new button:disabled{cursor:default;color:rgba(255,255,255,.3)}
+.lpk-foot2{display:flex;justify-content:space-between;align-items:center;font-size:11px;line-height:14px;color:rgba(255,255,255,.36)}
+.lpk-foot2 form{display:inline-flex}
+.lpk-foot2 button{all:unset;cursor:pointer;font-size:11px;color:rgba(255,255,255,.56)}
+.lpk-foot2 button:hover{color:#fff}
+.lpk-dh{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 0 4px;color:rgba(255,255,255,.36)}
+.lpk-dh span{font:400 10px/14px var(--mono);letter-spacing:.1em;text-transform:uppercase}
+.lpk-dh small{font-size:11px;line-height:14px;color:rgba(255,255,255,.36)}
+.lpk-dh:hover{color:rgba(255,255,255,.7)}
 /* Phone / touch: no strip; "Your list" or + Add opens the same list as a sheet from the bottom. */
 @media (max-width:760px),(hover:none){
   .lpk{top:auto;right:0;z-index:70;align-items:flex-end;pointer-events:none}
@@ -53,7 +68,7 @@
   .lpk-card{position:relative;left:auto;width:100%;max-height:70vh;border-radius:18px 18px 0 0;background:#0E1214;box-shadow:0 -20px 60px rgba(0,0,0,.5);padding-bottom:calc(16px + env(safe-area-inset-bottom));transform:translateY(24px)}
   .lpk.pinned .lpk-card{pointer-events:auto;opacity:1;transform:none}
   .lpk:not(.pinned) .lpk-card{opacity:0;pointer-events:none}
-  .lpk-r.add .lpk-add{display:inline}
+  .lpk-r.add .lpk-add{display:inline-block}
   .lpk-r.add .lpk-m{display:none}
 }
 

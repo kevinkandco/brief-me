@@ -41,7 +41,7 @@ export function ModeDock({ briefId, suggestions, placeholder = "Ask about this b
   useEffect(() => { if (briefId) markBriefSeen(briefId).catch(() => null); }, [briefId]);
 
   if (asking) {
-    return <Ask floating autoFocus placeholder={placeholder} suggestions={suggestions} onClose={() => setAsking(false)} />;
+    return <Ask floating autoFocus placeholder={placeholder} suggestions={suggestions} onClose={() => setAsking(false)} above={playing} />;
   }
 
   const bar = (

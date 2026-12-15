@@ -148,7 +148,7 @@ export function BlockPanel({ b, shared, nav, onClose }: {
           <button type="button" className="bp-btn" disabled={pending} onClick={() => go(async () => { await endBlockAction(b.id); })}>End now</button>
         </>
       ) : (
-        <button type="button" className="bp-go" disabled={pending} onClick={() => act(() => startNow(b.id), () => { window.location.href = "/"; })}>{missed ? `Start ${focus ? "Focus" : "Away"} now` : "Start now"}</button>
+        <button type="button" className="bp-go" disabled={pending} onClick={() => act(() => startNow(b.id), () => { router.push("/"); router.refresh(); })}>{missed ? `Start ${focus ? "Focus" : "Away"} now` : "Start now"}</button>
       )}
       {moves.length ? (
         <div className="bp-mw" ref={time.ref}>

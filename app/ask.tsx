@@ -21,7 +21,7 @@ const CloseIcon = () => (
  * The quiet ask bar from the Lovable build: small at rest, suggestions only appear once you tap into it,
  * answers come from Kevin's own items. `floating` pins it to the bottom of the screen (brief page).
  */
-export function Ask({ suggestions, placeholder = "Ask what's next…", chip, floating = false, autoFocus = false, onClose }: { suggestions: string[]; placeholder?: string; chip?: string; floating?: boolean; autoFocus?: boolean; onClose?: () => void }) {
+export function Ask({ suggestions, placeholder = "Ask what's next…", chip, floating = false, autoFocus = false, onClose, above }: { suggestions: string[]; placeholder?: string; chip?: string; floating?: boolean; autoFocus?: boolean; onClose?: () => void; above?: React.ReactNode }) {
   const [q, setQ] = useState("");
   const [focused, setFocused] = useState(autoFocus);
   const [answer, setAnswer] = useState<string | null>(null);
@@ -57,6 +57,17 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
     });
   };
 
+  const box = (
+    <form className="ask-box" onClick={() => input.current?.focus()} onSubmit={(e) => { e.preventDefault(); go(q); }}>
+      <span className="ic"><Bubble /></span>
+      <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setFocused(true)}
+        onKeyDown={(e) => { if (e.key === "Escape") { setFocused(false); input.current?.blur(); onClose?.(); } }}
+        placeholder={placeholder} aria-label="Ask Brief Me" />
+      {q.trim() ? <button type="submit" className="send" aria-label="Ask"><SendIcon /></button>
+        : onClose ? <button type="button" className="close" aria-label="Back to modes" onClick={(e) => { e.stopPropagation(); onClose(); }}><CloseIcon /></button>
+        : focused && chip ? <span className="chip">{chip}</span> : null}
+    </form>
+  );
   return (
     <div ref={wrap} className={`ask ${floating ? "floating" : ""} ${focused ? "on" : ""}`}>
       {person && !pending ? (
@@ -89,15 +100,7 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
       {floating && focused && !answer && !person && !pending ? (
         <div className="ask-sugg">{suggestions.map((s) => <button key={s} type="button" onClick={() => go(s)}>{s}</button>)}</div>
       ) : null}
-      <form className="ask-box" onClick={() => input.current?.focus()} onSubmit={(e) => { e.preventDefault(); go(q); }}>
-        <span className="ic"><Bubble /></span>
-        <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setFocused(true)}
-          onKeyDown={(e) => { if (e.key === "Escape") { setFocused(false); input.current?.blur(); onClose?.(); } }}
-          placeholder={placeholder} aria-label="Ask Brief Me" />
-        {q.trim() ? <button type="submit" className="send" aria-label="Ask"><SendIcon /></button>
-          : onClose ? <button type="button" className="close" aria-label="Back to modes" onClick={(e) => { e.stopPropagation(); onClose(); }}><CloseIcon /></button>
-          : focused && chip ? <span className="chip">{chip}</span> : null}
-      </form>
+      {above ? <div className="ask-join">{above}{box}</div> : box}
       {!floating && focused && !answer && !person && !pending ? (
         <div className="ask-sugg">{suggestions.map((s) => <button key={s} type="button" onClick={() => go(s)}>{s}</button>)}</div>
       ) : null}

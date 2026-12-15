@@ -1222,3 +1222,20 @@ export async function noteBlockAction(id: string) {
 export async function focusContext(key: string, title?: string | null) {
   try { return await (await import("@/lib/focusctx")).focusContext(key, title); } catch (e) { console.error("focusContext", (e as Error).message); return null; }
 }
+
+/** A Notion page to read in the panel, and its comments (Paper Pa1P F). */
+export async function notionPageView(url: string) {
+  try { return await (await import("@/lib/notionpage")).loadNotionPage(url); } catch (e) { console.error("notionPageView", (e as Error).message); return { ok: false as const, reason: "error" as const, url }; }
+}
+export async function notionPageComments(pageId: string, blockIds: string[]) {
+  try { return await (await import("@/lib/notionpage")).loadNotionComments(pageId, blockIds); } catch { return []; }
+}
+/** Only after Kevin presses Comment or Reply in the panel. */
+export async function notionAddComment(a: { pageId: string; blockId?: string | null; discussion?: string | null; text: string }) {
+  if (!a.text.trim()) return { ok: false as const, error: "Write something first." };
+  try { return { ok: true as const, comment: await (await import("@/lib/notionpage")).addNotionComment({ ...a, text: a.text.trim() }) }; }
+  catch (e) {
+    const m = (e as Error).message;
+    return { ok: false as const, error: /\b403\b/.test(m) ? "Notion didn't let Brief Me comment. Turn on Insert comments for the Brief Me integration." : plainError(e) };
+  }
+}

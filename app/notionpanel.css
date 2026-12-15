@@ -1,0 +1,39 @@
+/* A Notion page in the item panel (Paper Pa1P F, Dec 15): lines you can comment on, threads under their line. */
+.nb{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);padding-top:14px}
+.nb-b{display:flex;flex-direction:column;gap:6px}
+.nb-line{display:flex;align-items:flex-start;gap:12px;padding:2px 8px;margin:0 -8px;border-radius:8px}
+.nb-md{flex:1;min-width:0}
+.nb-md .md>*:first-child{margin-top:0}
+.nb-md .md>*:last-child{margin-bottom:0}
+.nb-md .md p{margin:4px 0}
+.nb-md .md h2{margin:14px 0 4px}
+.nb-md .md h3{margin:10px 0 2px}
+.nb-c{all:unset;cursor:pointer;flex-shrink:0;display:inline-flex;align-items:center;gap:4px;font-size:12px;line-height:24px;color:var(--mute);opacity:0;transition:opacity .15s}
+.nb-c.n{opacity:1;color:var(--away);font-weight:600}
+html[data-theme=dark] .nb-c.n{color:#FACC14}
+.nb-line:hover,.nb-b.open .nb-line{background:var(--mint2)}
+.nb-line:hover .nb-c,.nb-c:focus-visible,.nb-b.open .nb-c{opacity:1}
+.nb-b.has .nb-line{background:rgba(183,121,31,.08)}
+html[data-theme=dark] .nb-b.has .nb-line{background:rgba(250,204,20,.08)}
+.nb-t{display:flex;flex-direction:column;gap:10px;border-left:2px solid rgba(183,121,31,.4);padding:4px 0 6px 14px;margin:2px 0 8px 2px}
+html[data-theme=dark] .nb-t{border-left-color:rgba(250,204,20,.4)}
+.nb-cm{display:flex;flex-direction:column;gap:2px}
+.nb-by{font-size:12px;line-height:16px;color:var(--mute)}
+.nb-by b{color:var(--ink);font-weight:600}
+.nb-tx{font-size:14px;line-height:21px;color:var(--sub);white-space:pre-wrap}
+.nb-rep{all:unset;cursor:pointer;align-self:flex-start;font-size:12px;color:var(--mute)}
+.nb-rep:hover{color:var(--ink)}
+.nb-pagec{display:flex;flex-direction:column;gap:8px;border-top:1px solid var(--line);margin-top:14px;padding-top:14px}
+.nb-comp{display:flex;flex-direction:column;gap:6px;width:100%}
+.nb-box{display:flex;align-items:flex-end;gap:10px;border:1px solid var(--line2);border-radius:10px;padding:8px 10px 8px 12px;background:var(--ipbg)}
+.nb-box:focus-within{border-color:var(--ring)}
+.nb-box textarea{all:unset;flex:1;min-height:20px;max-height:140px;field-sizing:content;font-size:14px;line-height:20px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.nb-box textarea::placeholder{color:var(--faint)}
+.nb-box button{all:unset;cursor:pointer;flex-shrink:0;font-size:13px;font-weight:600;line-height:20px;color:var(--green)}
+html[data-theme=dark] .nb-box button{color:#7FD1B3}
+.nb-box button:disabled{cursor:default;color:var(--faint)}
+.nb-note,.nb-err{margin:0;font-size:12px;line-height:16px;color:var(--faint)}
+.nb-err{color:var(--hi)}
+.nb-why{margin:0;font-size:15px;line-height:23px;color:var(--sub)}
+.nb-why a{color:inherit}
+@media (hover:none){.nb-c{opacity:1}}

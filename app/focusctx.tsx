@@ -5,7 +5,10 @@ import { createPortal } from "react-dom";
 import { focusContext } from "./actions";
 import { ItemPanel } from "./itempanel";
 import { PanelEmail, type RowItem } from "./rows";
+import { NotionPanel } from "./notionpanel";
 import type { FocusCtx } from "@/lib/focusctx";
+
+const NOTION = /^https?:\/\/([a-z0-9-]+\.)*notion\.(so|site|com)\//i;
 
 // Flipping back to a task shouldn't wait on Gmail again.
 const cache = new Map<string, FocusCtx | null>();
@@ -18,8 +21,9 @@ const cache = new Map<string, FocusCtx | null>();
 export function FocusContext({ taskKey, title }: { taskKey: string | null; title: string | null }) {
   const [ctx, setCtx] = useState<FocusCtx | null>(() => (taskKey ? cache.get(taskKey) ?? null : null));
   const [reading, setReading] = useState(false);
+  const [doc, setDoc] = useState<{ url: string; label: string } | null>(null);
   useEffect(() => {
-    setReading(false);
+    setReading(false); setDoc(null);
     if (!taskKey || !(taskKey.startsWith("loop:") || taskKey.startsWith("task:"))) { setCtx(null); return; }
     if (cache.has(taskKey)) { setCtx(cache.get(taskKey) ?? null); return; }
     setCtx(null);
@@ -36,7 +40,12 @@ export function FocusContext({ taskKey, title }: { taskKey: string | null; title
       {ctx.about ? <p className="fx-about">{ctx.about}</p> : null}
       {ctx.links.length || ctx.emailLoop || openSource ? (
         <div className="fx-links">
-          {ctx.links.map((l) => (
+          {ctx.links.map((l) => NOTION.test(l.url) ? (
+            // A Notion page opens in the panel to read and comment on (Paper Pa1P F); Notion ↗ is in its bar.
+            <button key={l.url} type="button" className="fx-pill" onClick={() => setDoc({ url: l.url, label: l.label })} title={l.url}>
+              <b>{l.label}</b><small>Notion</small>
+            </button>
+          ) : (
             <a key={l.url} className={`fx-pill${l.kind === "action" ? " act" : ""}`} href={l.url} target="_blank" rel="noreferrer noopener" title={l.url}>
               <b>{l.label}</b><small>{l.host}</small><i aria-hidden>↗</i>
             </a>
@@ -45,6 +54,7 @@ export function FocusContext({ taskKey, title }: { taskKey: string | null; title
           {openSource ? <a className="fx-pill" href={ctx.sourceUrl!} target="_blank" rel="noreferrer"><b>Open in {ctx.source}</b><i aria-hidden>↗</i></a> : null}
         </div>
       ) : null}
+      {doc && typeof document !== "undefined" ? createPortal(<NotionPanel url={doc.url} label={doc.label} onClose={() => setDoc(null)} />, document.body) : null}
       {reading && ctx.emailLoop && typeof document !== "undefined" ? createPortal(<EmailPanel ctx={ctx} onClose={() => setReading(false)} />, document.body) : null}
     </div>
   );

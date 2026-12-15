@@ -9,7 +9,13 @@ import { isOnline, macName, placeLine, runsLabel, tildePath, type Places } from 
  * Kevin sees the specific task, its steps, "done when", and what Brief Me is giving it, and can drop a
  * source or ask for a different task. After it starts, the same panel shows what it was given.
  */
-export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; onClose: () => void; onStarted: (msg: string) => void }) {
+export function HandoffPanel({ loopId, onClose, onStarted, from, backLabel }: {
+  loopId: string; onClose: () => void; onStarted: (msg: string) => void;
+  /** Eyebrow when opened over another view, e.g. "From triage · 5 of 8". */
+  from?: string;
+  /** Label for the quiet way out, e.g. "Back to triage". Defaults to "Not now". */
+  backLabel?: string;
+}) {
   const [state, setState] = useState<{ id: string; status: string; plan: Plan; prompt: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [changing, setChanging] = useState(false);
@@ -73,7 +79,7 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
     <div className="tr-scrim" onClick={close}>
       <aside className="tr-panel ho" role="dialog" aria-modal="true" aria-label="Hand to Claude Code" onClick={(e) => e.stopPropagation()}>
         <div className="tr-head">
-          <span className="ho-eyebrow">{editable || !state ? "Hand to Claude Code" : "What Claude Code was given"}</span>
+          <span className="ho-eyebrow">{from && (editable || !state) ? from : editable || !state ? "Hand to Claude Code" : "What Claude Code was given"}</span>
           <button type="button" className="tr-x" aria-label="Close" onClick={close}>✕</button>
         </div>
         {!state ? (
@@ -141,7 +147,7 @@ export function HandoffPanel({ loopId, onClose, onStarted }: { loopId: string; o
                 <div className="btns ho-btns">
                   <button className="primary" disabled={busy} onClick={go}>{p!.place?.machine_id ? `Start on ${macName(p!.place.machine_name)}` : "Start now"}</button>
                   {!changing ? <button disabled={busy} onClick={() => setChanging(true)}>Change the ask</button> : null}
-                  <button className="ghost" onClick={close}>Not now</button>
+                  <button className="ghost" onClick={close}>{backLabel ?? "Not now"}</button>
                 </div>
               </section>
             ) : null}

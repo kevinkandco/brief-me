@@ -2109,3 +2109,16 @@ html[data-theme=dark] .h2-next{background:#1C1E21;border:1px solid rgba(255,255,
 .lr.cal-shown .lr-text b{font-weight:400}
 /* Triage shows the email the way the item panel does (PanelEmail). Keep the panel's own small note size. */
 .tri-card .ip-note{font-size:12px;line-height:16px;color:var(--faint)}
+
+/* Hand off from triage (Dec 15, Paper "Hand off from triage"): menu key hints, suggestion line, hollow mark for handed-off cards. */
+.tri-handoff button span{display:flex;flex-direction:column;gap:2px}
+.tri-handoff button b{font-weight:600;color:var(--ink)}
+.tri-handoff button small{white-space:normal;line-height:17px;color:var(--mute)}
+.tri-handoff kbd{font:500 11px/1 var(--mono);color:var(--faint);padding:3px 5px;border:1px solid var(--line2);border-radius:4px;flex:none}
+.tri-handoff hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+.tri-hint{margin:14px 0 0;font-size:13px;color:var(--mute)}
+.tri-hint .link{font-size:13px}
+.tri-prog i.ring{background:transparent;box-shadow:inset 0 0 0 1px var(--mute)}
+.tri-handed li{justify-content:flex-start;align-items:baseline}
+.tri-handed li b{font-weight:600;color:var(--ink);flex:none}
+.tri-handed li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

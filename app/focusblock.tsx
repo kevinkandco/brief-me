@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { chooseWork, takeBackClaudeAction } from "./actions";
+import { chooseWork, pickSet, takeBackClaudeAction } from "./actions";
 import { HandPanel } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
 import type { ClaudeItem } from "@/lib/claudeline";
@@ -76,7 +76,9 @@ export function TakeBack({ hand }: { hand: TaskHand }) {
 }
 
 /** The block's tasks under the title: Yours, then what Claude is on. */
-export function BlockList({ rows, curKey, peek, onPeek, checked = null }: { rows: BlockRow[]; curKey: string | null; peek: string | null; onPeek: (key: string | null) => void; checked?: CheckedT | null }) {
+export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, onAdd }: { rows: BlockRow[]; curKey: string | null; peek: string | null; onPeek: (key: string | null) => void; checked?: CheckedT | null;
+  /** The picked set (Pa1Q option 2): the calendar block's id, or null for a set picked in this Focus. With onAdd, rows get × and the list gets + Add. */
+  setId?: string | null; onAdd?: () => void }) {
   // A Claude task you've called done is just done: it joins Yours as checked off and leaves Claude's count.
   const yours = rows.filter((r) => r.who !== "claude" || r.done);
   const claude = rows.filter((r) => r.who === "claude" && !r.done);
@@ -110,9 +112,17 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null }: { rows
                   : r.who === "person" && r.hand ? <HandLink hand={r.hand} task={r.task} label={r.hand.line.split(" · ")[0]} className="fb-s fb-sl" />
                     : now ? <span className="fb-s on">On it now</span>
                       : r.task.minutes ? <span className="fb-s">{r.task.minutes} min</span> : null}
+                {onAdd && !r.done && !now ? (
+                  <form action={pickSet} className="fb-inline">
+                    <input type="hidden" name="op" value="remove" /><input type="hidden" name="block" value={setId ?? ""} />
+                    <input type="hidden" name="key" value={r.task.key} /><input type="hidden" name="title" value={r.task.title} />
+                    <button type="submit" className="fb-x" aria-label={`Take ${r.task.title} out of this focus`} title="Take it out">×</button>
+                  </form>
+                ) : null}
               </div>
             );
           })}
+          {onAdd ? <button type="button" className="fb-add" onClick={onAdd}>+ Add from your list</button> : null}
         </div>
       ) : null}
       {claude.length ? (

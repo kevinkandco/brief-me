@@ -95,7 +95,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const { handFor, withSomeoneElse } = await import("@/lib/taskhand");
     const mine = (p: { key: string; title: string }) => !withSomeoneElse(handFor(hands, p.key, p.title));
     const picks = [...blockPicks, ...picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()) && mine(p))].filter((p) => !done.has(p.key) && !done.has(p.title));
-    const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll]) : { rest: [], more: 0, source: null };
+    const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll], 200) : { rest: [], more: 0, source: null };
     const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title) && mine(p)) };
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
     // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.

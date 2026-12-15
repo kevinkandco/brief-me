@@ -98,15 +98,17 @@ export function PickedChips({ rows, curKey, block, until, onAdd, onPeek }: { row
 type Filter = "all" | "yours" | "claude";
 
 /** The left edge strip, and the light list card that slides in from it. */
-export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow, block, curKey, onOwn }: {
+export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow, block, curKey }: {
   open: boolean; setOpen: (v: boolean) => void; rows: BlockRow[]; list: PickT[]; more: number; source: string | null;
-  hands: Record<string, TaskHand>; cnow: ClaudeNow | null; block: string | null; curKey: string | null; onOwn: () => void;
+  hands: Record<string, TaskHand>; cnow: ClaudeNow | null; block: string | null; curKey: string | null; onOwn?: () => void;
 }) {
   const [hover, setHover] = useState(false);
   // Rendered on the body, like the right panels, so nothing in the Focus column can sit on top of it.
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const [filter, setFilter] = useState<Filter>("all");
+  const [doneOpen, setDoneOpen] = useState(false);
+  const [newT, setNewT] = useState("");
   const hide = useRef<ReturnType<typeof setTimeout> | null>(null);
   const on = open || hover;
 
@@ -132,12 +134,18 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
   const handed = new Set(claude.map((h) => (h.title ?? "").trim().toLowerCase()));
   const inSet = new Set(rows.flatMap((r) => [r.task.key, r.task.title.toLowerCase()]));
   const restRows = list.filter((p) => !inSet.has(p.key) && !inSet.has(p.title.toLowerCase()) && !handed.has(p.title.trim().toLowerCase()));
+  const show = (f: Filter) => filter === "all" || filter === f;
   const mine = rows.filter((r) => r.who !== "claude" || r.done);
-  const count = rows.length + restRows.length + more;
+  // Finished things, yours and Claude's, leave their groups and fold into one Done line at the bottom (round 4).
+  const mineOpen = mine.filter((r) => !r.done);
+  const mineDone = show("yours") ? mine.filter((r) => r.done) : [];
+  const clLive = cl.filter((c) => c.tone !== "done");
+  const clDone = show("claude") ? cl.filter((c) => c.tone === "done") : [];
+  const doneCount = mineDone.length + clDone.length;
+  const count = rows.filter((r) => !r.done).length + restRows.length + more;
 
   const enter = () => { if (hide.current) clearTimeout(hide.current); setHover(true); };
   const leave = () => { hide.current = setTimeout(() => setHover(false), 250); };
-  const show = (f: Filter) => filter === "all" || filter === f;
 
   if (!mounted) return null;
   return createPortal(
@@ -158,27 +166,27 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
           </span>
         </div>
         <div className="lpk-body">
-          {show("yours") && rows.length > 1 ? (
+          {show("yours") && rows.length > 1 && mineOpen.length ? (
             <div className="lpk-g">
-              <div className="lpk-h set">{block ? "In this block" : "You picked"} · {rows.length}</div>
-              {mine.map((r) => {
-                const now = r.task.key === curKey && !r.done;
+              <div className="lpk-h set">{block ? "In this block" : "You picked"} · {mineOpen.length}</div>
+              {mineOpen.map((r) => {
+                const now = r.task.key === curKey;
                 return (
-                  <div key={r.task.key} className={`lpk-r${now ? " now" : ""}${r.done ? " done" : ""}`}>
-                    <i className={`lpk-d${r.done ? " ck" : now ? " full" : " set"}`} aria-hidden />
+                  <div key={r.task.key} className={`lpk-r${now ? " now" : ""}`}>
+                    <i className={`lpk-d${now ? " full" : " set"}`} aria-hidden />
                     <span className="lpk-t">{r.task.title}</span>
-                    <small>{r.done ? "done" : now ? "now" : r.who === "person" ? r.hand?.line.split(" · ")[0] : r.task.minutes ? mins(r.task.minutes) : ""}</small>
+                    <small>{now ? "now" : r.who === "person" ? r.hand?.line.split(" · ")[0] : r.task.minutes ? mins(r.task.minutes) : ""}</small>
                   </div>
                 );
               })}
             </div>
           ) : null}
-          {show("claude") && cl.length ? (
+          {show("claude") && clLive.length ? (
             <div className="lpk-g">
-              <div className="lpk-h c">Claude · {clOpen}{cl.length > clOpen ? ` + ${cl.length - clOpen} done` : ""}</div>
-              {cl.map(({ h, word, tone }) => (
+              <div className="lpk-h c">Claude · {clLive.length}</div>
+              {clLive.map(({ h, word, tone }) => (
                 <div key={h.loop_id} className={`lpk-r c t-${tone}`}>
-                  {tone === "working" ? <i className="lpk-d pulse" aria-hidden /> : tone === "done" ? <i className="lpk-d ck" aria-hidden /> : <i className="lpk-spark" aria-hidden>✦</i>}
+                  {tone === "working" ? <i className="lpk-d pulse" aria-hidden /> : <i className="lpk-spark" aria-hidden>✦</i>}
                   <HandLink hand={h} task={{ key: h.key, title: h.title!, why: null, source: null, url: null }} label={h.title!} className="lpk-t lpk-b" />
                   <small>{word}</small>
                 </div>
@@ -189,23 +197,62 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
             <div className="lpk-g">
               <div className="lpk-h">{rows.length > 1 ? "Rest of today" : "Today"} · {restRows.length + more}</div>
               {restRows.map((p) => (
-                <form key={p.key} action={pickSet} className="lpk-r add">
+                // The whole row adds the task, and so does the + Add pill (it used to be a label, so clicks on it did nothing).
+                <form key={p.key} action={pickSet} className="lpk-r add" title={`Add ${p.title} to what you're working on`}
+                  onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) e.currentTarget.requestSubmit(); }}>
                   <TaskFields t={p} block={block} op="add" />
                   <i className="lpk-d" aria-hidden />
-                  <button type="submit" className="lpk-t lpk-b" title={`Add ${p.title} to what you're working on`}>{p.title}</button>
+                  <button type="submit" className="lpk-t lpk-b">{p.title}</button>
                   <small className="lpk-m">{p.minutes ? mins(p.minutes) : ""}</small>
-                  <small className="lpk-add">+ Add</small>
+                  <button type="submit" className="lpk-add" aria-label={`Add ${p.title}`} tabIndex={-1}>+ Add</button>
                 </form>
               ))}
               {more ? <p className="lpk-more">{more} more{source ? ` in ${source.charAt(0).toUpperCase()}${source.slice(1)}` : ""}</p> : null}
             </div>
           ) : null}
           {filter === "claude" && !cl.length ? <p className="lpk-more">Nothing handed to Claude today.</p> : null}
+          {doneCount ? (
+            <div className="lpk-g lpk-done">
+              <button type="button" className="lpk-dh" aria-expanded={doneOpen} onClick={() => setDoneOpen(!doneOpen)}>
+                <svg width="10" height="10" viewBox="0 0 24 24" aria-hidden><path d={doneOpen ? "M6 9l6 6 6-6" : "M9 6l6 6-6 6"} fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <span>Done today · {doneCount}</span>
+                <small>{[clDone.length ? `${clDone.length} by Claude` : "", mineDone.length ? `${mineDone.length} by you` : ""].filter(Boolean).join(" · ")}</small>
+              </button>
+              {doneOpen ? (
+                <>
+                  {mineDone.map((r) => (
+                    <div key={r.task.key} className="lpk-r done">
+                      <i className="lpk-d ck" aria-hidden />
+                      <span className="lpk-t">{r.task.title}</span>
+                      <small>done</small>
+                    </div>
+                  ))}
+                  {clDone.map(({ h }) => (
+                    <div key={h.loop_id} className="lpk-r c t-done">
+                      <i className="lpk-d ck" aria-hidden />
+                      <HandLink hand={h} task={{ key: h.key, title: h.title!, why: null, source: null, url: null }} label={h.title!} className="lpk-t lpk-b" />
+                      <small>done</small>
+                    </div>
+                  ))}
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         {filter !== "claude" ? (
           <div className="lpk-foot">
-            <button type="button" onClick={() => { setOpen(false); setHover(false); onOwn(); }}>Write my own</button>
-            <form action={chooseWork}><input type="hidden" name="op" value="none" /><button type="submit">No task, just focus</button></form>
+            {/* Always here, outside the scroll: type a task and it joins what you're working on now. */}
+            <form action={pickSet} className="lpk-new" onSubmit={() => setTimeout(() => setNewT(""), 0)}>
+              <input type="hidden" name="op" value="add" />
+              <input type="hidden" name="block" value={block ?? ""} />
+              <span aria-hidden>+</span>
+              <input name="title" value={newT} onChange={(e) => setNewT(e.target.value)} placeholder="Add a task to this focus…" aria-label="Add a task to this focus" maxLength={200} autoComplete="off" />
+              <button type="submit" disabled={!newT.trim()} aria-label="Add">↵</button>
+            </form>
+            <div className="lpk-foot2">
+              <span>Stays in this focus</span>
+              <form action={chooseWork}><input type="hidden" name="op" value="none" /><button type="submit">No task, just focus</button></form>
+            </div>
           </div>
         ) : null}
       </div>

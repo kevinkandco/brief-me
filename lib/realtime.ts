@@ -184,6 +184,18 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
   }
   if (verdict?.otp) return fileOtp(item, { code: verdict.otp === "link" || verdict.otp === "reset" ? null : verdict.otp, service: verdict.counterparty || senderName(item.from), kind: verdict.otp === "link" ? "link" : verdict.otp === "reset" ? "reset" : "code" });
   const v = verdict ?? unsortedVerdict(item);
+  // A conversation Kevin answered from Brief Me in the last 20 minutes (lib/livereply.ts).
+  const lr = await import("./livereply");
+  const warm = await lr.warmLoop(item.dedupeKey).catch(() => null);
+  let move: Awaited<ReturnType<typeof lr.checkMove>> = null;
+  let moveTried = false;
+  // "Cool, Tuesday works" can read as small talk to the sorter. In a live conversation, check for a settled
+  // meeting first: if there is one, it's Kevin's next step, not noise.
+  if (warm && (v.bucket === "noise" || v.bucket === "fyi")) {
+    moveTried = true;
+    move = await lr.checkMove(warm.id, item);
+    if (move) { v.bucket = "today"; v.kind = "you_owe"; v.clear = null; }
+  }
   await remember(item, v).catch((e) => console.error("remember", (e as Error).message));
   // Kevin said keep this sender out and archive them: noise, and clearable even if the model wouldn't clear it.
   if (item.provider === "gmail" && verdict && archiveSenders(await getProfile()).has(bareFrom(item.from)) && !["now", "today"].includes(v.bucket)) {
@@ -221,11 +233,24 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
             ${item.provider}, ${item.sourceUrl}, ${urgency}, ${status}, ${db.json(item.account ? { account: item.account } : {})})
     on conflict (user_id, dedupe_key) do update set
       title = excluded.title, why = excluded.why, summary = excluded.summary, urgency = excluded.urgency,
-      context = coalesce(loops.context, '{}'::jsonb) || excluded.context,
-      status = case when loops.status in ('closed','dropped','snoozed') then 'open' else loops.status end,
+      kind = case when loops.status in ('waiting','closed','dropped','snoozed') then excluded.kind else loops.kind end,
+      -- A sent reply on a waiting item isn't a draft anymore: don't offer it again once they answer.
+      draft_text = case when loops.status = 'waiting' and excluded.status = 'open' then null else loops.draft_text end,
+      context = (case when loops.status = 'waiting' and excluded.status = 'open'
+                  then coalesce(loops.context, '{}'::jsonb) - 'draft_save' - 'draft_request' - 'slack_post' - 'slack_post_error' - 'comment_post' - 'comment_post_error'
+                  else coalesce(loops.context, '{}'::jsonb) end) || excluded.context,
+      -- They answered: whatever was waiting on them comes back to Needs you.
+      status = case when loops.status in ('closed','dropped','snoozed') then excluded.status
+                    when loops.status = 'waiting' and excluded.status = 'open' then 'open'
+                    else loops.status end,
       last_seen_at = now()
     returning id`;
   await db`update seen_messages set bucket = ${v.bucket}, loop_id = ${loop.id} where user_id = ${USER_ID} and provider = ${item.provider} and msg_id = ${item.msgId}`;
+
+  // A meeting they just settled ("Tuesday works"): propose the move on the item. Nothing changes until Kevin taps.
+  if (!moveTried && lr.mightMove(!!warm, verdict)) move = await lr.checkMove(loop.id, item);
+  else if (move) await db`update loops set title = ${move.headline} where id = ${loop.id}`;
+  if (warm) await lr.liveReply(loop.id, item, move).catch((e) => console.error("liveReply", (e as Error).message));
 
   // Escalate to the batched judge (lib/judge.ts): anything that might be now or today, anyone who matters,
   // anything the sorter wasn't sure of, and anything it couldn't sort at all.

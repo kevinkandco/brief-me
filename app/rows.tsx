@@ -8,6 +8,7 @@ import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { MailComposer } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
+import { MoveCard, type MoveCtx } from "./movecard";
 import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { handoffHintsAction, setItemGoal } from "./actions";
@@ -67,7 +68,11 @@ export type RowItem = {
     /** The decision card option Kevin picked in Brief Me, on its way to the thread. */
     card_choice?: string; card_choice_q?: string;
     /** A decision card in a Claude project thread that is still waiting on Kevin. */
-    card?: { question?: string; options?: { label?: string; consequence?: string }[]; recommended?: number; asked_at?: string } } | null;
+    card?: { question?: string; options?: { label?: string; consequence?: string }[]; recommended?: number; asked_at?: string };
+    /** Their answer came in while Kevin was mid-conversation (lib/livereply.ts), and Kevin's own last post. */
+    live_reply?: { at?: string; from?: string; text?: string; held?: boolean }; slack_ts?: string; sent_at?: string;
+    /** A meeting this conversation just settled a new day for (lib/meetmove.ts). */
+    move?: MoveCtx } | null;
   /** Work handed to an agent for this item, and where it stands. */
   dispatch?: {
     id: string; status: string; agent: string; result: string | null; result_url: string | null; user_part: string | null; session_url: string | null; started_by: string;
@@ -85,6 +90,13 @@ const dayTime = (iso?: string) => {
   const day = key(d) === today ? "Today" : key(d) === tmr ? "Tomorrow" : d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: tz });
   return `${day} ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: tz })}`;
 };
+/** "just now" / "4 min ago" while their answer to Kevin's reply is fresh (30 minutes), else null. */
+function justReplied(it: RowItem): string | null {
+  const at = it.context?.live_reply?.at;
+  if (!at) return null;
+  const m = Math.floor((Date.now() - new Date(at).getTime()) / 60_000);
+  return m < 0 || m >= 30 ? null : m < 2 ? "just now" : `${m} min ago`;
+}
 /** One line saying what kind of look-ahead this is: a meeting to prep, a clash, or something Kevin said he'd do. */
 function aheadTag(it: RowItem): string | null {
   const c = it.context;
@@ -1037,6 +1049,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const sentOnce = useRef<Set<string>>(new Set());
   // Reply or Reply all, per item (email only). Plain Reply unless Kevin picks Reply all.
   const [replyAll, setReplyAll] = useState<Record<string, boolean>>({});
+  const [askText, setAskText] = useState<Record<string, string>>({});
   const [slackInfo, setSlackInfo] = useState<Record<string, { dm: boolean; channelName: string | null }>>({});
   const [target, setTarget] = useState<{ id: string; to?: string; toAll?: string; cc?: string[] } | null>(null);
   const fire = (it: RowItem, to: string, all: boolean) => {
@@ -1336,7 +1349,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         openHref={it.source_url}
         openLabel={openLabel(it)}
         footer={slacking ? (
-          <SlackComposer key={it.id} loopId={it.id} draft={it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
+          <SlackComposer key={it.id} loopId={it.id} draft={askText[it.id] ?? it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
             onClose={() => setReplying(null)} onSent={sent} />
         ) : composing ? (
           <MailComposer
@@ -1417,7 +1430,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         ) : null}
         {chipFor(it) && !it.draft_text ? <p className="ip-note" data-delivering={delivering(it) || undefined}>{chipFor(it)}</p> : null}
         <PanelEmail it={it} />
-        {it.source === "slack" ? <SlackConvo loopId={it.id} onDone={() => act(it, "done")} onInfo={(i) => setSlackInfo((s) => ({ ...s, [it.id]: i }))} /> : null}
+        {it.source === "slack" ? <SlackConvo key={`${it.id}|${it.context?.live_reply?.at ?? ""}`} loopId={it.id} since={justReplied(it) ? it.context?.slack_ts : undefined} onDone={() => act(it, "done")} onInfo={(i) => setSlackInfo((s) => ({ ...s, [it.id]: i }))} /> : null}
+        {it.context?.move ? <MoveCard key={`${it.id}|move`} loopId={it.id} move={it.context.move} slack={it.source === "slack"} onAsk={it.source === "slack" ? (text) => { setAskText((a) => ({ ...a, [it.id]: text })); setReplying(it.id); } : undefined} /> : null}
         <Linked it={it} />
       </ItemPanel>
     );
@@ -1439,7 +1453,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             <div className="body">
               <button className="head" data-k="open" onClick={() => { setOpen(isOpen ? null : it.id); setMenu(null); setReplying(null); }} aria-haspopup="dialog" aria-expanded={isOpen}>
                 <span className="t">{it.badge === "new" || it.badge === "updated" ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
-                <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>
+                {justReplied(it) ? <span className="when live">replied {justReplied(it)}</span> : <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>}
               </button>
               {brief && aheadTag(it) ? <p className={`ahead-tag ${it.context?.ahead}`}>{aheadTag(it)}</p> : null}
               {brief && it.change ? <p className="chg">{it.change}</p> : null}

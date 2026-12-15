@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { postSlack, slackPeople, slackReact, slackThread } from "./actions";
 import { PanelSection } from "./itempanel";
@@ -22,7 +22,7 @@ const time = (ts: string) => new Date(Number(ts) * 1000).toLocaleTimeString("en-
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
 /** The conversation, read in place. onDone runs when Kevin's ✅ should clear the item. */
-export function SlackConvo({ loopId, onDone, onInfo }: { loopId: string; onDone: () => void; onInfo?: (i: { dm: boolean; channelName: string | null }) => void }) {
+export function SlackConvo({ loopId, onDone, onInfo, since }: { loopId: string; onDone: () => void; onInfo?: (i: { dm: boolean; channelName: string | null }) => void; since?: string }) {
   const [t, setT] = useState<Thread | null | undefined>(undefined);
   const [err, setErr] = useState<{ error: string; missing?: string[] } | null>(null);
   const [view, setView] = useState<Msg["files"][number] | null>(null);
@@ -62,8 +62,11 @@ export function SlackConvo({ loopId, onDone, onInfo }: { loopId: string; onDone:
     <PanelSection label={t.dm ? "In your DM" : t.channelName ? `#${t.channelName} · thread` : "In Slack"} rule>
       {earlier ? <p className="ip-note">{earlier}</p> : null}
       <div className="sl">
-        {t.msgs.map((m) => (
-          <div key={m.ts} className="sl-m">
+        {t.msgs.map((m, i) => (
+          <Fragment key={m.ts}>
+          {/* Their answer that came in while Kevin was in the conversation (Paper Pa1R A): a quiet "Just now" rule. */}
+          {since && !m.mine && Number(m.ts) > Number(since) && !t.msgs.slice(0, i).some((x) => !x.mine && Number(x.ts) > Number(since)) ? <div className="sl-new">Just now</div> : null}
+          <div className="sl-m">
             {m.image ? <img className="sl-av" src={m.image} alt="" /> : <span className="sl-av">{initials(m.name)}</span>}
             <div className="sl-b">
               <div className="sl-h"><b>{m.name}</b><small>{time(m.ts)}{m.edited ? " · edited" : ""}</small></div>
@@ -91,6 +94,7 @@ export function SlackConvo({ loopId, onDone, onInfo }: { loopId: string; onDone:
               {plus === m.ts ? <div className="sl-more">{MORE.map(([n, g]) => <button key={n} type="button" onClick={() => toggle(m, n, g)}>{g}</button>)}</div> : null}
             </div>
           </div>
+          </Fragment>
         ))}
       </div>
       {err && t ? <p className="ip-note">{err.error}</p> : null}

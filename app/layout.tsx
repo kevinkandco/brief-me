@@ -10,6 +10,7 @@ import { PersonHost } from "./person";
 import { DelegateHost } from "./delegatehost";
 import { Suspense } from "react";
 import { AudioHost } from "./nowplaying";
+import { LiveReplies } from "./livereplies";
 
 export const metadata: Metadata = {
   title: "Brief Me",
@@ -32,7 +33,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
       </head>
-      <body><AudioHost><Suspense fallback={null}><NavProgress /></Suspense>{children}<AutoBrief /><LiveData /><Suspense fallback={null}><Keys /></Suspense><PersonHost /><DelegateHost /></AudioHost></body>
+      <body><AudioHost><Suspense fallback={null}><NavProgress /></Suspense>{children}<AutoBrief /><LiveData /><Suspense fallback={null}><Keys /></Suspense><PersonHost /><DelegateHost /><LiveReplies /></AudioHost></body>
     </html>
   );
 }

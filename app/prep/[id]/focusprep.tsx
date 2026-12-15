@@ -21,7 +21,9 @@ export function FocusPrep({ p, lead }: { p: Prep; lead: number }) {
   const [, setPlaying] = useState(false);
   const left = new Date(p.start_at).getTime() - now;
   const b = p.brief;
-  const bring = [...(b.bring_up ?? []).map((x) => x.text), ...(b.mine ?? [])].slice(0, 3);
+  // With the Clarify-style prep: how to open and what to bring; older preps: the bring-up lines.
+  const bring = (b.open_with || b.bring ? [b.open_with, b.bring ? `Bring ${b.bring.replace(/^bring:?\s*/i, "")}` : null].filter((x): x is string => !!x)
+    : [...(b.bring_up ?? []).map((x) => x.text), ...(b.mine ?? [])]).slice(0, 3);
   const heads = [...(b.heads_up ?? []).map((x) => x.text), ...(b.people ?? []).filter((x) => x.heads_up).map((x) => `${x.name.split(/\s+/)[0]}: ${x.heads_up}`)].slice(0, 1);
   return (
     <div className="guard m-focus">

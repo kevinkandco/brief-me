@@ -121,3 +121,17 @@ html[data-theme=dark] .pp-pill{background:#fff;color:#0A0A0B}
 .pp-pg{display:flex;flex-direction:column;gap:26px;padding-bottom:84px}
 .pp-pg .ip-title{font-size:28px;line-height:34px}
 .pp-sticky{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;align-items:center;gap:10px;padding:12px max(16px,calc((100vw - 560px)/2)) calc(12px + env(safe-area-inset-bottom));background:var(--bg);border-top:1px solid var(--line)}
+
+/* Clarify-style prep (Dec 15): framing lede, specific sections with bold lead-ins, how to open, previous meeting */
+.pp-lede{margin:0;font-size:15px;line-height:23px;color:var(--ink)}
+.pp-items{margin:0;padding:0 0 0 18px;display:flex;flex-direction:column;gap:8px}
+.pp-items li{font-size:14px;line-height:21px;color:var(--sub)}
+.pp-items li::marker{color:var(--faint)}
+.pp-items b{font-weight:600;color:var(--ink)}
+.pp-unknown{margin-top:8px}
+.pp-howto{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:12px;background:var(--mint2)}
+.pp-howto p{margin:0;font-size:14px;line-height:21px;color:var(--ink)}
+.pp-howto span{display:block;font:500 10px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--green);margin-bottom:2px}
+.pp-prev{margin:0;font-size:13px}
+.pp-prev a{color:var(--mute);text-decoration:none}
+.pp-prev a:hover{color:var(--ink)}

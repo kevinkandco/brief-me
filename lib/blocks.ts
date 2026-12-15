@@ -446,6 +446,20 @@ export async function setBlockTasks(id: string, keys: string[]) {
   return { ok: true as const };
 }
 
+/** Add one task to a block (Focus: + Add from the list). Same storage as setBlockTasks. */
+export async function addBlockTask(id: string, task: BlockTask) {
+  const r = await oneBlock(id);
+  if (!r) return { ok: false as const, error: "That block is gone" };
+  const have = tasksOf(r);
+  if (have.some((t) => t.key === task.key || t.title === task.title)) return { ok: true as const };
+  const tasks = [...have, task].slice(0, 12);
+  const title = tasks.length > 1 ? `${tasks[0].title.slice(0, 120)} +${tasks.length - 1}` : tasks[0]?.title ?? null;
+  const task_key = tasks.length > 1 ? JSON.stringify(tasks) : tasks[0]?.key ?? null;
+  await sql()`update blocks set title = ${title}, task_key = ${task_key}, task_url = ${tasks[0]?.url ?? null} where id = ${id}`;
+  if (title !== r.title && r.mode === "focus") await patchEvents(r, { summary: label("focus", title) });
+  return { ok: true as const };
+}
+
 /** End now on a running block: it ends here and on the calendar. The caller turns the mode off. */
 export async function endBlockNow(id: string) {
   const r = await oneBlock(id);

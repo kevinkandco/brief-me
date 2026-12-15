@@ -733,6 +733,43 @@ export async function chooseWork(formData: FormData) {
   revalidatePath("/");
 }
 
+/**
+ * Focus (Paper Pa1Q): add a task to the set you're working on, or drop one. In a calendar block the block's own task
+ * list changes; otherwise the set lives on this Focus session. Nothing picked yet: the task you add becomes what you're on.
+ */
+export async function pickSet(formData: FormData) {
+  const { getWorking, setPicked, setWorking } = await import("@/lib/modes");
+  const op = String(formData.get("op") ?? "add");
+  const block = String(formData.get("block") ?? "") || null;
+  const num = (v: FormDataEntryValue | null) => { const n = Number(v ?? ""); return Number.isFinite(n) && n > 0 ? n : null; };
+  const task = {
+    key: String(formData.get("key") ?? ""), title: String(formData.get("title") ?? "").trim().slice(0, 200),
+    url: String(formData.get("url") ?? "") || null, source: String(formData.get("source") ?? "") || null, minutes: num(formData.get("minutes")),
+  };
+  if (!task.title) return;
+  if (!task.key) task.key = `own:${task.title}`;
+  if (block) {
+    const b = await import("@/lib/blocks");
+    if (op === "remove") {
+      const held = (await b.heldToday().catch(() => [])).find((h) => h.id === block);
+      if (held) await b.setBlockTasks(block, held.tasks.map((t) => t.key).filter((k) => k !== task.key));
+    } else await b.addBlockTask(block, task);
+  } else {
+    const w = await getWorking();
+    if (op === "add" && (!w?.title || w.none)) {
+      await setWorking({ title: task.title, key: task.key, source: task.source, url: task.url });
+      await setPicked([task]);
+    } else {
+      const cur = w?.title && !w.none ? { key: w.key || `own:${w.title}`, title: w.title, url: w.url ?? null, source: w.source ?? null, minutes: num(formData.get("curMinutes")) } : null;
+      const now = w?.picked?.length ? w.picked : cur ? [cur] : [];
+      const next = op === "remove" ? now.filter((t) => t.key !== task.key && t.title !== task.title)
+        : now.some((t) => t.key === task.key || t.title === task.title) ? now : [...now, task].slice(0, 12);
+      await setPicked(next);
+    }
+  }
+  revalidatePath("/");
+}
+
 /** Away: turn "Suggest something small" on or off. Remembered for next time. */
 export async function toggleSuggestSmall(formData: FormData) {
   const { setSuggestSmall } = await import("@/lib/modes");

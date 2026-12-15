@@ -89,7 +89,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
         {asking
           ? <div className={`g-timer g-tf t-${mode} tu-over`}><span>Focus · block ended {new Date(askedAt!).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })}</span><b>0:00</b></div>
           : <div className={`g-timer g-tf t-${mode}`}><span>{timerLabel}</span><b>{timer}</b></div>}
-        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} />
+        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} until={until} />
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}

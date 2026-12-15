@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { chooseWork, setMode } from "./actions";
 import { HandOffMenu, TaskHandLine } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
-import { BlockList, HandLink, TakeBack, blockRows, claudeState, type BlockT } from "./focusblock";
+import { HandLink, TakeBack, blockRows, claudeState, type BlockRow, type BlockT } from "./focusblock";
+import { ListPeek, PickedChips } from "./listpeek";
 import { ClaudeInPlace } from "./claudenow";
 import { FocusContext } from "./focusctx";
 import type { ClaudeNow } from "@/lib/claudeline";
@@ -37,10 +38,10 @@ const Check = () => (
 
 /**
  * Focus: one task at a time, big, with quiet arrows outside it to flip through your picks and the rest of
- * today's list. No start button: whatever is showing is what you're on. "Something else" opens the whole
- * list (picks first), plus "Write my own" and "No task, just focus".
+ * today's list. No start button: whatever is showing is what you're on. "Your list" (or L) opens the whole list on
+ * the left (Paper Pa1Q); the chips under the title are the set you picked for this stretch, + Add brings in more.
  */
-export function FocusTask({ picks, rest, working, owns = [], checked = null, hands = {}, block = null, cnow = null }: { picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null; hands?: Record<string, TaskHand>; block?: BlockT | null; cnow?: ClaudeNow | null }) {
+export function FocusTask({ picks, rest, working, owns = [], checked = null, hands = {}, block = null, cnow = null, until = null }: { picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null; hands?: Record<string, TaskHand>; block?: BlockT | null; cnow?: ClaudeNow | null; until?: string | null }) {
   // Tasks you typed come first and stay until you mark them done.
   const mine: PickT[] = owns.map((t) => ({ key: `own:${t}`, title: t, why: null, source: null, url: null, own: true }));
   // A focus block with several tasks (Paper Pa1D): its tasks are what this focus is about. The ones Claude (or a person)
@@ -59,7 +60,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const gone = !!block && !!working?.title && rows.some((r) => (r.task.key === working.key || r.task.title === working.title) && (r.done || r.who !== "you"));
   const kept = working?.title && !gone ? list.findIndex((p) => (working.key && p.key === working.key) || p.title === working.title) : -1;
   const [local, setLocal] = useState(0);
-  const [open, setOpen] = useState(false);
+  const [lp, setLp] = useState(false);
   const [own, setOwn] = useState(false);
   const [peek, setPeek] = useState<string | null>(null);
   const saved = !!working?.title && !gone; // you chose it (from the list, an arrow or your own words)
@@ -114,12 +115,15 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
     const loops = new Set(rows.map((r) => r.hand?.loop_id).filter(Boolean));
     return { needs: cnow.needs.filter((x) => !x.loop_id || !loops.has(x.loop_id)), moving: cnow.moving.filter((x) => !x.loop_id || !loops.has(x.loop_id)), done: cnow.done };
   })() : null;
-  const tail = block ? (
+  // The set you're working on: the block's tasks, or just the one you're on until you add more.
+  const chipRows: BlockRow[] = block ? rows : cur && title && !working?.none ? [{ task: cur, who: "you", done: false, hand: null, ask: null }] : [];
+  const chips = title && !working?.none && !own ? <PickedChips rows={chipRows} curKey={cur?.key ?? null} block={block?.id ?? null} until={until} onAdd={() => setLp(true)} onPeek={setPeek} /> : null;
+  const tail = (
     <>
-      <BlockList rows={rows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} checked={checked && recent ? checked : null} />
       {outside && outside.needs.length + outside.moving.length > 0 ? <ClaudeInPlace now={outside} where="focus" outside /> : null}
+      <ListPeek open={lp} setOpen={setLp} rows={chipRows} list={list} more={rest.more} source={rest.source} hands={hands} cnow={cnow} block={block?.id ?? null} curKey={cur?.key ?? null} onOwn={() => setOwn(true)} />
     </>
-  ) : null;
+  );
 
   // B: one of Claude's block tasks, opened from the list. It says Claude has it, and how to see it, take it back or go back.
   if (peekRow?.hand) {
@@ -156,12 +160,11 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
           <p>{say}</p>
           <div className="fb-acts">
             {ready[0]?.hand ? <HandLink hand={ready[0].hand} task={ready[0].task} label={ready.length === 1 ? "Read it ›" : `Read the ${ready.length} drafts ›`} /> : null}
-            <button type="button" className="fp-link" aria-expanded={open} onClick={() => setOpen(!open)}>Something else</button>
+            <button type="button" className="fp-link" aria-expanded={lp} onClick={() => setLp(true)}>Your list</button>
             <form action={setMode} className="fb-inline"><input type="hidden" name="mode" value="" /><button type="submit" className="fp-link q">End focus early</button></form>
           </div>
         </div>
-        {checked && recent && !open && !inBlock.has(checked.title.toLowerCase()) ? <CheckedLine checked={checked} tool={tool} /> : null}
-        {open ? <AllList list={list} i={-1} more={rest.more} source={rest.source} onPick={() => setOpen(false)} onOwn={() => { setOwn(true); setOpen(false); }} /> : null}
+        {checked && recent && !inBlock.has(checked.title.toLowerCase()) ? <CheckedLine checked={checked} tool={tool} /> : null}
         {own ? <OwnForm cancel={() => setOwn(false)} /> : null}
         {tail}
       </div>
@@ -190,14 +193,14 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
           ) : null}
           {meta.filter(Boolean).map((m, k) => <span key={k}>{m}</span>)}
           {handTask && !hand ? <HandOffMenu task={handTask} /> : null}
-          <button type="button" className="fp-link" aria-expanded={open} onClick={() => setOpen(!open)}><span className="fp-u">{working?.none ? "Pick something" : "Something else"}</span></button>
+          <button type="button" className="fp-link" aria-expanded={lp} onClick={() => setLp(true)}><span className="fp-u">{working?.none ? "Pick something" : "Your list"}</span></button>
         </div>
       ) : null}
-      {title && !working?.none && !open && !own && !hand ? <FocusContext taskKey={cur?.key ?? working?.key ?? null} title={title} /> : null}
-      {hand && handTask && !open && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
-      {checked && recent && !open && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} tool={tool} /> : null}
+      {chips}
+      {title && !working?.none && !own && !hand ? <FocusContext taskKey={cur?.key ?? working?.key ?? null} title={title} /> : null}
+      {hand && handTask && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
+      {checked && recent && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} tool={tool} /> : null}
       {own || (!title && !working?.none) ? <OwnForm cancel={title ? () => setOwn(false) : null} /> : null}
-      {open && !own ? <AllList list={list} i={i} more={rest.more} source={rest.source} onPick={() => setOpen(false)} onOwn={() => { setOwn(true); setOpen(false); }} /> : null}
       {tail}
     </div>
   );
@@ -235,27 +238,6 @@ function OwnForm({ cancel }: { cancel: (() => void) | null }) {
         {cancel ? <button type="button" className="fp-link" onClick={cancel}>Cancel</button> : <button type="submit" name="op" value="none" formNoValidate className="fp-link">No task, just focus</button>}
       </div>
     </form>
-  );
-}
-
-/** Something else: your picks, then the rest of today, then Write my own / No task. */
-function AllList({ list, i, more, source, onPick, onOwn }: { list: (PickT & { pick?: boolean })[]; i: number; more: number; source: string | null; onPick: () => void; onOwn: () => void }) {
-  return (
-    <div className="ft-list" role="menu">
-      {list.map((p, k) => (
-        <form action={chooseWork} key={p.key} onSubmit={onPick}>
-          <input type="hidden" name="op" value="pick" /><Hidden p={p} />
-          <button type="submit" role="menuitem" className={k === i ? "on" : ""}>
-            <span>{p.title}</span>{p.pick ? <em>Pick</em> : p.minutes ? <small>{p.minutes}m</small> : null}
-          </button>
-        </form>
-      ))}
-      {more ? <div className="ft-more">{more} more from today{source ? ` in ${source}` : ""}</div> : null}
-      <div className="ft-alt">
-        <button type="button" className="fp-link" onClick={onOwn}>Write my own</button>
-        <form action={chooseWork}><input type="hidden" name="op" value="none" /><button type="submit" className="fp-link">No task, just focus</button></form>
-      </div>
-    </div>
   );
 }
 

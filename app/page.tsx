@@ -87,7 +87,9 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const done = new Set(working?.done ?? []);
     // A block with several tasks: they lead the list, in the order you picked them, so ‹ › steps through them.
     const blockNow = m === "focus" ? (await heldToday().catch(() => [])).find((h) => h.tasks.length > 1 && new Date(h.start).getTime() <= Date.now() && new Date(h.end).getTime() > Date.now()) : undefined;
-    const blockPicks = (blockNow?.tasks ?? []).map((t) => ({ key: t.key, title: t.title, why: null, source: t.source, url: t.url, minutes: t.minutes }));
+    // No calendar block: the set you picked in this Focus (Paper Pa1Q) works the same way once it has two or more.
+    const setTasks = blockNow?.tasks ?? ((working?.picked?.length ?? 0) > 1 ? working!.picked! : []);
+    const blockPicks = setTasks.map((t) => ({ key: t.key, title: t.title, why: null, source: t.source, url: t.url, minutes: t.minutes }));
     const inBlock = new Set(blockPicks.flatMap((p) => [p.key, p.title.toLowerCase()]));
     const picks = [...blockPicks, ...picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()))].filter((p) => !done.has(p.key) && !done.has(p.title));
     const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll]) : { rest: [], more: 0, source: null };
@@ -99,7 +101,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={blockNow ? { tasks: blockPicks, done: [...done] } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={blockPicks.length > 1 ? { tasks: blockPicks, done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { chooseWork, setMode } from "./actions";
 import { HandOffMenu, TaskHandLine } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
-import { HandLink, TakeBack, blockRows, claudeState, type BlockRow, type BlockT } from "./focusblock";
+import { BlockList, HandLink, TakeBack, blockRows, claudeState, type BlockRow, type BlockT } from "./focusblock";
 import { ListPeek, PickedChips } from "./listpeek";
 import { ClaudeInPlace } from "./claudenow";
 import { FocusContext } from "./focusctx";
@@ -94,9 +94,10 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const tool = checked ? checked.source.charAt(0).toUpperCase() + checked.source.slice(1) : "";
   const recent = checked && (checked.state === "failed" || checked.state === "pending" || Date.now() - new Date(checked.at).getTime() < 10 * 60_000);
   const yoursN = rows.filter((r) => r.who === "you").length;
-  const blockLabel = `This block · ${rows.length} things · ${yoursN === 0 ? "Claude has them all" : `${yoursN} ${yoursN === 1 ? "is" : "are"} yours`}`;
-  const label = peekRow ? `This block · ${rows.indexOf(peekRow) + 1} of ${rows.length} · Claude has this one`
-    : blockDone ? `This block · ${rows.length} things · ${yoursN ? "yours are done" : "all with Claude"}`
+  const word = block?.id ? "This block" : "This focus";
+  const blockLabel = `${word} · ${rows.length} things · ${yoursN === 0 ? "Claude has them all" : `${yoursN} ${yoursN === 1 ? "is" : "are"} yours`}`;
+  const label = peekRow ? `${word} · ${rows.indexOf(peekRow) + 1} of ${rows.length} · Claude has this one`
+    : blockDone ? `${word} · ${rows.length} things · ${yoursN ? "yours are done" : "all with Claude"}`
     : block && (curInBlock || cur?.own) && !working?.none ? blockLabel
     : block && saved ? `Something else · your block has ${rows.length} things`
     : working?.none ? "No task, just focus" : saved ? "You're working on" : total ? `What's first?${total > 1 ? ` · ${i + 1} of ${total}` : ""}` : "What are you working on?";
@@ -117,7 +118,11 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   })() : null;
   // The set you're working on: the block's tasks, or just the one you're on until you add more.
   const chipRows: BlockRow[] = block ? rows : cur && title && !working?.none ? [{ task: cur, who: "you", done: false, hand: null, ask: null }] : [];
-  const chips = title && !working?.none && !own ? <PickedChips rows={chipRows} curKey={cur?.key ?? null} block={block?.id ?? null} until={until} onAdd={() => setLp(true)} onPeek={setPeek} /> : null;
+  // Two or more in the set: the Dec 11 list under the title (Yours, then Claude is on N), Kevin's pick of the options.
+  // Just the one you're on: a chip and + Add, so adding more is one tap.
+  const setList = chipRows.length > 1;
+  const chips = title && !working?.none && !own && !setList ? <PickedChips rows={chipRows} curKey={cur?.key ?? null} block={block?.id ?? null} until={until} onAdd={() => setLp(true)} onPeek={setPeek} /> : null;
+  const setListEl = setList ? <BlockList rows={chipRows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} checked={checked && recent ? checked : null} setId={block?.id ?? null} onAdd={() => setLp(true)} /> : null;
   const tail = (
     <>
       {outside && outside.needs.length + outside.moving.length > 0 ? <ClaudeInPlace now={outside} where="focus" outside /> : null}
@@ -140,6 +145,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
             <button type="button" className="fb-back" onClick={() => setPeek(null)}>{firstYours ? `Back to ${firstYours.title.length > 32 ? `${firstYours.title.slice(0, 31)}…` : firstYours.title} ›` : "Back ›"}</button>
           </div>
         </div>
+        {setListEl}
         {tail}
       </div>
     );
@@ -155,7 +161,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
     return (
       <div className="ft">
         <div className="ft-label">{label}</div>
-        <div className="ft-row"><span className="ft-arrow off" aria-hidden /><h1>{yoursN ? (claudeRows.length ? "Your part of this block is done" : "Everything in this block is done") : "Claude has this whole block"}</h1><span className="ft-arrow off" aria-hidden /></div>
+        <div className="ft-row"><span className="ft-arrow off" aria-hidden /><h1>{yoursN ? (claudeRows.length ? `Your part of ${word.toLowerCase()} is done` : `Everything in ${word.toLowerCase()} is done`) : `Claude has ${word === "This block" ? "this whole block" : "all of this"}`}</h1><span className="ft-arrow off" aria-hidden /></div>
         <div className="fb-say">
           <p>{say}</p>
           <div className="fb-acts">
@@ -164,6 +170,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
             <form action={setMode} className="fb-inline"><input type="hidden" name="mode" value="" /><button type="submit" className="fp-link q">End focus early</button></form>
           </div>
         </div>
+        {setListEl}
         {checked && recent && !inBlock.has(checked.title.toLowerCase()) ? <CheckedLine checked={checked} tool={tool} /> : null}
         {own ? <OwnForm cancel={() => setOwn(false)} /> : null}
         {tail}
@@ -197,6 +204,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
         </div>
       ) : null}
       {chips}
+      {!own ? setListEl : null}
       {title && !working?.none && !own && !hand ? <FocusContext taskKey={cur?.key ?? working?.key ?? null} title={title} /> : null}
       {hand && handTask && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
       {checked && recent && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} tool={tool} /> : null}

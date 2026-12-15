@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ItemPanel, PanelFacts, PanelSection } from "./itempanel";
 import { DelegatePanel } from "./delegate";
-import { AskPrep, PrepBody, PrepListen, listenMin, prepState } from "./prep";
+import { AskPrep, PrepBody, PrepListen, builtWhen, listenMin, prepState } from "./prep";
 import type { EvDetail } from "@/lib/calendar";
 import type { Prep } from "@/lib/prep";
 import "./eventpanel.css";
@@ -191,7 +191,7 @@ export function EventPanel({ ev, prep, onClose, nav }: { ev: PanelEvent; prep: P
       ]} />
       {p ? (
         <>
-          {st !== "started" || ready ? <div className="ev-prep-h"><span>Meeting prep</span>{ready ? <span className="ev-ok">Ready {new Date(p.built_at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(":00", "")}</span> : null}</div> : null}
+          {st !== "started" || ready ? <div className="ev-prep-h"><span>Meeting prep</span>{ready ? <span className="ev-ok">Ready {builtWhen(p.built_at, now)}</span> : null}</div> : null}
           <PrepBody p={p} />
           {ready ? <AskPrep id={p.id} onPrep={setP} /> : null}
         </>

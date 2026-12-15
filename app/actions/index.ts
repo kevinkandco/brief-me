@@ -1276,3 +1276,33 @@ export async function notionAddComment(a: { pageId: string; blockId?: string | n
     return { ok: false as const, error: /\b403\b/.test(m) ? "Notion didn't let Brief Me comment. Turn on Insert comments for the Brief Me integration." : plainError(e) };
   }
 }
+
+// ---- Live replies + moving a meeting (Paper Pa1R, Dec 15) ------------------------------------------------
+
+/** The app's poll: answers that came in live since `since` (ms), and whether Kevin is heads-down. Also says the app is on screen. */
+export async function liveReplies(since: number) {
+  try { const { liveSince } = await import("@/lib/livereply"); return await liveSince(since); } catch { return { held: false, items: [] }; }
+}
+
+/** Move it: changes the calendar only now, on Kevin's tap. Optionally posts his one-line reply. */
+export async function moveMeetingNow(loopId: string, startIso: string | null, reply: string | null) {
+  try {
+    const { moveMeeting } = await import("@/lib/meetmove");
+    const r = await moveMeeting(loopId, startIso, reply);
+    revalidatePath("/"); revalidatePath("/needs"); revalidatePath("/calendar");
+    return r;
+  } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+export async function undoMeetingMove(loopId: string) {
+  try {
+    const { undoMove } = await import("@/lib/meetmove");
+    const r = await undoMove(loopId);
+    revalidatePath("/"); revalidatePath("/needs"); revalidatePath("/calendar");
+    return r;
+  } catch (e) { return { ok: false, error: plainError(e) }; }
+}
+
+export async function dropMeetingMove(loopId: string) {
+  try { const { dropMove } = await import("@/lib/meetmove"); const r = await dropMove(loopId); revalidatePath("/needs"); return r; } catch { return { ok: false }; }
+}

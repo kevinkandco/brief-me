@@ -1,6 +1,7 @@
 import { after, NextResponse, type NextRequest } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { handleIncoming } from "@/lib/realtime";
+import { dmConversationKey } from "@/lib/livereply";
 
 export const dynamic = "force-dynamic";
 
@@ -50,10 +51,13 @@ export async function POST(req: NextRequest) {
       after(async () => {
         try {
           const name = (await slackName(msg.user)) ?? `Slack user ${msg.user}`;
+          // A DM has no threads: a message from the same person within a day joins the open item (lib/livereply.ts).
+          const key = `slack:${msg.channel}:${msg.threadTs}`;
+          const dedupeKey = direct && !e.thread_ts ? await dmConversationKey(msg.channel, key) : key;
           await handleIncoming({
             provider: "slack",
             msgId: `${msg.channel}:${msg.ts}`,
-            dedupeKey: `slack:${msg.channel}:${msg.threadTs}`,
+            dedupeKey,
             from: `${name}${direct ? " (DM)" : " (mention)"}`,
             text: msg.text,
             sourceUrl: msg.team ? `https://app.slack.com/client/${msg.team}/${msg.channel}` : null,

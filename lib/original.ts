@@ -47,7 +47,7 @@ function collect(p: Part | undefined, out: { plain: string[]; html: string[] }) 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
 const decode = (s: string) => s.replace(/&(#?\w+);/g, (m, e) => ENTITIES[e] ?? (e.startsWith("#") ? String.fromCharCode(Number(e.slice(1))) : m));
 
-function htmlToText(html: string) {
+export function htmlToText(html: string) {
   return decode(
     html
       .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
@@ -58,7 +58,7 @@ function htmlToText(html: string) {
 }
 
 /** Drop quoted earlier replies and signatures-of-the-thread so the message reads cleanly. */
-function tidy(text: string) {
+export function tidy(text: string) {
   // Some senders put a literal "\n" in their plain text (Amazon Pharmacy, Dec 14); read it as a line break.
   const lines = text.replace(/\r/g, "").replace(/\\n/g, "\n").split("\n");
   const cut = lines.findIndex((l) => /^On .{4,80} wrote:$/.test(l.trim()) || /^-{2,}\s*Original Message/i.test(l.trim()) || /^>/.test(l));
@@ -117,7 +117,7 @@ export function signinLink(html: string, plain: string): ActionLink | null {
 }
 
 /** Strip what must never run or phone home from inside the frame beyond plain images. */
-function safeHtml(html: string) {
+export function safeHtml(html: string) {
   if (!html.trim()) return null;
   return html
     .replace(/<(script|iframe|object|embed|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, (m) => (/^<style/i.test(m) ? m.replace(/@import[^;]*;/gi, "") : ""))

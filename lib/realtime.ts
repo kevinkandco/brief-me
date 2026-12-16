@@ -16,7 +16,7 @@ import { hit, ruleFor, sensitive } from "./rules";
 export const FAST_MODEL = process.env.FAST_MODEL ?? "claude-haiku-5-5";
 
 export type Incoming = {
-  provider: "gmail" | "slack";
+  provider: "gmail" | "slack" | "missive";
   msgId: string;
   dedupeKey: string;
   from: string;

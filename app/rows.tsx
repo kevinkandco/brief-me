@@ -8,6 +8,8 @@ import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { MailComposer } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
+import { MissiveConvo, MissiveFoot } from "./missivepanel";
+import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
 import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
@@ -223,7 +225,7 @@ const openLabel = (it: RowItem) => (it.source === "claude" && it.context?.where 
 
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
-const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex" };
+const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", missive: "Missive", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex" };
 const TOOLS = ["notion", "linear", "asana", "github"];
 const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
 const prov = (it: RowItem) => {
@@ -1051,6 +1053,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [replyAll, setReplyAll] = useState<Record<string, boolean>>({});
   const [askText, setAskText] = useState<Record<string, string>>({});
   const [slackInfo, setSlackInfo] = useState<Record<string, { dm: boolean; channelName: string | null }>>({});
+  const [mThreads, setMThreads] = useState<Record<string, MThread>>({});
   const [target, setTarget] = useState<{ id: string; to?: string; toAll?: string; cc?: string[] } | null>(null);
   const fire = (it: RowItem, to: string, all: boolean) => {
     if (sentOnce.current.has(it.id)) return;
@@ -1303,6 +1306,31 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     const eyebrow = [it.kind === "waiting" || it.kind === "they_owe" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
     const made = it.dispatch?.status === "done" ? it.dispatch : null;
+    const laterPop = (
+            <span className="ip-pop">
+              <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
+              {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
+            </span>
+    );
+    const morePop = (
+            <span className="ip-pop">
+              <button type="button" className={`ghost more-btn${moreOpen ? " on" : ""}`} aria-label="More" onClick={() => toggle(it.id, "more")}>···</button>
+              {menu?.id === it.id && menu.kind === "more" ? (
+                <div className="tri-pop more-pop" role="menu" aria-label="More">
+                  {it.kind !== "they_owe" ? <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button> : null}
+                  <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
+                  {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
+                    <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
+                  ) : null}
+                  {it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex" ? (
+                    <button role="menuitem" onClick={() => { setMenu(null); setDelegate(it.id); }}><span>Hand to a person…</span></button>
+                  ) : null}
+                  {it.source_url ? <a role="menuitem" className="pop-a" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
+                </div>
+              ) : null}
+              {menu?.id === it.id && menu.kind === "dismiss" ? <DismissMenu it={it} onClose={() => setMenu(null)} onPick={(a, lesson) => act(it, a, undefined, lesson)} /> : null}
+            </span>
+    );
     if (made) {
       const who = AGENT[made.agent] ?? "An agent";
       const place = resultPlace(made.result_url);
@@ -1348,7 +1376,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
         openHref={it.source_url}
         openLabel={openLabel(it)}
-        footer={slacking ? (
+        footer={it.source === "missive" ? (
+          <MissiveFoot loopId={it.id} t={mThreads[it.id] ?? null} onDone={sent}>{laterPop}{morePop}</MissiveFoot>
+        ) : slacking ? (
           <SlackComposer key={it.id} loopId={it.id} draft={askText[it.id] ?? it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
             onClose={() => setReplying(null)} onSent={sent} />
         ) : composing ? (
@@ -1380,27 +1410,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               : <button type="button" className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
             {prim === "send" ? <button type="button" onClick={() => act(it, "done")}>Done</button> : null}
             {!otp && !macOnly(it) && it.context?.mac_ask?.kind !== "permission" && (it.draft_text || replyable(it)) ? <button type="button" className="ghost" onClick={() => setReplying(it.id)}>{it.draft_text ? "Edit" : "Reply"}</button> : null}
-            <span className="ip-pop">
-              <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
-              {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
-            </span>
-            <span className="ip-pop">
-              <button type="button" className={`ghost more-btn${moreOpen ? " on" : ""}`} aria-label="More" onClick={() => toggle(it.id, "more")}>···</button>
-              {menu?.id === it.id && menu.kind === "more" ? (
-                <div className="tri-pop more-pop" role="menu" aria-label="More">
-                  {it.kind !== "they_owe" ? <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button> : null}
-                  <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
-                  {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
-                    <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
-                  ) : null}
-                  {it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex" ? (
-                    <button role="menuitem" onClick={() => { setMenu(null); setDelegate(it.id); }}><span>Hand to a person…</span></button>
-                  ) : null}
-                  {it.source_url ? <a role="menuitem" className="pop-a" href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a> : null}
-                </div>
-              ) : null}
-              {menu?.id === it.id && menu.kind === "dismiss" ? <DismissMenu it={it} onClose={() => setMenu(null)} onPick={(a, lesson) => act(it, a, undefined, lesson)} /> : null}
-            </span>
+            {laterPop}
+            {morePop}
             <span className="sp" />
             {pend?.id === it.id ? <span className="hint" role="status">Sending in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></span>
               : prim === "send" && it.source === "gmail" ? <span className="hint">10s to undo</span> : null}
@@ -1430,6 +1441,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         ) : null}
         {chipFor(it) && !it.draft_text ? <p className="ip-note" data-delivering={delivering(it) || undefined}>{chipFor(it)}</p> : null}
         <PanelEmail it={it} />
+        {it.source === "missive" ? <MissiveConvo key={it.id} loopId={it.id} onThread={(t) => setMThreads((m) => (t ? { ...m, [it.id]: t } : m))} /> : null}
         {it.source === "slack" ? <SlackConvo key={`${it.id}|${it.context?.live_reply?.at ?? ""}`} loopId={it.id} since={justReplied(it) ? it.context?.slack_ts : undefined} onDone={() => act(it, "done")} onInfo={(i) => setSlackInfo((s) => ({ ...s, [it.id]: i }))} /> : null}
         {it.context?.move ? <MoveCard key={`${it.id}|move`} loopId={it.id} move={it.context.move} slack={it.source === "slack"} onAsk={it.source === "slack" ? (text) => { setAskText((a) => ({ ...a, [it.id]: text })); setReplying(it.id); } : undefined} /> : null}
         <Linked it={it} />

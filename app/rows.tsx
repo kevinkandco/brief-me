@@ -1206,6 +1206,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             {hint && canPerson(cur) ? (
               <p className="tri-hint">You handed {fname(hint.person.name)} the last {hint.n === 1 ? "one" : hint.n} from {senderOf(hint.from)} · <button type="button" className="link" onClick={() => toPerson(cur, hint.person)}>Hand to {fname(hint.person.name)}</button></p>
             ) : null}
+            {cur.source === "missive" ? <p className="mv-effect">In Missive, Done or Dismiss closes it, or just takes you off if a teammate is on it. Later leaves it as is.</p> : null}
             <div className="tri-btns">
               {cur.draft_text && canSendIt(cur, canSend)
                       ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>

@@ -2,6 +2,8 @@ import { sql, USER_ID } from "./db";
 import { gmailAccounts } from "./gmail";
 import { getIntegration, saveIntegration, type Incoming } from "./realtime";
 import { htmlToText, safeHtml, tidy } from "./original";
+import { effectFor, type MissiveEffect } from "./missiveeffect";
+export { effectFor, type MissiveEffect };
 
 /**
  * Missive in Brief Me (Paper "Missive in Brief Me (Dec 16)", Pb1S). Works with MISSIVE_API_TOKEN (Kevin's own token,
@@ -311,6 +313,36 @@ export async function assignConv(loopId: string, userId: string, unassignMe: boo
   const { me } = await whoAmI();
   await patch(convId, { add_assignees: [userId], ...(unassignMe && me ? { remove_assignees: [me] } : {}) });
   return { ok: true as const };
+}
+
+// ---------- what triage in Brief Me does in Missive ----------
+
+/** Apply a triage choice to Missive. Remembers what it did on the item, so Reopen can put it back. */
+export async function syncTriage(loopId: string, action: string): Promise<MissiveEffect> {
+  if (!missiveReady()) return "none";
+  const db = sql();
+  const [row] = await db<{ dedupe_key: string; context: Record<string, unknown> | null }[]>`
+    select dedupe_key, context from loops where user_id = ${USER_ID} and id = ${loopId}`;
+  if (!row?.dedupe_key?.startsWith("missive:")) return "none";
+  const convId = row.dedupe_key.slice(8);
+  const { me } = await whoAmI();
+  if (action === "reopen") {
+    const did = row.context?.missive_did as MissiveEffect | undefined;
+    if (did === "close") await patch(convId, { reopen: true });
+    else if (did === "unassign" && me) await patch(convId, { add_assignees: [me] });
+    if (did && did !== "none") await db`update loops set context = coalesce(context, '{}'::jsonb) - 'missive_did' where id = ${loopId}`;
+    return "none";
+  }
+  const cv = await mapi<{ conversations?: MConv[] }>(`conversations/${convId}`);
+  const c = cv.conversations?.[0];
+  if (!c) return "none";
+  const meAssigned = !!(c.users?.find((u) => u.id === me)?.assigned || c.assignees?.some((a) => a.id === me));
+  const others = (c.assignees ?? []).filter((a) => a.id !== me).length;
+  const eff = effectFor(action, { meAssigned, others });
+  if (eff === "close") await patch(convId, { close: true });
+  else if (eff === "unassign" && me) await patch(convId, { remove_assignees: [me] });
+  if (eff !== "none") await db`update loops set context = coalesce(context, '{}'::jsonb) || ${db.json({ missive_did: eff })} where id = ${loopId}`;
+  return eff;
 }
 
 // ---------- 3. what's assigned to Kevin ----------

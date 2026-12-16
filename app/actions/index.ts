@@ -1317,7 +1317,7 @@ export async function missiveCommentAction(loopId: string, text: string, opts: {
   try {
     if (!text.trim()) return { ok: false as const, error: "Write something first." };
     const r = await (await import("@/lib/missive")).commentOn(loopId, text.trim(), opts);
-    await applyAction(loopId, "done", "app");
+    await applyAction(loopId, "done", "app", { missiveDone: true });
     revalidatePath("/"); revalidatePath("/brief"); revalidatePath("/needs");
     return r;
   } catch (e) { return { ok: false as const, error: plainError(e) }; }
@@ -1328,7 +1328,7 @@ export async function missiveReplyAction(loopId: string, input: { text: string; 
     if (!input.text.trim()) return { ok: false as const, error: "Write something first." };
     if (!input.to.length) return { ok: false as const, error: "Who should it go to?" };
     const r = await (await import("@/lib/missive")).replyOn(loopId, input);
-    await applyAction(loopId, "done", "app");
+    await applyAction(loopId, "done", "app", { missiveDone: true });
     revalidatePath("/"); revalidatePath("/brief"); revalidatePath("/needs");
     return r;
   } catch (e) { return { ok: false as const, error: plainError(e) }; }
@@ -1337,7 +1337,7 @@ export async function missiveReplyAction(loopId: string, input: { text: string; 
 export async function missiveCloseAction(loopId: string) {
   try {
     const r = await (await import("@/lib/missive")).closeConv(loopId);
-    await applyAction(loopId, "done", "app");
+    await applyAction(loopId, "done", "app", { missiveDone: true });
     revalidatePath("/"); revalidatePath("/brief"); revalidatePath("/needs");
     return r;
   } catch (e) { return { ok: false as const, error: plainError(e) }; }
@@ -1346,7 +1346,7 @@ export async function missiveCloseAction(loopId: string) {
 export async function missiveAssignAction(loopId: string, userId: string, unassignMe: boolean) {
   try {
     const r = await (await import("@/lib/missive")).assignConv(loopId, userId, unassignMe);
-    if (unassignMe) await applyAction(loopId, "done", "app");
+    if (unassignMe) await applyAction(loopId, "done", "app", { missiveDone: true });
     revalidatePath("/"); revalidatePath("/brief"); revalidatePath("/needs");
     return r;
   } catch (e) { return { ok: false as const, error: plainError(e) }; }

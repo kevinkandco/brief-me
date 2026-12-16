@@ -2,6 +2,7 @@ import { after, NextResponse, type NextRequest } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { sql } from "@/lib/db";
 import { pollAll } from "@/lib/gmail";
+import { pollMissive, assignedSummary } from "@/lib/missive";
 import { sendDue } from "@/lib/mail";
 import { handleIncoming } from "@/lib/realtime";
 import { gate } from "@/lib/gate";
@@ -25,6 +26,8 @@ export async function POST(req: NextRequest) {
   const ok = !!row && got.length === row.value.length && timingSafeEqual(Buffer.from(got), Buffer.from(row.value));
   if (!ok) return new NextResponse("forbidden", { status: 403 });
   const items = await pollAll();
+  // Missive: mail that only lands there, teammates' comments, and new assignments (lib/missive.ts).
+  items.push(...(await pollMissive().catch((e) => { console.error("missive", (e as Error).message); return []; })));
   let handled = 0;
   // Replies on a thread Kevin handed to someone are read by watchDelegates, not treated as new items.
   const handedOff = await delegateThreads().catch(() => new Set<string>());
@@ -38,6 +41,8 @@ export async function POST(req: NextRequest) {
   const scheduled = await sendDue().catch((e) => { console.error("scheduled", (e as Error).message); return 0; });
   const handoffs = await watchDelegates().catch((e) => { console.error("handoffs", (e as Error).message); return 0; });
   // Fire the check-in only when there's a reason (lib/gate.ts). Never let it break the poll.
+  // Keep the "Assigned to you in Missive" count fresh (at most every 15 minutes, after the response).
+  after(() => assignedSummary(true).then(() => undefined).catch((e) => console.error("missive assigned", (e as Error).message)));
   const checkin = await gate().catch((e) => ({ fire: false, why: `gate error: ${(e as Error).message.slice(0, 120)}` }));
   // Code-first pipeline (lib/pipeline.ts): calendar in code, rules refreshed a few times a day, and the batched
   // judge for whatever the sorter escalated. After the response, so the poll stays fast.

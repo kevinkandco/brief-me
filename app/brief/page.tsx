@@ -29,6 +29,8 @@ import { fmtTime } from "@/lib/away";
 import { batchLine, macWhileAwayLine } from "@/lib/awaybatch";
 import { renderMarkdown } from "@/lib/md";
 import { sql, USER_ID } from "@/lib/db";
+import { assignedSummary } from "@/lib/missive";
+import { AssignedLine } from "../missivepanel";
 import { TZ, ago, clock, loadToday, partOfDay, plural, closedByKevin } from "@/lib/today";
 
 export const dynamic = "force-dynamic";
@@ -155,6 +157,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const summary = [newLine, movedLine].filter(Boolean).join(" ");
   const made = brief ? clock(brief.created_at) : "";
   const inbox = await inboxState().catch(() => null);
+  const missive = await assignedSummary().catch(() => null);
   const ibRow = (c: Cleanup): InboxRow => ({
     id: c.id, sender: c.sender, who: c.sender_name ?? c.sender, subject: c.subject ?? "", kind: KIND_LABEL[c.kind] ?? "Bulk mail", kindKey: c.kind, reason: c.reason, url: c.source_url,
     when: isToday(c.acted_at ?? c.created_at) ? clock(c.acted_at ?? c.created_at) : tabLabel(c.acted_at ?? c.created_at), by: c.archived_by,
@@ -377,6 +380,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           <div className="b-label">Slipping <span className="n">{slipRows.length}</span><span className="hint-r">rolling over with no time spent</span></div>
           <SlipList rows={slipRows} items={slipItems} rowsProps={rowsProps} />
         </section>
+      ) : null}
+
+      {missive && missive.open ? (
+        <section className="lb mv-sec"><AssignedLine open={missive.open} /></section>
       ) : null}
 
       {fyiData && (fyiData.kept || fyiData.archived || fyiData.legacy.length || wrapped.length) ? (

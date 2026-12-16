@@ -602,10 +602,10 @@ export async function watchDelegates(): Promise<number> {
 
 /** Gmail threads that belong to a live hand-off, so a reply there isn't read as a new item. */
 export async function delegateThreads(): Promise<Set<string>> {
-  const rows = await sql()<{ thread_ref: string }[]>`
-    select thread_ref from people_handoffs where user_id = ${USER_ID} and channel = 'email' and thread_ref is not null
-    and state in ('sent','moving','asked','quiet','looks_done')`.catch(() => []);
-  return new Set(rows.map((r) => `gmail:${r.thread_ref}`));
+  const rows = await sql()<{ thread_ref: string; channel: string }[]>`
+    select thread_ref, channel from people_handoffs where user_id = ${USER_ID} and channel in ('email','missive') and thread_ref is not null
+    and state in ('sent','moving','asked','quiet','looks_done')`.catch(() => [] as { thread_ref: string; channel: string }[]);
+  return new Set(rows.map((r) => `${r.channel === "missive" ? "missive" : "gmail"}:${r.thread_ref}`));
 }
 
 /**

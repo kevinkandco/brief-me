@@ -12,6 +12,8 @@ import { fmtTime } from "@/lib/away";
 import { InterruptCard, type InterruptEv } from "../interrupt";
 import { firstName, shortAgo, SOURCE_NAME, tomorrowNine } from "@/lib/listfmt";
 import type { RowItem } from "../rows";
+import { assignedSummary } from "@/lib/missive";
+import { AssignedLine } from "../missivepanel";
 
 export const dynamic = "force-dynamic";
 
@@ -73,6 +75,7 @@ export default async function NeedsPage({ searchParams }: { searchParams: Promis
   const today = sorted.filter((i) => !first.includes(i) && i.urgency === "today");
   const week = sorted.filter((i) => !first.includes(i) && !today.includes(i));
   const urgent = items.filter((i) => i.urgency === "now").length;
+  const missive = await assignedSummary().catch(() => null);
   const canSend = panelItems.length ? !!(await gmailConnected().catch(() => null)) : false;
 
   return (
@@ -91,6 +94,7 @@ export default async function NeedsPage({ searchParams }: { searchParams: Promis
         { label: win ? `Today · fits your ${hm(win.start)}–${hm(win.end)} window` : "Today", rows: today.map((i) => row(i, later)) },
         { label: "This week", rows: week.map((i) => row(i, later)) },
       ].filter((g) => g.rows.length)} />
+      {missive && missive.open ? <div className="mv-sec"><AssignedLine open={missive.open} /></div> : null}
     </main>
   );
 }

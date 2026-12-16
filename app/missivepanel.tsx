@@ -1,0 +1,344 @@
+"use client";
+
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { ItemPanel, PanelSection, EmailFrame } from "./itempanel";
+import {
+  missiveAssignAction, missiveAssignedAction, missiveCloseAction, missiveCloseManyAction, missiveCommentAction,
+  missiveReopenAction, missiveReplyAction, missiveThreadAction,
+} from "./actions";
+import type { AssignedView, MEntry, MThread } from "@/lib/missive";
+import "./mailcomposer.css";
+import "./missive.css";
+
+/**
+ * Missive inside Brief Me (Paper "Missive in Brief Me (Dec 16)", Pb1S, Kevin said build it Dec 16).
+ * A: the conversation in the item panel, email and team comments together (comments get a teal rule and
+ *    "only your team sees it"), with one suggested next step and Comment / Reply / Close / Assign / Later.
+ * B: comment back (with "then take me off it" or "close"), or reply by email from the address it came to.
+ * C: "Assigned to you in Missive · N still open" opens a panel: what's open, and one button for the stale ones.
+ * Every send waits 10 seconds so it can be undone.
+ */
+
+const UNDO_S = 10;
+const day = (t: number) => {
+  const d = new Date(t * 1000);
+  return Date.now() - d.getTime() < 6 * 86_400_000
+    ? d.toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" })
+    : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+};
+const first = (n: string) => n.replace(/<[^>]*>/g, "").trim().split(/\s+/)[0] || n;
+
+function Entry({ e, open: startOpen }: { e: MEntry; open: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  if (e.kind === "comment") {
+    return (
+      <div className={`mv-c${e.mine ? " mine" : ""}`}>
+        <div className="mv-h"><span><b>{e.from}</b> · comment, only your team sees it</span><small>{day(e.at)}</small></div>
+        <p className="mv-t">{e.text}</p>
+      </div>
+    );
+  }
+  return (
+    <div className={`ip-tm${open ? " open" : ""} mv-e`}>
+      <button type="button" className="ip-tm-h" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <b>{e.from}</b><span>{open ? (e.to ? `to ${e.to}` : "") : e.preview}</span><small>{day(e.at)}</small>
+      </button>
+      {open ? <div className="ip-tm-in"><EmailFrame html={e.html} text={e.text} /></div> : null}
+    </div>
+  );
+}
+
+/** The conversation, read in place. */
+export function MissiveConvo({ loopId, onThread }: { loopId: string; onThread: (t: MThread | null) => void }) {
+  const [t, setT] = useState<MThread | null | undefined>(undefined);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    setT(undefined); setErr(null);
+    missiveThreadAction(loopId).then((r) => {
+      if (!on) return;
+      if (r.ok) { setT(r); onThread(r); } else { setT(null); setErr(r.error); onThread(null); }
+    }).catch(() => { if (on) { setT(null); setErr("Couldn't open this conversation."); onThread(null); } });
+    return () => { on = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loopId]);
+  if (t === undefined) return <PanelSection label="In Missive" rule><p className="ip-note" aria-busy="true">Loading the conversation…</p></PanelSection>;
+  if (!t) return <PanelSection label="In Missive" rule><p className="ip-note">{err ?? "Couldn't open this conversation."}</p></PanelSection>;
+  const lastEmail = [...t.entries].reverse().find((e) => e.kind === "email" && !e.mine)?.id;
+  const who = t.assignees.map((a) => a.name);
+  return (
+    <PanelSection label={[t.where, who.length ? `assigned to ${who.join(" and ")}` : null].filter(Boolean).join(" · ") || "In Missive"} rule>
+      {t.more ? <p className="ip-note">{t.more} earlier {t.more === 1 ? "message" : "messages"} in Missive</p> : null}
+      <div className="ip-mail mv">
+        {t.entries.map((e) => <Entry key={e.id} e={e} open={e.id === lastEmail} />)}
+      </div>
+    </PanelSection>
+  );
+}
+
+/** Wait 10 seconds before it goes, so Undo is real. */
+function useDelayedSend() {
+  const [left, setLeft] = useState<number | null>(null);
+  const timer = useRef<number | null>(null);
+  const job = useRef<(() => void) | null>(null);
+  useEffect(() => () => { if (timer.current) window.clearInterval(timer.current); }, []);
+  const go = (fn: () => void) => {
+    job.current = fn;
+    setLeft(UNDO_S);
+    timer.current = window.setInterval(() => {
+      setLeft((n) => {
+        if (n === null) return null;
+        if (n <= 1) { if (timer.current) window.clearInterval(timer.current); timer.current = null; job.current?.(); return null; }
+        return n - 1;
+      });
+    }, 1000);
+  };
+  const undo = () => { if (timer.current) window.clearInterval(timer.current); timer.current = null; job.current = null; setLeft(null); };
+  return { left, go, undo };
+}
+
+type Mode = "idle" | "comment" | "reply";
+
+/** The panel's footer for a Missive item. children = the shared Later and ··· menus. */
+export function MissiveFoot({ loopId, t, onDone, children }: { loopId: string; t: MThread | null; onDone: (msg: string) => void; children?: ReactNode }) {
+  const [mode, setMode] = useState<Mode>("idle");
+  const [assign, setAssign] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  useEffect(() => { setMode("idle"); setAssign(false); setErr(null); }, [loopId]);
+
+  const others = t?.assignees.filter((a) => a.name !== "you") ?? [];
+  const replyTo = t?.reply?.to[0] ? first(t.reply.to[0].name || t.reply.to[0].address || "") : null;
+  const commentFirst = !!t?.askedBy || !t?.reply;
+  const hint = !t ? null
+    : t.askedBy ? `${first(t.askedBy)} asked you, so a comment back is likely all this needs.`
+    : t.reply && replyTo ? `${replyTo} wrote last. Reply by email, or leave a note for your team.` : null;
+
+  const run = (fn: () => Promise<{ ok: boolean; error?: string }>, msg: string) => {
+    setErr(null);
+    start(async () => {
+      const r = await fn();
+      if (!r.ok) { setErr(r.error ?? "That didn't go through."); return; }
+      onDone(msg);
+    });
+  };
+
+  if (mode === "comment" && t) return <CommentBox loopId={loopId} t={t} others={others.map((o) => o.name)} onCancel={() => setMode("idle")} onDone={onDone} />;
+  if (mode === "reply" && t?.reply) return <ReplyBox loopId={loopId} t={t} onCancel={() => setMode("idle")} onDone={onDone} />;
+
+  return (
+    <div className="mv-foot">
+      {hint ? <p className="mv-hint">{hint}</p> : null}
+      <div className="mv-btns">
+        {commentFirst
+          ? <button type="button" className="primary" disabled={!t || busy} onClick={() => setMode("comment")}>Comment</button>
+          : <button type="button" className="primary" disabled={!t || busy} onClick={() => setMode("reply")}>Reply{replyTo ? ` to ${replyTo}` : ""}</button>}
+        {commentFirst && t?.reply ? <button type="button" disabled={busy} onClick={() => setMode("reply")}>Reply{replyTo ? ` to ${replyTo}` : ""}</button>
+          : !commentFirst ? <button type="button" disabled={busy} onClick={() => setMode("comment")}>Comment</button> : null}
+        <span className="sp" />
+        <button type="button" className="ghost" disabled={!t || busy} onClick={() => run(() => missiveCloseAction(loopId), "Closed in Missive.")}>Close</button>
+        <span className="ip-pop">
+          <button type="button" className={`ghost${assign ? " on" : ""}`} disabled={!t || busy} aria-expanded={assign} onClick={() => setAssign(!assign)}>Assign ▾</button>
+          {assign && t ? (
+            <div className="tri-pop mv-pop" role="menu" aria-label="Assign to">
+              {t.people.map((p) => (
+                <button key={p.id} role="menuitem" onClick={() => { setAssign(false); run(() => missiveAssignAction(loopId, p.id, t.assignedToMe), `Assigned to ${first(p.name)}${t.assignedToMe ? ", and you're off it" : ""}.`); }}>
+                  <span>{p.name}</span>{t.assignees.some((a) => a.id === p.id) ? <small>already on it</small> : null}
+                </button>
+              ))}
+              {t.assignedToMe ? <p className="mv-pop-note">You come off it when you assign someone else.</p> : null}
+            </div>
+          ) : null}
+        </span>
+        {children}
+      </div>
+      {err ? <p className="ip-note th-err">{err}</p> : null}
+    </div>
+  );
+}
+
+function CommentBox({ loopId, t, others, onCancel, onDone }: { loopId: string; t: MThread; others: string[]; onCancel: () => void; onDone: (msg: string) => void }) {
+  const ask = t.askedBy && t.askedBy !== "You" ? first(t.askedBy) : others[0] ? first(others[0]) : null;
+  const [text, setText] = useState(ask ? `@${ask} ` : "");
+  const [off, setOff] = useState(!!t.assignedToMe && others.length > 0);
+  const [close, setClose] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const d = useDelayedSend();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+  const send = () => {
+    if (!text.trim() || busy || d.left !== null) return;
+    setErr(null);
+    d.go(() => start(async () => {
+      const r = await missiveCommentAction(loopId, text, { unassignMe: off, close });
+      if (!r.ok) { setErr(r.error); return; }
+      onDone(close ? "Commented and closed." : off ? `Commented. ${others[0] ? first(others[0]) : "They"} has it now.` : "Commented in Missive.");
+    }));
+  };
+  return (
+    <div className="mv-box">
+      <div className="mv-top"><b>Comment</b><span>only your team sees it{t.reply?.to[0] ? ` · ${first(t.reply.to[0].name || t.reply.to[0].address || "")} won't` : ""}</span><button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button></div>
+      <textarea ref={ref} className="mv-text" rows={3} value={text} disabled={busy || d.left !== null} placeholder="Write a note for your team…" aria-label="Comment"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if (e.key === "Escape") onCancel(); }} />
+      <div className="mv-then">
+        {t.assignedToMe && others.length ? <label><input type="checkbox" checked={off} onChange={(e) => { setOff(e.target.checked); if (e.target.checked) setClose(false); }} /> Then take me off it, {others.map(first).join(" and ")} {others.length === 1 ? "has" : "have"} it</label> : null}
+        <label><input type="checkbox" checked={close} onChange={(e) => { setClose(e.target.checked); if (e.target.checked) setOff(false); }} /> Close the conversation</label>
+      </div>
+      <div className="mv-send">
+        {d.left !== null
+          ? <span className="hint" role="status">Posting in {d.left}s · <button type="button" className="link" onClick={d.undo}>Undo</button></span>
+          : <button type="button" className="primary" disabled={busy || !text.trim()} onClick={send}>{busy ? "Posting…" : "Comment"}</button>}
+        <span className="sp" />
+        <span className="hint">⌘↵ · {UNDO_S}s to undo</span>
+      </div>
+      {err ? <p className="ip-note th-err">{err}</p> : null}
+    </div>
+  );
+}
+
+function ReplyBox({ loopId, t, onCancel, onDone }: { loopId: string; t: MThread; onCancel: () => void; onDone: (msg: string) => void }) {
+  const r = t.reply!;
+  const show = (f: { name?: string | null; address?: string | null }) => (f.name ? `${f.name} <${f.address}>` : f.address ?? "");
+  const [to, setTo] = useState(r.to.map(show).join(", "));
+  const [all, setAll] = useState(r.cc.length > 0);
+  const [text, setText] = useState(r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : "");
+  const [close, setClose] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const d = useDelayedSend();
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+  const send = () => {
+    if (!text.trim() || busy || d.left !== null) return;
+    setErr(null);
+    const toList = to.split(/,(?![^<]*>)/).map((s) => s.trim()).filter(Boolean);
+    d.go(() => start(async () => {
+      const x = await missiveReplyAction(loopId, { text, to: toList, cc: r.cc.map(show), all, close });
+      if (!x.ok) { setErr(x.error); return; }
+      onDone(`Sent from ${r.from ?? "Missive"}${close ? " and closed" : ""}.`);
+    }));
+  };
+  return (
+    <div className="mv-box">
+      <div className="mv-top"><b>Reply{r.cc.length ? (all ? " all" : "") : ""}</b>{r.from ? <span>from {r.from}</span> : null}<button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button></div>
+      <label className="mv-row"><span>To</span><input value={to} disabled={busy || d.left !== null} onChange={(e) => setTo(e.target.value)} aria-label="To" /></label>
+      {r.cc.length ? (
+        <label className="mv-row"><span>Cc</span><em className={all ? "" : "off"}>{r.cc.map((c) => c.name || c.address).join(", ")}</em>
+          <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Just them" : "Reply all"}</button></label>
+      ) : null}
+      <textarea ref={ref} className="mv-text" rows={5} value={text} disabled={busy || d.left !== null} aria-label="Reply"
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if (e.key === "Escape") onCancel(); }} />
+      <p className="mv-sig">Your Missive signature for this address is added when it sends.</p>
+      <div className="mv-then"><label><input type="checkbox" checked={close} onChange={(e) => setClose(e.target.checked)} /> Close the conversation after it sends</label></div>
+      <div className="mv-send">
+        {d.left !== null
+          ? <span className="hint" role="status">Sending in {d.left}s · <button type="button" className="link" onClick={d.undo}>Undo</button></span>
+          : <button type="button" className="primary" disabled={busy || !text.trim() || !to.trim()} onClick={send}>{busy ? "Sending…" : "Send"}</button>}
+        <span className="sp" />
+        <span className="hint">⌘↵ · {UNDO_S}s to undo</span>
+      </div>
+      {err ? <p className="ip-note th-err">{err}</p> : null}
+    </div>
+  );
+}
+
+// ---------- C: Assigned to you in Missive ----------
+
+/** One quiet line under Waiting / Slipping. Shows nothing until Missive is connected and counted. */
+export function AssignedLine({ open: n }: { open: number | null }) {
+  const [show, setShow] = useState(false);
+  if (n === null) return null;
+  return (
+    <>
+      <button type="button" className={`mv-line${show ? " on" : ""}`} onClick={() => setShow(!show)} aria-expanded={show}>
+        <span>Assigned to you in Missive · {n} still open</span><span className="m">{show ? "›" : "Show ›"}</span>
+      </button>
+      {show ? <AssignedPanel onClose={() => setShow(false)} /> : null}
+    </>
+  );
+}
+
+function AssignedPanel({ onClose }: { onClose: () => void }) {
+  const router = useRouter();
+  const [v, setV] = useState<AssignedView | null | undefined>(undefined);
+  const [err, setErr] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const [peek, setPeek] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; of: number } | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, start] = useTransition();
+  const load = () => missiveAssignedAction().then((r) => { if (r.ok) setV(r); else { setV(null); setErr(r.error); } }).catch(() => { setV(null); setErr("Couldn't reach Missive."); });
+  useEffect(() => { load(); }, []);
+
+  const closeStale = () => {
+    if (!v) return;
+    const ids = v.stale.ids;
+    start(async () => {
+      setProgress({ done: 0, of: ids.length });
+      for (let i = 0; i < ids.length; i += 25) {
+        const r = await missiveCloseManyAction(ids.slice(i, i + 25), i === 0);
+        if (!r.ok) { setErr(r.error); break; }
+        setProgress({ done: Math.min(ids.length, i + 25), of: ids.length });
+      }
+      setProgress(null);
+      setMsg(`Closed ${ids.length} in Missive. You can undo this for 30 days.`);
+      await load(); router.refresh();
+    });
+  };
+  const undo = () => start(async () => {
+    const r = await missiveReopenAction();
+    setMsg(r.ok ? `Reopened ${r.reopened} in Missive.` : r.error);
+    await load(); router.refresh();
+  });
+
+  const rows = v ? (all ? v.open : v.open.slice(0, 6)) : [];
+  const sentence = v ? [
+    ...v.stale.groups.map((g) => `${g.n} "${g.label.length > 40 ? `${g.label.slice(0, 39)}…` : g.label}"`),
+    v.stale.quiet ? `${v.stale.quiet} that went quiet over two weeks ago` : null,
+  ].filter(Boolean).join(", ") : "";
+  return (
+    <ItemPanel onClose={onClose} label="Assigned to you in Missive" eyebrow="Assigned to you · Missive"
+      title={v ? `${v.total} ${v.total === 1 ? "is" : "are"} assigned to you. ${v.open.length} still ${v.open.length === 1 ? "needs" : "need"} something.` : "Assigned to you in Missive"}
+      lede={v && v.stale.ids.length ? "The rest look done or went quiet a while ago." : undefined}
+      openHref="https://mail.missiveapp.com/#assigned" openLabel="Open in Missive"
+      footer={<p className="mv-hint">From now on, new assignments are sorted like everything else. Only the ones that need you show up in Needs you.</p>}>
+      {v === undefined ? <p className="ip-note" aria-busy="true">Reading what&apos;s assigned to you…</p> : null}
+      {v === null ? <p className="ip-note">{err ?? "Couldn't reach Missive."}</p> : null}
+      {v ? (
+        <>
+          <PanelSection label={`Still open · ${v.open.length}`}>
+            <ul className="mv-list">
+              {rows.map((r) => (
+                <li key={r.id}>
+                  <a href={r.loopId ? `/needs?open=${r.loopId}` : r.url ?? "#"} target={r.loopId ? undefined : "_blank"} rel="noreferrer">
+                    <span className="t">{r.subject}</span>
+                    <span className="s">{[r.who, r.with.length ? `with ${r.with.join(", ")}` : null].filter(Boolean).join(" · ")}</span>
+                  </a>
+                  <small>{r.at ? day(r.at) : ""}</small>
+                </li>
+              ))}
+            </ul>
+            {v.open.length > rows.length ? <button type="button" className="link mv-more" onClick={() => setAll(true)}>{v.open.length - rows.length} more ›</button> : null}
+          </PanelSection>
+          {v.stale.ids.length ? (
+            <PanelSection label={`Looks done or went quiet · ${v.stale.ids.length}`}>
+              <p className="mv-sum">{sentence}.</p>
+              <div className="mv-btns">
+                <button type="button" disabled={busy} onClick={closeStale}>{progress ? `Closing ${progress.done} of ${progress.of}…` : `Close these ${v.stale.ids.length}`}</button>
+                <button type="button" className="ghost" onClick={() => setPeek(!peek)}>{peek ? "Hide them" : "See them first ›"}</button>
+              </div>
+              {peek ? <p className="ip-note">Only ones assigned to you alone are here. Anything shared with a teammate stays in Still open.</p> : null}
+              <p className="ip-note">Closing only changes them in Missive. Anyone who writes back reopens theirs, and you can undo all of it for 30 days.</p>
+            </PanelSection>
+          ) : null}
+          {v.undo && v.undo.n ? <p className="ip-note">You closed {v.undo.n} on {new Date(v.undo.at).toLocaleDateString("en-US", { month: "short", day: "numeric" })}. <button type="button" className="link" disabled={busy} onClick={undo}>Undo</button></p> : null}
+          {msg ? <p className="ip-note" role="status">{msg}</p> : null}
+        </>
+      ) : null}
+    </ItemPanel>
+  );
+}

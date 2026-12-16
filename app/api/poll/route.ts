@@ -12,6 +12,7 @@ import { syncCalendar } from "@/lib/calsync";
 import { runJudge } from "@/lib/judge";
 import { compileRules } from "@/lib/rules";
 import { getIntegration, saveIntegration } from "@/lib/realtime";
+import { syncProjectPRs } from "@/lib/projectprs";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -43,6 +44,8 @@ export async function POST(req: NextRequest) {
   // Fire the check-in only when there's a reason (lib/gate.ts). Never let it break the poll.
   // Keep the "Assigned to you in Missive" count fresh (at most every 15 minutes, after the response).
   after(() => assignedSummary(true).then(() => undefined).catch((e) => console.error("missive assigned", (e as Error).message)));
+  // PRs from threads in Kevin's other Claude projects (lib/projectprs.ts; itself throttled to every 10 minutes).
+  after(() => syncProjectPRs().then(() => undefined).catch((e) => console.error("project prs", (e as Error).message)));
   const checkin = await gate().catch((e) => ({ fire: false, why: `gate error: ${(e as Error).message.slice(0, 120)}` }));
   // Code-first pipeline (lib/pipeline.ts): calendar in code, rules refreshed a few times a day, and the batched
   // judge for whatever the sorter escalated. After the response, so the poll stays fast.

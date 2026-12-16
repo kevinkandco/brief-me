@@ -46,7 +46,9 @@ export function ownUrl(u: string | null | undefined): string | null {
 
 export function reportKey(r: Pick<WorkReport, "url" | "conversation_id" | "title" | "chat_title">): string {
   const u = ownUrl(r.url);
-  const basis = u ? u.replace(/[?#].*$/, "") : r.conversation_id?.trim() || `${r.chat_title ?? ""}|${r.title}`.toLowerCase();
+  // A project thread's link differs from its siblings only by ?thread=, so keep that part.
+  const thread = u?.match(/[?&]thread=(cmsg_[A-Za-z0-9]+)/)?.[1];
+  const basis = u ? u.replace(/[?#].*$/, "") + (thread ? `?thread=${thread}` : "") : r.conversation_id?.trim() || `${r.chat_title ?? ""}|${r.title}`.toLowerCase();
   return `claude-report:${createHash("sha256").update(basis).digest("hex").slice(0, 24)}`;
 }
 
@@ -68,7 +70,8 @@ export async function reportWork(r: WorkReport) {
     if (r.status !== "needs_you") return { ok: true, did: "kept dismissed", loop_id: cur.id };
   }
 
-  const base = { where, place: r.place ? clip(r.place, 80) : null, chat_title: r.chat_title ? clip(r.chat_title, 80) : null, reported: "1", last_active: now };
+  const thread_id = url?.match(/[?&]thread=(cmsg_[A-Za-z0-9]+)/)?.[1] ?? null;
+  const base = { ...(thread_id ? { thread_id } : {}), where, place: r.place ? clip(r.place, 80) : null, chat_title: r.chat_title ? clip(r.chat_title, 80) : null, reported: "1", last_active: now };
   const shape = r.status === "needs_you"
     ? { kind: "you_owe", status: "open", title: needs ? `Answer Claude: ${clip(needs, 100)}` : title, ctx: { needs: needs || "Claude is waiting on you", did, next: `Claude waits for you in ${WHERE_WORDS[where]}`, change: "Claude asked you something", change_at: now } }
     : r.status === "working"

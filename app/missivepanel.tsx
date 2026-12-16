@@ -8,6 +8,7 @@ import {
   missiveReopenAction, missiveReplyAction, missiveThreadAction,
 } from "./actions";
 import type { AssignedView, MEntry, MThread } from "@/lib/missive";
+import { effectFor } from "@/lib/missiveeffect";
 import "./mailcomposer.css";
 import "./missive.css";
 
@@ -109,6 +110,7 @@ export function MissiveFoot({ loopId, t, onDone, children }: { loopId: string; t
   useEffect(() => { setMode("idle"); setAssign(false); setErr(null); }, [loopId]);
 
   const others = t?.assignees.filter((a) => a.name !== "you") ?? [];
+  const effect = effectLine(t, others);
   const replyTo = t?.reply?.to[0] ? first(t.reply.to[0].name || t.reply.to[0].address || "") : null;
   const commentFirst = !!t?.askedBy || !t?.reply;
   const hint = !t ? null
@@ -153,9 +155,19 @@ export function MissiveFoot({ loopId, t, onDone, children }: { loopId: string; t
         </span>
         {children}
       </div>
+      {effect ? <p className="mv-effect">{effect}</p> : null}
       {err ? <p className="ip-note th-err">{err}</p> : null}
     </div>
   );
+}
+
+/** One faint line that says what Done does in Missive, so "handled" is never a guess (lib/missive.ts effectFor). */
+function effectLine(t: MThread | null, others: { name: string }[]): string | null {
+  if (!t) return null;
+  const eff = effectFor("done", { meAssigned: t.assignedToMe, others: others.length });
+  if (eff === "close") return "Done closes it in Missive. A new reply reopens it. Later leaves it as is.";
+  if (eff === "unassign") return `Done takes you off it in Missive. ${others.map((o) => first(o.name)).join(" and ")} stay${others.length === 1 ? "s" : ""} on it.`;
+  return "Done only clears it here. Missive stays as is.";
 }
 
 function CommentBox({ loopId, t, others, onCancel, onDone }: { loopId: string; t: MThread; others: string[]; onCancel: () => void; onDone: (msg: string) => void }) {

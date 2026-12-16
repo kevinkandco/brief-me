@@ -102,7 +102,7 @@ export async function applyAction(
   loopId: string,
   action: TriageAction,
   via: Via,
-  opts: { note?: string | null; snooze?: string | null; lesson?: string | null } = {}
+  opts: { note?: string | null; snooze?: string | null; lesson?: string | null; missiveDone?: boolean } = {}
 ): Promise<ActionResult> {
   const db = sql();
   const item = await getItem(loopId);
@@ -171,6 +171,11 @@ export async function applyAction(
   };
   await db`insert into actions (user_id, loop_id, action, via, note, snooze_until, snapshot)
            values (${USER_ID}, ${loopId}, ${action}, ${via}, ${note}, ${until}, ${db.json(snapshot)})`;
+  // A Missive item: handling it here does the matching thing in Missive (lib/missive.ts effectFor), unless the
+  // caller already changed Missive itself (Close, Comment, Reply, Assign in the panel).
+  if (item.source === "missive" && !opts.missiveDone) {
+    await import("./missive").then((m) => m.syncTriage(loopId, action)).catch((e) => console.error("missive sync", (e as Error).message));
+  }
   if (action === "snooze" && item.counterparty && !lessonId) {
     lessonId = (await laterPattern(item.counterparty).catch((e) => { console.error("laterPattern", e); return null; })) ?? undefined;
   }

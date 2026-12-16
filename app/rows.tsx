@@ -1300,7 +1300,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       setToast(msg); setTimeout(() => setToast(null), 2600);
     };
     const lede = otp ? null : it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
-    const eyebrow = [it.kind === "waiting" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
+    const eyebrow = [it.kind === "waiting" || it.kind === "they_owe" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
     const made = it.dispatch?.status === "done" ? it.dispatch : null;
     if (made) {
@@ -1388,7 +1388,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <button type="button" className={`ghost more-btn${moreOpen ? " on" : ""}`} aria-label="More" onClick={() => toggle(it.id, "more")}>···</button>
               {menu?.id === it.id && menu.kind === "more" ? (
                 <div className="tri-pop more-pop" role="menu" aria-label="More">
-                  <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button>
+                  {it.kind !== "they_owe" ? <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button> : null}
                   <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
                   {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
                     <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>

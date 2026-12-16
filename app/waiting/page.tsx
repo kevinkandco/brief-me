@@ -1,9 +1,13 @@
 import { Nav } from "../nav";
-import { LGroup, LRow, type LRowProps, type Tone } from "../lrow";
+import { type LRowProps, type Tone } from "../lrow";
+import { NeedsList } from "../needslist";
+import type { RowItem } from "../rows";
+import { canWriteNow } from "@/lib/reply";
+import { gmailConnected } from "@/lib/gmail";
 import { getWaiting } from "@/lib/triage";
 import { AGENT_LABEL, runningDispatches } from "@/lib/firewall";
 import { readableTitle } from "@/lib/readable";
-import { loadToday, plural } from "@/lib/today";
+import { loadRow, loadToday, plural, toRow } from "@/lib/today";
 import { dayWord, firstName, shortAgo, SOURCE_NAME } from "@/lib/listfmt";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +21,8 @@ const TZ = "America/Los_Angeles";
  * comes first, then what's still quiet. Every row says how it got here (you handed it off, you asked, you
  * started it), and the same two buttons as everywhere: Close or Nudge, then Open or Later.
  */
-export default async function WaitingPage() {
+export default async function WaitingPage({ searchParams }: { searchParams: Promise<{ open?: string }> }) {
+  const { open } = await searchParams;
   const [t, loops, running] = await Promise.all([loadToday(), getWaiting(60), runningDispatches()]);
   const { profile, score, items, brief, agentMoving } = t;
   const briefAt = brief ? new Date(brief.created_at).getTime() : Date.now() - 12 * 3600_000;
@@ -50,7 +55,7 @@ export default async function WaitingPage() {
       : { text: quietDays >= 1 ? `Quiet ${quietDays}d` : "Waiting", tone: quietDays >= 3 ? "orange" : "grey" };
     const row: LRowProps = {
       id: l.id, source: l.source, name: firstName(l.counterparty) ?? src, subject: readableTitle(l.title), note: how,
-      href: l.source_url ?? `/triage?item=${l.id}`, green: hasMoved ? (ho?.signal ?? change) : null,
+      href: null, green: hasMoved ? (ho?.signal ?? change) : null,
       acts: hasMoved
         ? [{ kind: "triage", action: "done", label: "Close it", icon: "check", doneLabel: "Closed" },
           l.source_url ? { kind: "link", href: l.source_url, label: src ? `Open in ${src}` : "Open", icon: "open", external: true } : undefined]
@@ -77,13 +82,21 @@ export default async function WaitingPage() {
   for (const m of agentMoving) {
     still.push({
       id: m.id, source: m.source, name: (m.counterparty ?? "Claude").replace(/^(Claude|Codex): /, ""), subject: readableTitle(m.title),
-      note: `you started it ${dayWord(m.first ?? new Date())}`, href: m.source_url ?? `/triage?item=${m.id}`, green: m.change ?? null,
+      note: `you started it ${dayWord(m.first ?? new Date())}`, href: null, green: m.change ?? null,
       acts: [m.source_url ? { kind: "link", href: m.source_url, label: "Open the session", icon: "open", external: true } : undefined,
         { kind: "triage", action: "done", label: "Close it", icon: "check", doneLabel: "Closed" }],
       pill: { text: "Moving", tone: "teal" }, time: shortAgo(m.last ?? m.first),
     });
   }
 
+  // Kevin, Dec 16: tapping a waiting row took him to triage. Every row that is an item now opens the same
+  // right panel as Needs you (who it's with, what you sent, Open in Gmail, Done / Later). Agent runs without
+  // an item (running hand-offs) still go to the session.
+  const panelItems: RowItem[] = [...loops.map(toRow), ...agentMoving.filter((m) => !loops.some((l) => l.id === m.id)).map((m) => ({ ...m, kind: "they_owe" }))];
+  const known = new Set(panelItems.map((i) => i.id));
+  const extra = open && !known.has(open) ? await loadRow(open).catch(() => null) : null;
+  if (extra) panelItems.unshift(extra);
+  const canSend = panelItems.length ? !!(await gmailConnected().catch(() => null)) : false;
   const total = moved.length + still.length;
   const quiet = still.filter((r) => r.pill?.tone === "orange").length;
   return (
@@ -95,8 +108,8 @@ export default async function WaitingPage() {
           <p className="sub">{total ? `${plural(total, "thing")} with other people and agents${moved.length ? ` · ${moved.length} moved since your brief` : ""}${quiet ? ` · ${quiet} gone quiet` : ""}.` : "Nobody owes you anything right now."}</p>
         </div>
       </header>
-      {moved.length ? <LGroup label="Moved since your brief">{moved.map((r) => <LRow key={r.id} {...r} />)}</LGroup> : null}
-      {still.length ? <LGroup label="Still waiting">{still.map((r) => <LRow key={r.id} {...r} />)}</LGroup> : null}
+      <NeedsList items={panelItems} initial={open && (known.has(open) || extra) ? open : null} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults}
+        groups={[{ label: "Moved since your brief", rows: moved }, { label: "Still waiting", rows: still }].filter((g) => g.rows.length)} />
       <p className="lp-foot">Nudges are drafts. Nothing goes out until you send it.</p>
     </main>
   );

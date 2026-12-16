@@ -359,7 +359,10 @@ export async function assignedOverview(): Promise<AssignedView | { ok: false; er
   const groups = [...repeat].map(([, v]) => ({ label: v[0].subject || v[0].latest_message_subject || "Untitled", n: v.filter(isStale).length })).filter((g) => g.n).sort((a, b) => b.n - a.n);
   const inGroups = groups.reduce((s, g) => s + g.n, 0);
   const st = await state();
-  await save({ summary: { open: open.length, stale: stale.length, total: list.length, at: Date.now() } });
+  // Remember every conversation already assigned (not just the newest 50 the poll sees), so an old one that
+  // wakes up later isn't announced as "just assigned".
+  const assigned = [...new Set([...(st.assigned ?? []), ...list.map((c) => c.id)])].slice(0, 600);
+  await save({ summary: { open: open.length, stale: stale.length, total: list.length, at: Date.now() }, assigned });
   const fresh = st.closed_batch && Date.now() - st.closed_batch.at < 30 * 86_400_000 ? st.closed_batch : null;
   return {
     ok: true, total: list.length,

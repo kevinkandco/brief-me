@@ -176,6 +176,13 @@ export async function syncProjectPRs(force = false) {
     select context->>'thread_id' as t from loops
     where user_id = ${USER_ID} and context->>'thread_id' = any(${ids}) and dedupe_key not like 'claude-pr:%'`;
   for (const k of known) threads.delete(k.t);
+  // Projects the check-in already reads thread by thread (the Brief Me project itself): leave all their threads to it.
+  const chans = [...new Set([...threads.values()].map((g) => g.chan))];
+  const followed = await db<{ c: string }[]>`
+    select distinct substring(source_url from 'code/project/(chan_[A-Za-z0-9]+)') as c from loops
+    where user_id = ${USER_ID} and dedupe_key like 'claude:%' and source_url like 'https://claude.ai/code/project/%'`;
+  const skip = new Set(followed.map((f) => f.c).filter((c) => chans.includes(c)));
+  for (const [t, g] of threads) if (skip.has(g.chan)) threads.delete(t);
 
   let wrote = 0;
   for (const [thread, g] of threads) {

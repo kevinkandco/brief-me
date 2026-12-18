@@ -965,6 +965,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
+  // Skipped items Kevin chose to leave: out of this triage run, even when a refresh brings them back.
+  const [left, setLeft] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(focus ?? null);
   const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" | "handoff" | "nf" } | null>(null);
@@ -1127,7 +1129,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const toggle = (id: string, kind: "later" | "dismiss" | "more" | "handoff" | "nf") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
 
   const live = items.filter((i) => !gone[i.id]);
-  const all = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
+  // Things that arrive while triage is open (the page refreshes itself) join the end of the queue. Before this,
+  // they counted in the progress bar but never got a card, so triage said "That's everything." with dashes left.
+  const ids = [...order, ...live.filter((i) => !order.includes(i.id) && !left.includes(i.id)).map((i) => i.id)];
+  const all = ids.filter((id) => !left.includes(id)).map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
   // Skipped items don't loop back. They wait at the end, and Kevin decides whether to go through them.
   const queue = all.filter((i) => !skipped.includes(i.id));
   const leftOver = all.filter((i) => skipped.includes(i.id));
@@ -1196,7 +1201,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
 
   if (oneByOne) {
     const doneN = Object.keys(gone).length;
-    const total = doneN + live.length;
+    // Count only what triage will actually show: what's decided plus what's still queued or skipped.
+    const total = doneN + all.length;
     const doneKinds = Object.values(gone);
     const hint = cur ? hints[cur.id] : undefined;
     const pos = (id: string) => `From triage · ${doneN + 1 + Math.max(0, queue.findIndex((i) => i.id === id))} of ${total}`;
@@ -1277,7 +1283,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             </ul>
             <div className="tri-btns">
               <button onClick={() => setSkipped([])}>Go through {leftOver.length === 1 ? "it" : `the ${leftOver.length}`}</button>
-              <button onClick={() => { setOrder((o) => o.filter((id) => !skipped.includes(id))); setSkipped([]); }}>Leave {leftOver.length === 1 ? "it" : "them"}</button>
+              <button onClick={() => { setLeft((l) => [...l, ...skipped]); setOrder((o) => o.filter((id) => !skipped.includes(id))); setSkipped([]); }}>Leave {leftOver.length === 1 ? "it" : "them"}</button>
             </div>
           </div>
         ) : (

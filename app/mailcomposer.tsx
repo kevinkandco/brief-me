@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import { composeInfo, draftReply, newMailInfo, peopleSearch, sendEmail, sendNewEmail, unschedule } from "./actions";
 import { PersonName } from "./person";
 import { laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
+import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
+import { looksLikeNote } from "@/lib/notelike";
 import "./mailcomposer.css";
 
 /**
@@ -168,6 +170,9 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   const [pend, setPend] = useState<Pending | null>(null);
   const [empty, setEmpty] = useState(!draft && !restore?.html.replace(/<[^>]+>|&nbsp;/g, "").trim());
   const [subject, setSubject] = useState("");
+  // Draft from a note (Pb1W): what the last Write it wrote from, and a pending "Send this as is?".
+  const [wrote, setWrote] = useState<Written | null>(null);
+  const [asIs, setAsIs] = useState<{ at: string | null; label: string } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -234,12 +239,22 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     if (s && s.toString()) document.execCommand("createLink", false, url);
     else document.execCommand("insertHTML", false, `<a href="${esc(url)}">${esc(url)}</a>&nbsp;`);
   };
-  const rewrite = async () => {
-    setBusy("writing");
-    const r = await draftReply(loopId).catch(() => null);
+  /** Write it (⌘J): whatever is in the box is the note; the reply reads the thread, past emails, Who matters, the calendar. */
+  const rewrite = async (again?: string) => {
+    if (busy || !body.current) return;
+    const prev = again !== undefined && wrote ? wrote.prev : body.current.innerHTML;
+    const note = again ?? (body.current.innerText ?? "").trim();
+    setBusy("writing"); setErr(null); setAsIs(null);
+    const r = await draftReply(loopId, note).catch(() => null);
     setBusy(null);
-    if (r && "text" in r && r.text && body.current) { body.current.innerHTML = toHtml(r.text); setEmpty(false); }
-    else setErr(r && "queued" in r && r.queued ? "I'll write it at the next check-in." : "Couldn't write it right now.");
+    if (r && "text" in r && r.text && body.current) {
+      body.current.innerHTML = toHtml(r.text); setEmpty(false);
+      setWrote({ note, prev, used: ("used" in r && r.used) || [], blanks: ("blanks" in r && r.blanks) || [] });
+    } else setErr(r && "queued" in r && r.queued ? "I'll write it at the next check-in." : "Couldn't write it right now.");
+  };
+  const undoWrite = () => {
+    if (!wrote || !body.current) return;
+    body.current.innerHTML = wrote.prev; setEmpty(!body.current.textContent?.trim()); setWrote(null);
   };
   const addFiles = (list: FileList | null) => {
     if (!list) return;
@@ -271,10 +286,13 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     else onSent(`${fresh ? "Emailed" : mode === "forward" ? "Forwarded" : "Sent"} ${fresh ? who : `to ${who}`}`);
   };
   /** 10 seconds to take it back, then it goes (or is scheduled). */
-  const send = (at: string | null, label: string) => {
+  const send = (at: string | null, label: string, sure = false) => {
     setMenu(null);
     if (blocked) return;
     setErr(null);
+    // A rough note never goes out by accident: ask once (Kevin's pick, Dec 18).
+    if (!sure && mode !== "forward" && !wrote && looksLikeNote(body.current?.innerText ?? "", "mail")) { setAsIs({ at, label }); return; }
+    setAsIs(null);
     if (onQueue) { onQueue({ snap: snap(), who, at, label }); return; }
     let left = 10;
     setPend({ left, at, label });
@@ -295,6 +313,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     if (e.key === "Escape") { e.stopPropagation(); if (menu) setMenu(null); else if (link !== null) setLink(null); else if (pend) undo(); else if (onQueue) onClose(); return; }
     if (m && e.key === "Enter") { e.preventDefault(); send(null, "now"); return; }
     if (m && (e.key === "k" || e.key === "K")) { e.preventDefault(); e.stopPropagation(); askLink(); return; }
+    if (m && (e.key === "j" || e.key === "J") && canWrite && mode !== "forward" && !fresh) { e.preventDefault(); e.stopPropagation(); void rewrite(); return; }
     // Keep the app's single-key shortcuts out of the way while typing.
     e.stopPropagation();
   };
@@ -351,10 +370,11 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
         </>
       ) : <p className="mc-note">{err ? "" : "Getting who this goes to…"}</p>}
 
+      {wrote ? <NoteLine w={wrote} busy={busy === "writing"} onAgain={(n) => void rewrite(n)} onUndo={undoWrite} /> : null}
       <div
         ref={body} className="mc-body" contentEditable={!pend && busy !== "sending"} suppressContentEditableWarning role="textbox" aria-multiline="true"
-        aria-label={fresh ? "Your email" : mode === "forward" ? "Your note" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : "Write your reply"}
-        onInput={() => setEmpty(!body.current?.textContent?.trim())}
+        aria-label={fresh ? "Your email" : mode === "forward" ? "Your note" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : canWrite ? WRITE_PH : "Write your reply"}
+        onInput={() => { const none = !body.current?.textContent?.trim(); setEmpty(none); if (none) setWrote(null); }}
         onPaste={(e) => {
           // Pasted text comes in plain; formatting is yours to add (keeps odd pasted styles out of the email).
           const t = e.clipboardData.getData("text/plain");
@@ -369,6 +389,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
         </form>
       ) : null}
 
+      {wrote ? <UsedLine w={wrote} /> : null}
       {sig ? <div className="mc-sig" aria-label="Your Gmail signature, added when it sends" dangerouslySetInnerHTML={{ __html: sig }} />
         : ctx ? <p className="mc-note">No Gmail signature for {from}. <a href="https://mail.google.com/mail/#settings/general" target="_blank" rel="noreferrer">Add one in Gmail</a></p> : null}
 
@@ -399,6 +420,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
       ) : null}
       {err && ctx ? <p className="mc-err" role="alert">{err}</p> : null}
 
+      {asIs ? <AsIsAsk onCancel={() => setAsIs(null)} onWrite={() => void rewrite()} onSend={() => send(asIs.at, asIs.label, true)} /> : null}
       <div className="mc-act">
         <span className="mc-pop">
           <span className="mc-send">
@@ -432,7 +454,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 5l-4.8 4.8a1.3 1.3 0 001.8 1.8l5-5a2.6 2.6 0 00-3.7-3.7l-5 5a3.9 3.9 0 005.5 5.5L13.5 9" /></svg>
           </button>
           <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-          {canWrite && mode !== "forward" ? <button type="button" className="mc-rw" onClick={rewrite} disabled={!!busy}>{busy === "writing" ? "Writing…" : empty ? "Write it" : "Rewrite"}</button> : null}
+          {canWrite && mode !== "forward" && !fresh ? <button type="button" className="mc-rw" title="Turns what you typed into the reply, from the thread, your past emails with them and your calendar" onClick={() => void rewrite()} disabled={!!busy}>{busy === "writing" ? "Writing…" : wrote ? "Write again" : "Write it"} <kbd>⌘J</kbd></button> : null}
         </span>
         <span className="sp" />
         {pend ? (

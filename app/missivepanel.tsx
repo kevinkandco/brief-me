@@ -10,6 +10,8 @@ import {
 import type { AssignedView, MEntry, MThread } from "@/lib/missive";
 import { effectFor } from "@/lib/missiveeffect";
 import "./mailcomposer.css";
+import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
+import { looksLikeNote } from "@/lib/notelike";
 import "./missive.css";
 
 /**
@@ -233,6 +235,12 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, on
   const [text, setText] = useState(kept?.text ?? draft ?? (r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : ""));
   const [close, setClose] = useState(kept?.close ?? false);
   const [note, setNote] = useState<string | null>(null);
+  // Draft from a note (Pb1W): what the last Write it wrote from, and a pending "Send this as is?".
+  const [wrote, setWrote] = useState<Written | null>(null);
+  const [asIs, setAsIs] = useState(false);
+  const [writing, setWriting] = useState(false);
+  /** The note is what's typed, minus the "Hi X," the box starts with. */
+  const noteOf = (v: string) => v.replace(/^\s*(hi|hey|hello)\b[^\n]{0,40},?\s*\n+/i, "").trim();
   const keep = useRef(onKeep);
   useEffect(() => { keep.current = onKeep; });
   useEffect(() => { keep.current?.({ to, all, text, close }); }, [to, all, text, close]);
@@ -241,9 +249,21 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, on
   const d = useDelayedSend();
   const ref = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
-  const send = () => {
-    if (!text.trim() || busy || d.left !== null) return;
+  const writeIt = async (again?: string) => {
+    if (writing || d.left !== null) return;
+    const prev = again !== undefined && wrote ? wrote.prev : text;
+    const n = again ?? noteOf(text);
+    setWriting(true); setNote(null); setAsIs(false);
+    const x = await draftReply(loopId, n).catch(() => null);
+    setWriting(false);
+    if (x && "text" in x && x.text) { setText(x.text); setWrote({ note: n, prev, used: ("used" in x && x.used) || [], blanks: ("blanks" in x && x.blanks) || [] }); }
+    else setNote(x && "queued" in x && x.queued ? "Claude will write it at the next check-in." : "Couldn't write it right now.");
+  };
+  const send = (sure = false) => {
+    if (!text.trim() || busy || writing || d.left !== null) return;
     setErr(null);
+    if (!sure && !wrote && looksLikeNote(noteOf(text), "mail")) { setAsIs(true); return; }
+    setAsIs(false);
     const toList = to.split(/,(?![^<]*>)/).map((s) => s.trim()).filter(Boolean);
     const input = { text, to: toList, cc: r.cc.map(show), all, close };
     if (onQueue) { onQueue({ who: toList.map((x) => first(x) || x).join(", "), send: () => missiveReplyAction(loopId, input) }); return; }
@@ -261,20 +281,20 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, on
         <label className="mv-row"><span>Cc</span><em className={all ? "" : "off"}>{r.cc.map((c) => c.name || c.address).join(", ")}</em>
           <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Just them" : "Reply all"}</button></label>
       ) : null}
-      <textarea ref={ref} className="mv-text" rows={5} value={text} disabled={busy || d.left !== null} aria-label="Reply"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if (e.key === "Escape") onCancel(); }} />
+      {wrote ? <NoteLine w={wrote} busy={writing} onAgain={(n) => void writeIt(n)} onUndo={() => { setText(wrote.prev); setWrote(null); }} /> : null}
+      <textarea ref={ref} className="mv-text" rows={5} value={text} disabled={busy || writing || d.left !== null} aria-label="Reply" placeholder={WRITE_PH}
+        onChange={(e) => { setText(e.target.value); if (!noteOf(e.target.value)) setWrote(null); }}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if ((e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "J")) { e.preventDefault(); void writeIt(); } if (e.key === "Escape") onCancel(); }} />
+      {wrote ? <UsedLine w={wrote} /> : null}
       <p className="mv-sig">Your Missive signature for this address is added when it sends.</p>
       <div className="mv-then"><label><input type="checkbox" checked={close} onChange={(e) => setClose(e.target.checked)} /> Close the conversation after it sends</label></div>
+      {asIs ? <AsIsAsk onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => send(true)} /> : null}
       <div className="mv-send">
         {d.left !== null
           ? <span className="hint" role="status">Sending in {d.left}s · <button type="button" className="link" onClick={d.undo}>Undo</button></span>
-          : <button type="button" className="primary" disabled={busy || !text.trim() || !to.trim()} onClick={send}>{busy ? "Sending…" : "Send"}</button>}
+          : <button type="button" className="primary" disabled={busy || writing || !text.trim() || !to.trim()} onClick={() => send()}>{busy ? "Sending…" : "Send"}</button>}
         {onQueue ? <button type="button" disabled={busy || !text.trim()} onClick={() => start(async () => { const x = await saveDraft(loopId, text).catch(() => null); setNote(x ? "Saved here. It hasn't been sent." : "Couldn't save it."); })}>Save draft</button> : null}
-        {onQueue ? <button type="button" disabled={busy} onClick={() => start(async () => {
-          const x = await draftReply(loopId).catch(() => null);
-          if (x && "text" in x && x.text) { setText(x.text); setNote(null); } else setNote(x && "queued" in x && x.queued ? "Claude will write it at the next check-in." : "Couldn't write it right now.");
-        })}>{canWrite ? "Rewrite" : "Have Claude rewrite it"}</button> : null}
+        <button type="button" className="mv-write" disabled={busy || writing || d.left !== null} title="Turns what you typed into the reply, from the conversation, your past emails with them and your calendar" onClick={() => void writeIt()}>{writing ? "Writing…" : wrote ? "Write again" : canWrite === false ? "Have Claude write it" : "Write it"} <kbd>⌘J</kbd></button>
         <span className="sp" />
         <span className="hint">⌘↵ · {UNDO_S}s to undo</span>
       </div>

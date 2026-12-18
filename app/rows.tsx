@@ -984,7 +984,7 @@ export function PanelEmail({ it }: { it: RowItem }) {
   );
 }
 
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf }: { items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf, keepMounted = false }: { keepMounted?: boolean; items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
@@ -1086,7 +1086,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   };
   const startWithMarks = (id?: string) => {
     setNfMenu(false);
-    start(async () => { await startFocusWithMarks(id ?? null); router.push("/"); router.refresh(); });
+    start(async () => { await startFocusWithMarks(id ?? null); window.location.assign("/"); });
   };
   const agentDone = (it: RowItem) => {
     const d = it.dispatch;
@@ -1455,7 +1455,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <MarkedEnd rows={marks} label={nf?.label ?? null} minutes={nf?.minutes ?? null} files={nf?.files}
                 onRemove={(id) => unmarkIt(id)}
                 onReorder={(ids) => { setMarks((m) => ids.map((id) => m.find((x) => x.id === id)!).filter(Boolean)); start(async () => { await reorderMarksAction(ids); }); }}
-                onStart={() => startWithMarks(marks[0]?.id)} onDone={() => { router.push("/"); }} />
+                onStart={() => startWithMarks(marks[0]?.id)} onDone={() => { window.location.assign("/"); }} />
             ) : null}
             {marks.length ? null : end ?? <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>}
             {end && !marks.length ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
@@ -1649,6 +1649,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   };
 
   if (!live.length) {
+    // Triage keeps this mounted when the page refreshes to an empty queue, so the end card stays. Nothing to say here.
+    if (keepMounted && !items.length) return null;
     return <p className="sub" style={{ marginTop: 8 }}>{items.length ? `All clear. ${Object.keys(gone).length} done.` : "Nothing needs you. Go do something else."}</p>;
   }
 

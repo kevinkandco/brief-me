@@ -225,8 +225,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const [lead, ...nowRest] = nowRows;
 
   // Triage from the dock: just the ones that can't wait, or everything.
-  const urgentN = nowRows.length;
-  const triageOffer = items.length ? { total: items.length, urgent: light ? 0 : urgentN, urgentLabel: day?.nextBusy ? `The ${urgentN} before ${hmFull(day.nextBusy.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null;
+  const triageOffer = items.length ? { total: items.length } : null;
 
   // Waiting on others and Slipping, compact.
   const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : 0);

@@ -35,7 +35,6 @@ html[data-theme=dark] .dock-box{box-shadow:0 8px 28px -8px rgba(0,0,0,.5)}
 .dock-box .np-row .np-orb{width:32px;height:32px;margin-right:6px}
 .dock-box .dock-bar{border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
 .dock-box .dock-triage{margin-left:auto}
-body:has(.dock-box) .dock-choose{bottom:calc(128px + env(safe-area-inset-bottom))}
 
 /* The floating bar stays above other bottom bars: the floating ask box, meeting prep's sticky bar, toasts. */
 body:has(.ask.floating) .np{bottom:calc(88px + env(safe-area-inset-bottom))}

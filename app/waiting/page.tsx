@@ -55,7 +55,7 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
     const how = ho ? `you handed this off${ho.to ? ` to ${firstName(ho.to)}` : ""} ${dayWord(ho.sent_at ?? l.first_seen_at)}` : `you asked ${dayWord(l.first_seen_at)}`;
     const person = !!l.counterparty && !/^(Claude|Codex):/.test(l.counterparty);
     const src = SOURCE_NAME[l.source ?? ""] ?? null;
-    const pill: { text: string; tone: Tone } = nudged ? { text: `Nudged ${nudged.nudges_sent}${(nudged.nudge_auto ?? 0) >= (nudged.nudges_sent ?? 0) ? ` of ${nudged.nudge_auto}` : ""}`, tone: "orange" }
+    const pill: { text: string; tone: Tone } = nudged ? { text: (nudged.nudge_auto ?? 0) > (nudged.nudges_sent ?? 0) ? `Nudged ${nudged.nudges_sent} of ${nudged.nudge_auto}` : `Nudged ${nudged.nudges_sent === 1 ? "once" : "twice"}`, tone: "orange" }
       : hoState === "looks_done" ? { text: "Looks done", tone: "teal" }
       : hoState === "asked" ? { text: "Asked you", tone: "orange" }
       : hoState === "moving" ? { text: "Moving", tone: "teal" }

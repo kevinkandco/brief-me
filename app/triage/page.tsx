@@ -61,7 +61,8 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
         : <p className="sub">Go do something else. I&apos;ll hold anything that can wait.</p>}
 
       <div style={{ marginTop: 18 }}>
-        {queue.length ? <Rows items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} nf={nf} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} /> : null}
+        {/* Always mounted: the page refreshes itself during triage, and an empty queue must not wipe the end card. */}
+        {<Rows keepMounted items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} nf={nf} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />}
         <Calls calls={rowCalls} />
       </div>
 

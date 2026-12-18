@@ -3,9 +3,10 @@ import { cookies } from "next/headers";
 import type { ReactNode } from "react";
 import { readSession, SESSION_COOKIE } from "@/lib/session";
 import { Nav } from "../nav";
-import { editLesson, forget, saveCleanupMode, saveLater, savePipeline, saveProfile, savePrepLead, saveSchedule, teach, testAlert } from "../actions";
+import { editLesson, forget, saveCleanupMode, saveFocusSettings, saveLater, savePipeline, saveProfile, savePrepLead, saveSchedule, teach, testAlert } from "../actions";
 import { pipeline } from "@/lib/pipeline";
 import { laterDefaults } from "@/lib/later";
+import { focusPrefs } from "@/lib/nextfocus";
 import { clearedSearchUrl } from "@/lib/gmail";
 import { subscriptionCount, vapidPublicKey } from "@/lib/notify";
 import { Alerts } from "../alerts";
@@ -102,6 +103,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
   // Settings values, one short phrase each.
   const later = laterDefaults(profile.later_defaults);
+  const fp = focusPrefs(profile.focus_prefs);
   const schedValue = `${sched.weekends ? "Every day" : "Weekdays"}, ${sched.mode === "calendar" ? "before meetings" : t12(sched.morning)}${sched.evening ? ` + ${t12(sched.evening)}` : ""}`;
   const cleanLabel = cleanMode === "off" ? "Off" : cleanMode === "suggest" ? "Only list" : "Clean up by type";
   const needsArchive = gmail ? gmail.accounts.filter((a) => !a.canArchive) : [];
@@ -266,6 +268,31 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   <div className="row"><label>Tomorrow, and &ldquo;in N days&rdquo;, at <input type="time" name="morning" defaultValue={later.morning} /></label></div>
                   <div className="row"><label>This weekend, Saturday at <input type="time" name="weekend" defaultValue={later.weekend} /></label></div>
                   <div className="row"><label>Next week, Monday at <input type="time" name="next_week" defaultValue={later.next_week} /></label></div>
+                  <button className="primary" type="submit">Save</button>
+                </form>
+              </Row>
+
+              <Row label="Focus" value={fp.order === "first" ? "Marked things go first" : "Marked things after your picks"} id="focus">
+                <form action={saveFocusSettings} className="sched">
+                  <p className="fine">What Next focus (F) in triage does with what you mark.</p>
+                  <div className="row"><label>Next focus is <select name="next" defaultValue={fp.next}>
+                    <option value="any">The next focus on my calendar, or one I start</option>
+                    <option value="calendar">Only focus blocks on my calendar</option>
+                  </select></label></div>
+                  <div className="row"><label>In that focus they go <select name="order" defaultValue={fp.order}>
+                    <option value="first">Up first, before my picks</option>
+                    <option value="after">After my picks</option>
+                  </select></label></div>
+                  <div className="row"><label>If no focus is planned <select name="none" defaultValue={fp.none}>
+                    <option value="suggest">Suggest a block on home</option>
+                    <option value="wait">Wait for my next focus</option>
+                  </select></label></div>
+                  <div className="row"><label>Not done when it ends <select name="carry" defaultValue={fp.carry}>
+                    <option value="next">Up first in the next one</option>
+                    <option value="triage">Back to triage</option>
+                  </select></label></div>
+                  <div className="row"><label><input type="checkbox" name="task_tool" defaultChecked={fp.task_tool} /> Also add them to today in my task list</label></div>
+                  <p className="fine">If something rolls over twice without getting done, it goes back to triage and I ask if it still matters.</p>
                   <button className="primary" type="submit">Save</button>
                 </form>
               </Row>

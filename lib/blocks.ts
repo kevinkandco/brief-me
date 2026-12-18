@@ -161,7 +161,15 @@ export async function startDueBlock(now = new Date(), only?: string): Promise<He
   await db`update profiles set mode = ${due.mode}, mode_until = ${until} where user_id = ${USER_ID}`;
   const { startAway } = await import("./away");
   await startAway(due.mode, until);
-  if (due.mode === "focus" && due.title) {
+  // Marked in triage for this focus (Paper Pb1U): it opens on the first of those, unless Settings › Focus puts them after the picks.
+  const nf = due.mode === "focus" ? await import("./nextfocus").then(async (n) => {
+    const prefs = await n.loadFocusPrefs();
+    return prefs.order === "first" ? n.marksFor(await n.marked(), due.start)[0] ?? null : null;
+  }).catch(() => null) : null;
+  if (nf) {
+    const { setWorking } = await import("./modes");
+    await setWorking({ title: nf.title.slice(0, 200), key: `loop:${nf.id}`, source: nf.source, url: nf.url }).catch(() => null);
+  } else if (due.mode === "focus" && due.title) {
     // Several tasks: Focus opens on the first, and the arrows step through the rest (they lead its list).
     const first = due.tasks[0];
     const { setWorking } = await import("./modes");

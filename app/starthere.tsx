@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { setMode, startMarkAction } from "./actions";
+import { blockTime } from "./actions/blocks";
 import { HandOffMenu, TaskResultPanel } from "./taskhand";
 import type { StartPoint } from "@/lib/starthere";
 import "./starthere.css";
@@ -18,6 +19,23 @@ export function StartHere({ points, free, later }: { points: StartPoint[]; free:
       <div className="sh-h"><span>Start here</span>{free ? <span className="sh-free">{free}</span> : null}</div>
       {points.map((p, i) => <StartRow key={p.key} p={p} lead={i === 0} later={later} />)}
     </section>
+  );
+}
+
+/** Block it for what you marked: holds the stretch on the calendar, and the focus starts on them by itself. */
+function BlockBtn({ cls, label, start, end, onPick }: { cls: string; label: string; start: string; end: string; onPick: () => void }) {
+  const router = useRouter();
+  const [pending, go] = useTransition();
+  const [err, setErr] = useState<string | null>(null);
+  return (
+    <>
+      <button type="button" className={cls} disabled={pending} onClick={() => go(async () => {
+        setErr(null); onPick();
+        const r = await blockTime({ mode: "focus", start, end, title: null });
+        if (r && "ok" in r && !r.ok) setErr("Couldn't block it"); else router.refresh();
+      })}>{pending ? "Blocking…" : label}</button>
+      {err ? <span className="bm-err">{err}</span> : null}
+    </>
   );
 }
 
@@ -47,6 +65,8 @@ function StartRow({ p, lead, later }: { p: StartPoint; lead: boolean; later: { l
             <input type="hidden" name="start_kind" value={p.kind} />
             <button type="submit" className={cls}>{a.label}</button>
           </form>
+        ) : a.type === "block" ? (
+          <BlockBtn cls={cls} label={a.label} start={a.start} end={a.end} onPick={pick} />
         ) : a.type === "link" ? (
           /^https?:/.test(a.href)
             ? <a className={cls} href={a.href} target="_blank" rel="noreferrer" onClick={pick}>{a.label} ↗</a>

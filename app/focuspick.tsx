@@ -10,7 +10,7 @@ import { ClaudeInPlace } from "./claudenow";
 import { FocusContext } from "./focusctx";
 import type { ClaudeNow } from "@/lib/claudeline";
 
-export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean };
+export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean; /** Marked for this focus in triage (Paper Pb1U): it leads, and isn't one of your picks. */ marked?: boolean };
 export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string } | null;
 
 const Hidden = ({ p }: { p: PickT }) => (

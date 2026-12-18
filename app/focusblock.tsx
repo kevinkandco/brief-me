@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import "./nextfocus.css";
 import { chooseWork, pickSet, takeBackClaudeAction } from "./actions";
 import { HandPanel } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
@@ -84,6 +85,7 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, o
   const claude = rows.filter((r) => r.who === "claude" && !r.done);
   const openMin = yours.filter((r) => !r.done && r.who === "you").reduce((s, r) => s + (r.task.minutes ?? 0), 0);
   const allDone = yours.length > 0 && yours.every((r) => r.done);
+  const anyMarked = yours.some((r) => r.task.marked);
   const states = claude.map(claudeState);
   const asks = states.filter((s) => s.tone === "question").length;
   const ready = states.filter((s) => s.tone === "ready").length;
@@ -94,10 +96,14 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, o
       {yours.length ? (
         <div className="fb-g">
           <div className="fb-h"><span>Yours · {allDone ? `${yours.length} done` : yours.length}</span>{!allDone && openMin ? <span className="fb-hr">About {openMin} min</span> : null}</div>
-          {yours.map((r) => {
+          {yours.map((r, k) => {
             const now = !peek && !r.done && r.who === "you" && curKey === r.task.key;
+            // Marked in triage (Pb1U): its own group up top, then the rest "if there's time".
+            const sub = anyMarked && (k === 0 || !!yours[k - 1].task.marked !== !!r.task.marked)
+              ? <div className={`fb-sub${r.task.marked ? "" : " then"}`}>{r.task.marked ? "You marked in triage" : "Then, if there's time"}</div> : null;
             return (
-              <div key={r.task.key} className={`fb-r${now ? " now" : ""}${r.done ? " done" : ""}`}>
+              <Fragment key={r.task.key}>{sub}
+              <div className={`fb-r${now ? " now" : ""}${r.done ? " done" : ""}`}>
                 <span className="fb-m" aria-hidden>{r.done ? <Check /> : null}</span>
                 <span className="fb-t">{r.task.title}</span>
                 {r.done ? (
@@ -112,14 +118,14 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, o
                   : r.who === "person" && r.hand ? <HandLink hand={r.hand} task={r.task} label={r.hand.line.split(" · ")[0]} className="fb-s fb-sl" />
                     : now ? <span className="fb-s on">On it now</span>
                       : r.task.minutes ? <span className="fb-s">{r.task.minutes} min</span> : null}
-                {onAdd && !r.done && !now ? (
+                {onAdd && !r.done && !now && !r.task.marked ? (
                   <form action={pickSet} className="fb-inline">
                     <input type="hidden" name="op" value="remove" /><input type="hidden" name="block" value={setId ?? ""} />
                     <input type="hidden" name="key" value={r.task.key} /><input type="hidden" name="title" value={r.task.title} />
                     <button type="submit" className="fb-x" aria-label={`Take ${r.task.title} out of this focus`} title="Take it out">×</button>
                   </form>
                 ) : null}
-              </div>
+              </div></Fragment>
             );
           })}
           {onAdd ? <button type="button" className="fb-add" onClick={onAdd}>+ Add from your list</button> : null}

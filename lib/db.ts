@@ -74,6 +74,8 @@ export type Profile = {
   last_run_at: Date | null;
   brief_schedule?: BriefSchedule | null;
   later_defaults?: Partial<import("./later").LaterDefaults> | null;
+  /** Settings › Focus (migration 0028): what "next focus" means for things you mark in triage. */
+  focus_prefs?: Partial<import("./nextfocus").FocusPrefs> | null;
   /** Minutes before a call with prep that Focus switches to the prep view; null = off (migration 0019). */
   prep_lead_min?: number | null;
 };

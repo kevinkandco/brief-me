@@ -88,12 +88,28 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const blockNow = m === "focus" ? (await heldToday().catch(() => [])).find((h) => h.tasks.length > 1 && new Date(h.start).getTime() <= Date.now() && new Date(h.end).getTime() > Date.now()) : undefined;
     // No calendar block: the set you picked in this Focus (Paper Pa1Q) works the same way once it has two or more.
     const setTasks = blockNow?.tasks ?? ((working?.picked?.length ?? 0) > 1 ? working!.picked! : []);
-    const blockPicks = setTasks.map((t) => ({ key: t.key, title: t.title, why: null, source: t.source, url: t.url, minutes: t.minutes }));
+    const setPicks = setTasks.map((t) => ({ key: t.key, title: t.title, why: null as string | null, source: t.source, url: t.url, minutes: t.minutes, marked: false }));
+    // Marked in triage for the next focus (Paper Pb1U): they lead this focus (or follow the picks, per Settings › Focus).
+    const marks = m === "focus" ? await (async () => {
+      const nfl = await import("@/lib/nextfocus");
+      const prefs = await nfl.loadFocusPrefs();
+      const all = await nfl.marked().catch(() => []);
+      if (!all.length) return { list: [] as { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes: number; marked: boolean }[], first: true };
+      const held = (await heldToday().catch(() => [])).find((h) => h.mode === "focus" && new Date(h.start).getTime() <= Date.now() + 5 * 60_000 && new Date(h.end).getTime() > Date.now());
+      if (prefs.next === "calendar" && !held) return { list: [], first: true };
+      const mine = nfl.marksFor(all, held?.start ?? new Date(away.session.started_at));
+      return { list: mine.map((x) => ({ key: `loop:${x.id}`, title: x.title, why: "You marked it in triage." as string | null, source: x.source, url: x.url, minutes: x.minutes, marked: true })), first: prefs.order === "first" };
+    })() : { list: [], first: true };
+    const markKeys = new Set(marks.list.map((x) => x.key));
+    const setOnly = setPicks.filter((p) => !markKeys.has(p.key));
+    const blockPicks = (marks.first ? [...marks.list, ...setOnly] : [...setOnly, ...marks.list]).filter((p) => !p.marked || (!done.has(p.key) && !done.has(p.title)));
     const inBlock = new Set(blockPicks.flatMap((p) => [p.key, p.title.toLowerCase()]));
     // Handed to someone (Kelsey has it, no reply owed by you yet): not yours to work on, so it leaves the list.
     const { handFor, withSomeoneElse } = await import("@/lib/taskhand");
     const mine = (p: { key: string; title: string }) => !withSomeoneElse(handFor(hands, p.key, p.title));
-    const picks = [...blockPicks, ...picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()) && mine(p))].filter((p) => !done.has(p.key) && !done.has(p.title));
+    const others = picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()) && mine(p));
+    // "After my picks" with no set: your picks first, then what you marked.
+    const picks = (!marks.first && !setOnly.length ? [...others, ...blockPicks] : [...blockPicks, ...others]).filter((p) => !done.has(p.key) && !done.has(p.title));
     const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll], 200) : { rest: [], more: 0, source: null };
     const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title) && mine(p)) };
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
@@ -103,7 +119,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <Guard keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={blockPicks.length > 1 ? { tasks: blockPicks, done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={setOnly.length + marks.list.length > 1 || (marks.list.length && picks.length > 1) ? { tasks: setOnly.length + marks.list.length > 1 ? blockPicks : picks.slice(0, marks.list.length + 3), done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),
@@ -197,7 +213,20 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   // Notes from Focus and Away (Paper Pb1K): the ones whose time has come lead Start here, timed ones sit in Rest of today.
   const { openNotes, splitNotes } = await import("@/lib/notes");
   const { due: dueNotes, later: laterNotes } = splitNotes(await openNotes().catch(() => []), now);
+  // Marked in triage for the next focus (Paper Pb1U, E): the next focus row lists them, or with none planned, Start here offers one.
+  const nfl = await import("@/lib/nextfocus");
+  const [allMarks, fprefs] = await Promise.all([nfl.marked().catch(() => []), nfl.loadFocusPrefs().catch(() => nfl.FOCUS_PREFS)]);
+  const nextFocusRow = rest.find((r) => r.kind === "block" && r.held.mode === "focus");
+  const rowMarks = nextFocusRow ? nfl.marksFor(allMarks, new Date(nextFocusRow.start)) : [];
+  const markMin = allMarks.reduce((n, x) => n + x.minutes, 0);
+  const openStretch = rest.find((r) => r.kind === "suggest" && r.s.mode === "focus" && r.end - Math.max(r.start, now) >= 20 * 60_000);
+  const markedIn = !nextFocusRow && allMarks.length && fprefs.none === "suggest" ? {
+    n: allMarks.length, minutes: markMin, titles: allMarks.map((x) => x.title),
+    first: { id: allMarks[0].id, title: allMarks[0].title, source: allMarks[0].source, url: allMarks[0].url },
+    slot: openStretch ? { start: Math.max(Math.ceil(openStretch.start / 300_000) * 300_000, Math.ceil(now / 300_000) * 300_000), end: Math.min(openStretch.end, Math.max(Math.ceil(openStretch.start / 300_000) * 300_000, Math.ceil(now / 300_000) * 300_000) + Math.max(30, Math.ceil(markMin / 5) * 5) * 60_000) } : null,
+  } : null;
   const points = await startPoints({
+    marked: markedIn,
     notes: dueNotes,
     now, freeUntil: freeEnd, nextMeeting: meet, preps: todayPreps, claude: homeClaude, picks: startPicks, focusUntil: fdef.until,
     // The brief already has its Listen pill under the greeting, so it isn't a starting point too.
@@ -258,7 +287,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
               {rest.map((r, i) => <Fragment key={`f-${r.kind}-${r.start}`}>{laterNotes.filter((x) => x.when!.getTime() <= r.start && (i === 0 || x.when!.getTime() > rest[i - 1].start)).map((x) => <NoteRow key={x.id} n={x} />)}{r.kind === "block" ? (
                 <HeldRow key={`block-${r.held.id}`} time={listTime(r.start)} canWrite={!!day?.canWrite} tasks={listTasks} from={listFrom}
                   roomEnd={rest.slice(i + 1).find((x) => x.kind !== "suggest" && !(x.kind === "meeting" && x.free))?.start ?? r.end}
-                  on={false} h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
+                  on={false} marked={r === nextFocusRow ? rowMarks.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes })) : undefined} picks={fprefs.order === "after" ? "after" : "first"} h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
               ) : (
                 <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}${r.kind === "suggest" ? ` m-${r.s.mode}-s` : ""}${r.kind === "meeting" && r.free ? " is-free" : ""}`} data-ev={r.kind === "meeting" ? evKey(r) : undefined}>
                   <span className="tm">{listTime(r.start)}</span>

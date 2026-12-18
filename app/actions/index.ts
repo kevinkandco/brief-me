@@ -1422,3 +1422,25 @@ export async function saveFocusSettings(formData: FormData) {
   revalidatePath("/settings");
   revalidatePath("/");
 }
+
+/**
+ * Later ▾ on a Focus row (Paper Pa1Y, B). Marked in triage: "next" keeps it held for the focus after this one,
+ * "at" brings it back to Needs you at that time, "triage" unmarks it. Returns what Undo needs.
+ */
+export async function focusLaterAction(loopId: string, choice: "next" | "at" | "triage", iso?: string | null) {
+  const nf = await import("@/lib/nextfocus");
+  if (choice === "next") await nf.retargetMark(loopId, iso ?? new Date(Date.now() + 60 * 60_000).toISOString());
+  else {
+    await nf.unmark(loopId);
+    if (choice === "at" && iso) await applyAction(loopId, "snooze", "app", { snooze: iso }).catch(() => null);
+  }
+  revalidatePath("/");
+  return { ok: true as const };
+}
+/** Undo for Later ▾: held for this focus again, at the end of the list. */
+export async function focusLaterUndoAction(loopId: string) {
+  const nf = await import("@/lib/nextfocus");
+  await nf.markNextFocus(loopId, null).catch(() => null);
+  revalidatePath("/");
+  return { ok: true as const };
+}

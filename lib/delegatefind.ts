@@ -10,7 +10,7 @@ import { gmail, gmailAccounts, threadUrl } from "./gmail";
  */
 
 export type Found = { title: string; url: string; source: "notion" | "gmail" | "link"; detail: string | null };
-export type FoundSet = { chosen: Found | null; why: string | null; others: (Found & { skipped: string | null })[]; subject: string | null; nudges?: { at: string; text: string }[] };
+export type FoundSet = { chosen: Found | null; why: string | null; others: (Found & { skipped: string | null })[]; subject: string | null; nudges?: { at: string; text: string; by?: "me" | "you" }[] };
 
 const TZ = "America/Los_Angeles";
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString("en-US", { timeZone: TZ, month: "short", day: "numeric", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" }) : null);

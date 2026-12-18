@@ -5,6 +5,7 @@ import type { RowItem } from "../rows";
 import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { getWaiting } from "@/lib/triage";
+import type { HandoffCtx } from "@/lib/delegate";
 import { AGENT_LABEL, runningDispatches } from "@/lib/firewall";
 import { readableTitle } from "@/lib/readable";
 import { loadRow, loadToday, plural, toRow } from "@/lib/today";
@@ -15,6 +16,7 @@ export const dynamic = "force-dynamic";
 const DONE_WORDS = /\b(done|sent|signed|merged|shipped|approved|finished|replied|delivered|paid|booked|confirmed)\b/i;
 const ASK_WORDS = /\b(asked|question|needs your|waiting on you|wants you)\b|\?/i;
 const TZ = "America/Los_Angeles";
+const dayTime = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: TZ, weekday: "short", hour: "numeric", minute: "2-digit" });
 
 /**
  * Waiting on others (Paper F, Dec 10): what other people and agents owe you. What moved since your brief
@@ -32,6 +34,7 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
   const giveLabel = giveIt.toLocaleDateString("en-US", { weekday: "short", timeZone: TZ });
 
   const moved: LRowProps[] = [];
+  const delegates: string[] = [];
   const still: LRowProps[] = [];
 
   for (const l of loops) {
@@ -42,11 +45,18 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
     const hasMoved = hoState ? ["moving", "looks_done", "asked"].includes(hoState) : last > briefAt && last - first > 5 * 60_000;
     const quietDays = Math.floor((now - last) / 86_400_000);
     // Hand-offs (delegation thread, PR 72) carry context.handoff with a state: sent / moving / looks_done / asked / quiet.
-    const ho = (c.handoff && typeof c.handoff === "object" ? c.handoff : null) as { state?: string; to?: string; signal?: string; sent_at?: string } | null;
+    const ho = (c.handoff && typeof c.handoff === "object" ? c.handoff : null) as HandoffCtx | null;
+    if (ho) delegates.push(l.id);
+    // A nudge isn't them moving. Say what went out, by whom, when and how, and keep it with the rest that's waiting.
+    const nudged = ho && ho.state === "sent" && ho.nudges_sent ? ho : null;
+    const nudgeLine = nudged?.last_nudge
+      ? `No reply yet. ${nudged.last_nudge.by === "you" ? "You" : "I"} ${nudged.channel === "missive" ? `nudged ${firstName(nudged.to) ?? "them"} in Missive` : `emailed ${firstName(nudged.to) ?? "them"} a nudge`} ${dayTime(nudged.last_nudge.at)}${nudged.last_nudge.by === "you" ? "" : ", as you"}.`
+      : null;
     const how = ho ? `you handed this off${ho.to ? ` to ${firstName(ho.to)}` : ""} ${dayWord(ho.sent_at ?? l.first_seen_at)}` : `you asked ${dayWord(l.first_seen_at)}`;
     const person = !!l.counterparty && !/^(Claude|Codex):/.test(l.counterparty);
     const src = SOURCE_NAME[l.source ?? ""] ?? null;
-    const pill: { text: string; tone: Tone } = hoState === "looks_done" ? { text: "Looks done", tone: "teal" }
+    const pill: { text: string; tone: Tone } = nudged ? { text: `Nudged ${nudged.nudges_sent}${(nudged.nudge_auto ?? 0) >= (nudged.nudges_sent ?? 0) ? ` of ${nudged.nudge_auto}` : ""}`, tone: "orange" }
+      : hoState === "looks_done" ? { text: "Looks done", tone: "teal" }
       : hoState === "asked" ? { text: "Asked you", tone: "orange" }
       : hoState === "moving" ? { text: "Moving", tone: "teal" }
       : hasMoved
@@ -55,7 +65,7 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
       : { text: quietDays >= 1 ? `Quiet ${quietDays}d` : "Waiting", tone: quietDays >= 3 ? "orange" : "grey" };
     const row: LRowProps = {
       id: l.id, source: l.source, name: firstName(l.counterparty) ?? src, subject: readableTitle(l.title), note: how,
-      href: null, green: hasMoved ? (ho?.signal ?? change) : null,
+      href: null, green: hasMoved ? (ho?.signal ?? change) : nudgeLine,
       acts: hasMoved
         ? [{ kind: "triage", action: "done", label: "Close it", icon: "check", doneLabel: "Closed" },
           l.source_url ? { kind: "link", href: l.source_url, label: src ? `Open in ${src}` : "Open", icon: "open", external: true } : undefined]
@@ -108,9 +118,9 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
           <p className="sub">{total ? `${plural(total, "thing")} with other people and agents${moved.length ? ` · ${moved.length} moved since your brief` : ""}${quiet ? ` · ${quiet} gone quiet` : ""}.` : "Nobody owes you anything right now."}</p>
         </div>
       </header>
-      <NeedsList items={panelItems} initial={open && (known.has(open) || extra) ? open : null} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults}
+      <NeedsList items={panelItems} initial={open && (known.has(open) || extra) ? open : null} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} delegates={delegates}
         groups={[{ label: "Moved since your brief", rows: moved }, { label: "Still waiting", rows: still }].filter((g) => g.rows.length)} />
-      <p className="lp-foot">Nudges are drafts. Nothing goes out until you send it.</p>
+      <p className="lp-foot">Nudge on a row writes a draft for you to send. Hand-offs where you said &ldquo;I nudge, up to twice&rdquo; send on their own, and every one shows on its row.</p>
     </main>
   );
 }

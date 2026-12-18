@@ -1,7 +1,7 @@
 import { sql, USER_ID } from "./db";
 import { plainError } from "./plainerror";
 import { ask } from "./reply";
-import { acctFor, gmail, gmailAccounts } from "./gmail";
+import { acctFor, gmail, gmailAccounts, threadUrl } from "./gmail";
 import { listKnowledge } from "./knowledge";
 import { loadOriginal } from "./original";
 import { gatherSources } from "./handoff";
@@ -35,7 +35,9 @@ export type Delegation = {
   found: FoundSet | null; nudge_auto: number; nudges_sent: number;
 };
 /** What rides on the loop, so lists can show it without another query. */
-export type HandoffCtx = { id: string; to: string; channel: Channel; state: State; signal: string | null; signal_at: string | null; question: string | null; answers: string[] | null; quiet_at: string | null; sent_at: string | null };
+export type HandoffCtx = { id: string; to: string; channel: Channel; state: State; signal: string | null; signal_at: string | null; question: string | null; answers: string[] | null; quiet_at: string | null; sent_at: string | null;
+  /** Nudges that went out (by Brief Me or by Kevin), so Waiting on others can say so without another query. */
+  nudges_sent?: number; nudge_auto?: number; last_nudge?: { at: string; by: "me" | "you" } | null };
 
 const TZ = "America/Los_Angeles";
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -176,12 +178,18 @@ export type PanelData = {
   goes_with: string | null; missive_ready: boolean; signal: string | null; signal_at: string | null; question: string | null; answers: string[] | null;
   sent_at: string | null; error: string | null;
   found: FoundSet | null; nudge_auto: number; nudges_sent: number; typed: boolean;
+  /** Where Kevin can see what went out with his own eyes (the Gmail thread), and when Brief Me last looked for a reply. */
+  sent_url: string | null; checked_at: string | null;
+  /** The item it came from (the Capital One email), to open in its own app. */
+  source_url: string | null; source_name: string | null;
 };
 
 async function toPanel(d: Delegation, candidates?: Person[]): Promise<PanelData> {
   const cands = candidates ?? (d.state === "draft" ? await people() : []);
   const person: Person | null = d.person_name ? { name: d.person_name, email: d.person_email, missive_id: d.missive_user_id, note: cands.find((c) => c.name === d.person_name)?.note ?? null } : null;
-  const [loop] = d.loop_id ? await sql()<{ dedupe_key: string | null; counterparty: string | null; source: string | null }[]>`select dedupe_key, counterparty, source from loops where id = ${d.loop_id}` : [];
+  const [loop] = d.loop_id ? await sql()<{ dedupe_key: string | null; counterparty: string | null; source: string | null; source_url: string | null; context: Record<string, unknown> | null }[]>`select dedupe_key, counterparty, source, source_url, context from loops where id = ${d.loop_id}` : [];
+  const acct = (loop?.context?.account as string | undefined) ?? (await gmailAccounts().catch(() => []))[0]?.email ?? null;
+  const sentUrl = d.thread_ref && d.channel === "email" ? threadUrl(d.thread_ref, acct) : null;
   const typed = loop?.source === "typed";
   const goes = loop?.dedupe_key?.startsWith("gmail:") ? `The original email${loop.counterparty ? ` from ${first(loop.counterparty)}` : ""} goes with it` : typed ? null : loop?.source ? "A summary and the link go with it" : null;
   return {
@@ -190,6 +198,8 @@ async function toPanel(d: Delegation, candidates?: Person[]): Promise<PanelData>
     candidates: cands, goes_with: goes, missive_ready: missiveReady(), signal: d.signal, signal_at: d.signal_at ? new Date(d.signal_at).toISOString() : null,
     question: d.question, answers: d.answers, sent_at: d.sent_at ? new Date(d.sent_at).toISOString() : null, error: d.error,
     found: d.found ?? null, nudge_auto: d.nudge_auto ?? 0, nudges_sent: d.nudges_sent ?? 0, typed,
+    sent_url: sentUrl, checked_at: d.checked_at ? new Date(d.checked_at).toISOString() : null,
+    source_url: typed ? null : loop?.source_url ?? null, source_name: loop?.counterparty ? first(loop.counterparty) : null,
   };
 }
 
@@ -354,11 +364,17 @@ export async function sendDelegate(id: string): Promise<{ ok: true; to: string; 
 
 // ---------- after it's out: Kevin's taps ----------
 
+const lastNudge = (d: Delegation) => {
+  const n = d.found?.nudges?.at(-1);
+  return n ? { at: n.at, by: n.by ?? "me" } : null;
+};
+
 async function syncLoop(id: string, change?: string) {
   const db = sql();
   const d = await get(id);
   if (!d?.loop_id) return;
-  const ctx: HandoffCtx = { id, to: d.person_name ?? "", channel: d.channel, state: d.state, signal: d.signal, signal_at: d.signal_at ? new Date(d.signal_at).toISOString() : null, question: d.question, answers: d.answers, quiet_at: d.quiet_at ? new Date(d.quiet_at).toISOString() : null, sent_at: d.sent_at ? new Date(d.sent_at).toISOString() : null };
+  const ctx: HandoffCtx = { id, to: d.person_name ?? "", channel: d.channel, state: d.state, signal: d.signal, signal_at: d.signal_at ? new Date(d.signal_at).toISOString() : null, question: d.question, answers: d.answers, quiet_at: d.quiet_at ? new Date(d.quiet_at).toISOString() : null, sent_at: d.sent_at ? new Date(d.sent_at).toISOString() : null,
+    nudges_sent: d.nudges_sent ?? 0, nudge_auto: d.nudge_auto ?? 0, last_nudge: lastNudge(d) };
   const now = new Date().toISOString();
   await db`update loops set last_seen_at = now(), context = coalesce(context, '{}'::jsonb) || ${db.json({ handoff: ctx, ...(change ? { change, change_at: now } : {}) } as never)}
     where id = ${d.loop_id} and user_id = ${USER_ID}`;
@@ -470,8 +486,15 @@ export async function followUp(id: string, text: string, byMe = false) {
     }
   } catch (e) { return { ok: false as const, error: plainError(e, "Couldn't send it. Try again in a minute.") }; }
   const now = new Date();
-  await db`update people_handoffs set state = 'moving', question = null, answers = null, quiet_at = ${workdaysFrom(2)}, checked_at = ${now} where id = ${id}`;
-  await syncLoop(id, byMe ? `I nudged ${first(d.person_name)} for you` : `You wrote back to ${first(d.person_name)}`);
+  // Answering their question moves it along. A nudge doesn't: they still haven't said anything, so it stays
+  // where it was (quiet goes back to waiting), and the nudge is kept word for word so the panel can show it.
+  const answering = d.state === "asked";
+  const nudges = answering ? d.found?.nudges ?? [] : [...(d.found?.nudges ?? []), { at: now.toISOString(), text: body, by: byMe ? "me" as const : "you" as const }];
+  const found: FoundSet = { chosen: null, why: null, others: [], subject: null, ...(d.found ?? {}), nudges };
+  const state: State = answering ? "moving" : d.state === "quiet" ? "sent" : d.state;
+  await db`update people_handoffs set state = ${state}, question = null, answers = null, quiet_at = ${workdaysFrom(2)}, checked_at = ${now},
+    found = ${db.json(found as never)} where id = ${id}`;
+  await syncLoop(id, answering ? `You wrote back to ${first(d.person_name)}` : byMe ? `I nudged ${first(d.person_name)} for you` : `You nudged ${first(d.person_name)}`);
   return { ok: true as const };
 }
 
@@ -538,11 +561,9 @@ async function autoNudge(d: Delegation): Promise<boolean> {
   if (!draft.ok || !draft.text) return false;
   const sent = await followUp(d.id, draft.text, true);
   if (!sent.ok) return false;
-  const db = sql();
-  const nudges = [...(d.found?.nudges ?? []), { at: new Date().toISOString(), text: draft.text }];
-  const found: FoundSet = { chosen: null, why: null, others: [], subject: null, ...(d.found ?? {}), nudges };
-  await db`update people_handoffs set nudges_sent = ${n}, found = ${db.json(found as never)},
-    signal = ${`Quiet, so I nudged ${first(d.person_name)} for you (${n} of ${d.nudge_auto}).`}, signal_at = now() where id = ${d.id}`;
+  // followUp kept the nudge's words. The signal stays about them (it's what they did, not what I did), and
+  // signal_at isn't touched, so "Heard" never shows a nudge as if they'd answered.
+  await sql()`update people_handoffs set nudges_sent = ${n} where id = ${d.id}`;
   await syncLoop(d.id);
   return true;
 }

@@ -18,6 +18,7 @@ import "./delegate.css";
 const firstName = (n?: string | null) => (n ?? "").trim().split(/\s+/)[0] || "them";
 const when = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString("en-US", { weekday: "short", hour: "numeric", minute: "2-digit" }) : "";
+const full = (iso: string) => new Date(iso).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 const CH: Record<Channel, string> = { email: "Email, from you", missive: "Missive, assigned to them" };
 
 function at9(d: Date) { const x = new Date(d); x.setHours(9, 0, 0, 0); return x; }
@@ -248,7 +249,7 @@ export function DelegatePanel({ loopId, onClose, onSent, person, from, backLabel
   const name = firstName(d.person?.name);
   const tone = d.state === "looks_done" ? "green" : d.state === "asked" || d.state === "quiet" ? "now" : undefined;
   const status: Record<string, string> = {
-    sent: `Sent ${when(d.sent_at)} · nothing back yet`,
+    sent: d.nudges_sent ? `Nudged ${d.nudges_sent}${d.nudge_auto >= d.nudges_sent ? ` of ${Math.max(d.nudge_auto, d.nudges_sent)}` : ""}` : `Sent ${when(d.sent_at)} · nothing back yet`,
     moving: `${name} is on it`,
     looks_done: "Looks done · you close it",
     asked: `${name} asked you something`,
@@ -279,9 +280,7 @@ export function DelegatePanel({ loopId, onClose, onSent, person, from, backLabel
   ) : (
     <>
       <button type="button" className="ghost" disabled={busy} onClick={() => nudge("nudge")}>Nudge now</button>
-      {d.nudge_auto > d.nudges_sent ? (
-        <button type="button" className="ghost" disabled={busy} title={`I won't nudge ${name} on my own`} onClick={() => edit({ nudge_auto: d.nudges_sent })}>Hold nudges</button>
-      ) : null}
+      <button type="button" className="ghost" disabled={busy} onClick={() => after(() => closeDelegateAction(d.id))}>Close it</button>
       <span className="sp" />
       <button type="button" className="ghost" disabled={busy} onClick={() => after(() => takeBackAction(d.id))}>Take it back</button>
     </>
@@ -289,7 +288,7 @@ export function DelegatePanel({ loopId, onClose, onSent, person, from, backLabel
 
   return (
     <ItemPanel onClose={onClose} label="Handed off" eyebrow={`Waiting on ${name} · ${status[d.state] ?? d.state}`} tone={tone}
-      title={d.waiting_title ?? d.title} lede={d.signal} footer={footer}>
+      title={d.waiting_title ?? d.title} lede={d.state === "sent" ? null : d.signal} footer={footer}>
       {d.state === "asked" && d.question ? (
         <PanelSection label={`${name} asked`}>
           <p className="dg-q">{d.question}</p>
@@ -334,28 +333,69 @@ export function DelegatePanel({ loopId, onClose, onSent, person, from, backLabel
         </PanelSection>
       ) : null}
 
-      {d.found?.nudges?.length ? (
-        <PanelSection label="Nudges I sent for you">
-          {d.found.nudges.map((n) => (
-            <div key={n.at} className="dg-nudge"><blockquote className="dg-sent">{n.text}</blockquote><span>{when(n.at)}</span></div>
+      <PanelSection label="What happened">
+        <ol className="dg-tl">
+          <li>
+            <i className="dot" />
+            <div>
+              <b>You handed it to {name}</b>
+              <blockquote className="dg-sent">{d.note}</blockquote>
+              <span className="dg-meta">{[when(d.sent_at), CH[d.channel], d.goes_with?.replace("goes with it", "went with it")].filter(Boolean).join(" · ")}</span>
+              {d.found?.chosen ? <span className="dg-meta">Sent with it: <a href={d.found.chosen.url} target="_blank" rel="noreferrer">{d.found.chosen.title}</a></span> : null}
+            </div>
+          </li>
+          {(d.found?.nudges ?? []).map((n, i) => (
+            <li key={n.at} className="nudge">
+              <i className="dot" />
+              <div>
+                <b>{(n.by ?? "me") === "me" ? `No reply, so I nudged ${name} for you` : `You nudged ${name}`}{d.nudge_auto > 0 && (n.by ?? "me") === "me" ? ` (${(d.found?.nudges ?? []).slice(0, i + 1).filter((x) => (x.by ?? "me") === "me").length} of ${d.nudge_auto})` : ""}</b>
+                <blockquote className="dg-sent">{n.text}</blockquote>
+                <dl className="dg-what">
+                  <dt>Sent</dt><dd>{full(n.at)}</dd>
+                  <dt>To</dt><dd>{d.person?.name}{d.channel === "email" && d.person?.email ? ` · ${d.person.email}` : ""}</dd>
+                  <dt>How</dt><dd>{d.channel === "email" ? "Email, as you, a reply on your thread" : "Missive, a note on the conversation"}</dd>
+                </dl>
+                {d.sent_url ? <a className="dg-see" href={d.sent_url} target="_blank" rel="noreferrer">See it in Gmail ↗</a> : null}
+              </div>
+            </li>
           ))}
-        </PanelSection>
+          {d.signal_at && d.signal ? (
+            <li className="heard">
+              <i className="dot" />
+              <div><b>{d.signal}</b><span className="dg-meta">{when(d.signal_at)}</span></div>
+            </li>
+          ) : live ? (
+            <li className="wait">
+              <i className="dot" />
+              <div><span className="dg-none-yet">Nothing back from {name} yet</span>{d.checked_at ? <span className="dg-meta">Checked {when(d.checked_at)}</span> : null}</div>
+            </li>
+          ) : null}
+        </ol>
+      </PanelSection>
+
+      {live && reply === null && d.quiet_at && ["sent", "moving"].includes(d.state) ? (
+        <div className="dg-next">
+          <b>{d.nudge_auto > d.nudges_sent ? `Next: ${d.nudges_sent ? "one more nudge" : "I nudge"} ${when(d.quiet_at)}` : `Next: I check back ${when(d.quiet_at)}`}</b>
+          <p>{d.nudge_auto > d.nudges_sent
+            ? `${d.nudges_sent + 1 >= 2 ? "A little firmer, same thread" : "Short and friendly, same thread"}, only if ${name} is still quiet. ${d.nudges_sent + 1 >= d.nudge_auto ? "If nothing after that, it comes back to you in your brief, not as a ping." : ""}`
+            : `If ${name} is still quiet then, it comes back to you in your brief with what you can do. Nothing goes out on its own.`}</p>
+          {d.nudge_auto > d.nudges_sent ? (
+            <div className="dg-who">
+              <button type="button" className="dg-chip" disabled={busy} title="Hold my nudges and write the next one for you to read" onClick={() => { edit({ nudge_auto: d.nudges_sent }); nudge(d.nudges_sent + 1 >= 2 ? "firmer" : "nudge"); }}>See it first</button>
+              <button type="button" className="dg-chip" disabled={busy} title={`I won't nudge ${name} on my own`} onClick={() => edit({ nudge_auto: d.nudges_sent })}>Hold nudges</button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
-      <PanelSection label="Where it stands" rule>
-        <PanelFacts rows={[
-          ["Sent", d.sent_at ? `${when(d.sent_at)} · ${CH[d.channel]}` : null],
-          ["Heard", d.signal_at ? when(d.signal_at) : "Nothing yet"],
-          ["Done when", d.done_when, true],
-          ["Check back", live && d.quiet_at && d.state !== "looks_done" ? `${when(d.quiet_at)}${d.state !== "quiet" && d.nudge_auto > d.nudges_sent ? `, then I nudge (${d.nudges_sent + 1} of ${d.nudge_auto})` : ""}` : null],
-          ["Sent with it", d.found?.chosen ? <a key="l" href={d.found.chosen.url} target="_blank" rel="noreferrer">{d.found.chosen.title}</a> : null],
-        ]} />
-      </PanelSection>
-
-      <PanelSection label={`What ${name} got`}>
-        <blockquote className="dg-sent">{d.note}</blockquote>
-        {d.goes_with ? <p className="ip-note">{d.goes_with.replace("goes with it", "went with it")}.</p> : null}
-      </PanelSection>
+      {d.done_when || d.source_url ? (
+        <PanelSection label="Where it stands" rule>
+          <PanelFacts rows={[
+            ["Done when", d.done_when, true],
+            ["Came from", d.source_url ? <a key="s" href={d.source_url} target="_blank" rel="noreferrer">{d.source_name ? `The email from ${d.source_name}` : "The original"} ↗</a> : null],
+          ]} />
+        </PanelSection>
+      ) : null}
       {d.error ? <p className="dg-err">{d.error}</p> : null}
       {err ? <p className="dg-err">{err}</p> : null}
     </ItemPanel>

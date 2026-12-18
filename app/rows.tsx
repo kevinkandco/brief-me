@@ -24,6 +24,8 @@ import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCar
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
 import { PersonName } from "./person";
+import { NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
+import { looksLikeNote } from "@/lib/notelike";
 import { resultWhere as resultPlace } from "@/lib/resultplace";
 import type { AgentResult } from "@/lib/result";
 
@@ -298,6 +300,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
   const [landed, setLanded] = useState<"pending" | "delivered" | "failed">("pending");
   const [landErr, setLandErr] = useState<string | null>(null);
   const [canUndo, setCanUndo] = useState(true);
+  const [wrote, setWrote] = useState<Written | null>(null);
   const [undoNote, setUndoNote] = useState<string | null>(null);
   const undo = () => {
     start(async () => {
@@ -357,11 +360,14 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
   const who = it.counterparty?.replace(/^(Claude|Codex): /, "");
   const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : isTool(it.source) ? `Reply in ${SRC[it.source!]}${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
 
-  const write = () => {
+  /** Write it (⌘J): what's typed is the note (Paper Pb1W); the reply reads the thread, past emails, Who matters, the calendar. */
+  const write = (again?: string) => {
+    const prev = again !== undefined && wrote ? wrote.prev : text;
+    const note = again ?? text.trim();
     setState("writing"); setErr(null);
     start(async () => {
-      const r = await draftReply(it.id);
-      if (r.ok && "text" in r && r.text) { setText(r.text); setState("idle"); }
+      const r = await draftReply(it.id, note);
+      if (r.ok && "text" in r && r.text) { setText(r.text); setWrote({ note, prev, used: ("used" in r && r.used) || [], blanks: ("blanks" in r && r.blanks) || [] }); setState("idle"); }
       else if ("queued" in r && r.queued) setState("queued");
       else { setErr(("error" in r && r.error) || "Couldn't write it"); setState("error"); }
     });
@@ -411,17 +417,19 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
           </div>
         </div>
       ) : null}
-      <textarea value={text} onChange={(e) => { setText(e.target.value); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : "Write your reply, or let Claude draft one."} rows={5} autoFocus
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (state === "confirm") confirmSend(); else if (sendable && text.trim() && state !== "writing" && state !== "sending") askSend(); } }} />
+      {wrote ? <NoteLine w={wrote} busy={state === "writing"} onAgain={(n) => write(n)} onUndo={() => { setText(wrote.prev); setWrote(null); }} /> : null}
+      <textarea value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value.trim()) setWrote(null); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : WRITE_PH} rows={5} autoFocus
+        onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "J") && state !== "writing") { e.preventDefault(); e.stopPropagation(); write(); return; } if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (state === "confirm") confirmSend(); else if (sendable && text.trim() && state !== "writing" && state !== "sending") askSend(); } }} />
+      {wrote ? <UsedLine w={wrote} /> : null}
       <div className="reply-btns">
         <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>
-        <button type="button" onClick={write} disabled={state === "writing"}>{text.trim() ? (canWrite ? "Rewrite it" : "Have Claude rewrite it") : canWrite ? "Write it for me" : "Have Claude write it"}</button>
+        <button type="button" onClick={() => write()} disabled={state === "writing"} title="Turns what you typed into the reply, from the thread, your past emails with them and your calendar (⌘J)">{state === "writing" ? "Writing…" : canWrite ? (wrote ? "Write again" : "Write it") : "Have Claude write it"}</button>
         {sendable ? <button type="button" onClick={askSend} disabled={!text.trim() || state === "writing" || state === "sending" || state === "confirm"}>{verb}…</button> : null}
         <button type="button" className="ghost" onClick={copyOpen} disabled={!text.trim()}>{it.source_url ? "Copy & open ↗" : "Copy"}</button>
       </div>
       {state === "confirm" && to ? (
         <div className="reply-after">
-          <span>{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}?` : `Send to ${to}?`}</span>
+          <span>{!wrote && looksLikeNote(text, it.source === "slack" ? "slack" : "mail") ? "This reads like a note. " : ""}{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}?` : `Send to ${to}?`}</span>
           <button type="button" className="primary" onClick={confirmSend}>{verb === "Post" ? "Yes, post" : "Yes, send"}</button>
           <button type="button" onClick={() => setState("idle")}>Cancel</button>
         </div>
@@ -1578,7 +1586,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         footer={it.source === "missive" ? (
           <MissiveFoot loopId={it.id} t={mThreads[it.id] ?? null} onDone={sent}>{laterPop}{morePop}</MissiveFoot>
         ) : slacking ? (
-          <SlackComposer key={it.id} loopId={it.id} draft={askText[it.id] ?? it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
+          <SlackComposer key={it.id} loopId={it.id} draft={askText[it.id] ?? it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null} canWrite={canWrite}
             onClose={() => setReplying(null)} onSent={sent} />
         ) : composing ? (
           <MailComposer

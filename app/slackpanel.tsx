@@ -2,7 +2,9 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { postSlack, slackPeople, slackReact, slackThread } from "./actions";
+import { draftReply, postSlack, slackPeople, slackReact, slackThread } from "./actions";
+import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
+import { looksLikeNote } from "@/lib/notelike";
 import { PanelSection } from "./itempanel";
 import "./mailcomposer.css";
 
@@ -111,8 +113,10 @@ export function SlackConvo({ loopId, onDone, onInfo, since }: { loopId: string; 
 }
 
 /** Reply in Slack: mrkdwn as typed, B I code wrap the selection, @ picks a person, Post after 10s to undo. */
-export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent }: {
+export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false, onClose, onSent }: {
   loopId: string; draft: string | null; channelName: string | null; dm: boolean;
+  /** Write it (⌘J) turns a rough note into the reply (Paper Pb1W). */
+  canWrite?: boolean;
   onClose: () => void; onSent: (msg: string) => void;
 }) {
   const [text, setText] = useState(draft ?? "");
@@ -125,6 +129,20 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
   const box = useRef<HTMLTextAreaElement>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const fired = useRef(false);
+  const [wrote, setWrote] = useState<Written | null>(null);
+  const [asIs, setAsIs] = useState(false);
+  const [writing, setWriting] = useState(false);
+  /** Whatever is in the box is the note; the reply reads the conversation, Who matters and the calendar. */
+  const writeIt = async (again?: string) => {
+    if (writing || pend !== null) return;
+    const prev = again !== undefined && wrote ? wrote.prev : text;
+    const note = again ?? text.trim();
+    setWriting(true); setErr(null); setAsIs(false);
+    const r = await draftReply(loopId, note).catch(() => null);
+    setWriting(false);
+    if (r && "text" in r && r.text) { setText(r.text); setWrote({ note, prev, used: ("used" in r && r.used) || [], blanks: ("blanks" in r && r.blanks) || [] }); }
+    else setErr(r && "queued" in r && r.queued ? "I'll write it at the next check-in." : "Couldn't write it right now.");
+  };
   useEffect(() => { const b = box.current; if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, []);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
   useEffect(() => {
@@ -173,9 +191,11 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
     if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't post"); return; }
     onSent("later" in r && r.later ? "Posting it through your Slack connector. It shows as not posted yet until it's in Slack." : `Posted in Slack${broadcast && channelName ? ` and #${channelName}` : ""}`);
   };
-  const post = () => {
-    if (!text.trim() || pend !== null || busy) return;
+  const post = (sure = false) => {
+    if (!text.trim() || pend !== null || busy || writing) return;
     setErr(null);
+    if (!sure && canWrite && !wrote && looksLikeNote(text, "slack")) { setAsIs(true); return; }
+    setAsIs(false);
     let left = 10;
     setPend(left);
     timer.current = setInterval(() => {
@@ -194,12 +214,14 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
       if (e.key === "Escape") { e.stopPropagation(); if (at) setAt(null); else if (pend !== null) undo(); return; }
       if (m && e.key === "Enter") { e.preventDefault(); post(); return; }
       if (m && (e.key === "b" || e.key === "i")) { e.preventDefault(); wrap(e.key === "b" ? "*" : "_"); return; }
+      if (m && (e.key === "j" || e.key === "J") && canWrite) { e.preventDefault(); e.stopPropagation(); void writeIt(); return; }
       e.stopPropagation();
     }}>
       <div className="mc-top"><span className="mc-mode">{dm ? "Reply in DM" : "Reply in thread"}</span><span className="sp" /><button type="button" className="mc-x" aria-label="Close the reply" onClick={onClose}>✕</button></div>
+      {wrote ? <NoteLine w={wrote} busy={writing} onAgain={(n) => void writeIt(n)} onUndo={() => { setText(wrote.prev); setWrote(null); }} /> : null}
       <textarea
-        ref={box} className="sc-box" rows={2} value={text} disabled={pend !== null || busy} aria-label="Your Slack reply" placeholder={dm ? "Message" : "Reply…"}
-        onChange={(e) => onChange(e.target.value)}
+        ref={box} className="sc-box" rows={2} value={text} disabled={pend !== null || busy || writing} aria-label="Your Slack reply" placeholder={writing ? "Writing…" : canWrite ? WRITE_PH : dm ? "Message" : "Reply…"}
+        onChange={(e) => { onChange(e.target.value); if (!e.target.value.trim()) setWrote(null); }}
         onKeyDown={(e) => { if (at?.list.length && e.key === "Enter" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); pick(at.list[0]); } }}
       />
       {at && at.list.length ? (
@@ -207,15 +229,18 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
           {at.list.map((p) => <button key={p.id} role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}><span>@{p.name}</span></button>)}
         </div>
       ) : null}
+      {wrote ? <UsedLine w={wrote} /> : null}
       {err ? <p className="mc-err" role="alert">{err}</p> : null}
+      {asIs ? <AsIsAsk verb="Post" onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => post(true)} /> : null}
       <div className="mc-act">
-        <span className="mc-send"><button type="button" className="primary sc-post" disabled={!text.trim() || pend !== null || busy} onClick={post}>{busy ? "Posting…" : "Post"}</button></span>
+        <span className="mc-send"><button type="button" className="primary sc-post" disabled={!text.trim() || pend !== null || busy || writing} onClick={() => post()}>{busy ? "Posting…" : "Post"}</button></span>
         <span className="mc-ic">
           <button type="button" aria-label="Bold" title="Bold ⌘B" onClick={() => wrap("*")}><b>B</b></button>
           <button type="button" aria-label="Italic" title="Italic ⌘I" onClick={() => wrap("_")}><i>I</i></button>
           <button type="button" aria-label="Code" title="Code" onClick={() => wrap("`")}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" /></svg>
           </button>
+          {canWrite ? <button type="button" className="mc-rw" title="Turns what you typed into the reply, from the conversation and what I know" disabled={writing || pend !== null} onClick={() => void writeIt()}>{writing ? "Writing…" : wrote ? "Write again" : "Write it"} <kbd>⌘J</kbd></button> : null}
           <button type="button" aria-label="Mention someone" title="Mention" onClick={() => { const b = box.current; if (!b) return; const p = b.selectionStart; const v = `${text.slice(0, p)}${p && !/\s$/.test(text.slice(0, p)) ? " " : ""}@${text.slice(p)}`; setText(v); setAt({ q: "", list: [] }); requestAnimationFrame(() => { b.focus(); const n = v.length - text.slice(p).length; b.setSelectionRange(n, n); }); }}>@</button>
         </span>
         <span className="sp" />

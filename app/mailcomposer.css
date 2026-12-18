@@ -108,3 +108,6 @@ html[data-theme=dark] .sl-t .sl-at{color:#5BA4E6;background:rgba(91,164,230,.14)
 .sc-at{position:absolute;left:28px;bottom:calc(100% - 40px);z-index:4;width:max-content;min-width:200px}
 .sc-post{border-radius:999px!important;padding:8px 20px!important}
 .sc-also{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--faint)}
+/* Write it is the one slightly stronger control in the icon row (Pb1W). */
+.mc-ic button.mc-rw{color:var(--green);font-weight:600}
+.mc-ic button.mc-rw kbd{font:inherit;font-weight:400;font-size:11px;color:var(--faint);margin-left:4px}

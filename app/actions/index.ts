@@ -72,10 +72,14 @@ export async function draftNudge(loopId: string) {
   try { return await writeNudge(loopId); } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
-/** Draft a reply now when an API key is set; otherwise ask the next check-in to write one. */
-export async function draftReply(loopId: string) {
+/**
+ * Draft a reply now when an API key is set; otherwise ask the next check-in to write one.
+ * note = what Kevin typed (a rough note of what to say, or a draft to improve). The reply reads the
+ * whole conversation, past emails with the person, Who matters and the calendar (Paper Pb1W).
+ */
+export async function draftReply(loopId: string, note?: string) {
   try {
-    const r = await writeReply(loopId);
+    const r = await writeReply(loopId, { note, full: true });
     if (r.ok || r.error === "Claude wouldn't draft this one") return r;
     console.error("writeReply", r.error);
   } catch (e) {

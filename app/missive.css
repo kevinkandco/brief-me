@@ -58,3 +58,6 @@ html[data-theme=dark] .tri-card .tri-mv p.th-err{color:#F87415}
 .tri-card .mv .mv-t{font-size:14px;line-height:1.5}
 .tri-mv .mv-row .link{all:unset;cursor:pointer;flex-shrink:0;font-size:12.5px;color:var(--green)}
 .tri-mv .mv-row .link:hover,.tri-mv .mv-row .link:focus-visible{text-decoration:underline}
+/* Write it in the Missive reply (Pb1W) */
+.mv-send button.mv-write{color:var(--green);font-weight:600}
+.mv-send button.mv-write kbd{font:inherit;font-weight:400;font-size:11px;color:var(--faint);margin-left:4px}

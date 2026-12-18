@@ -1,0 +1,26 @@
+/* Draft from a note (Paper Pb1W): faint lines around the draft, nothing boxed. */
+:where(.nd-line,.nd-used,.nd-edit,.nd-ask) button{all:unset;box-sizing:border-box;cursor:pointer}
+.nd-line{margin:4px 0 0;font-size:12px;line-height:16px;color:var(--faint)}
+.nd-line button{color:var(--mute)}
+.nd-line button:hover{color:var(--ink);text-decoration:underline}
+.nd-edit{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+.nd-edit textarea{all:unset;box-sizing:border-box;width:100%;font:inherit;font-size:13px;line-height:19px;color:var(--sub);border-left:2px solid var(--line2);padding:2px 0 2px 10px;resize:none}
+.nd-edit textarea::placeholder{color:var(--faint)}
+.nd-btns{display:flex;gap:12px;font-size:12.5px;color:var(--faint)}
+.nd-btns button:hover{color:var(--ink)}
+.nd-go{color:var(--green)!important;font-weight:600}
+.nd-go[disabled]{opacity:.5;cursor:default}
+.nd-used{position:relative}
+.nd-u{font-size:12px;line-height:16px;color:var(--faint)}
+.nd-u:hover{color:var(--mute)}
+.nd-u i{font-style:normal;font-size:9px;margin-left:2px}
+.nd-pop{position:absolute;left:0;bottom:calc(100% + 6px);z-index:5;width:min(360px,90vw);padding:12px 14px;border-radius:10px;background:var(--card,var(--bg));border:1px solid var(--line2);box-shadow:0 8px 24px rgba(0,0,0,.18);display:flex;flex-direction:column;gap:8px}
+.nd-pop p{margin:0;display:flex;flex-direction:column;gap:1px;font-size:12.5px;line-height:17px;color:var(--sub)}
+.nd-pop p b{font-weight:600;color:var(--ink);font-size:12px}
+.nd-pop .nd-blank b{color:#B45309}
+html[data-theme=dark] .nd-pop .nd-blank b{color:#F5B454}
+.nd-pop small{color:var(--faint);font-size:11.5px}
+.nd-ask{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;padding:8px 0 2px;font-size:13px;color:var(--sub)}
+.nd-ask button{font-size:13px;color:var(--mute)}
+.nd-ask button:hover{color:var(--ink)}
+.nd-ask .nd-x{color:var(--faint);font-size:11px}

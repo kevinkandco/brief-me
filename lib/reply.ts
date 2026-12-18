@@ -7,6 +7,9 @@ import { gmailConnected, replyRecipient, sendDraft, upsertReplyDraft } from "./g
 import { commentTarget, isTool, postComment, TOOL_NAME, toolReady, type Tool } from "./comments";
 import { answerMac, macAskLive, type MacAsk } from "./claudeanswer";
 import { postSlackReply } from "./slackpost";
+import { draftContext } from "./draftctx";
+import { type Blank, draftPrompt, readDraft, type Used } from "./draftnote";
+import { learnLater } from "./draftlearn";
 
 /**
  * Replies for any item, drafted on demand. Brief Me never sends: a saved reply is flagged
@@ -81,9 +84,9 @@ export async function saveReply(loopId: string, text: string): Promise<{ ok: boo
 }
 
 /** Ask the next check-in to write the reply (used when there's no API key for an instant draft). */
-export async function queueReply(loopId: string) {
+export async function queueReply(loopId: string, note?: string | null) {
   const db = sql();
-  await db`update loops set context = coalesce(context, '{}'::jsonb) || ${db.json({ draft_request: "pending" })}
+  await db`update loops set context = (coalesce(context, '{}'::jsonb) - 'draft_note') || ${db.json({ draft_request: "pending", ...(note?.trim() ? { draft_note: note.trim().slice(0, 4000) } : {}) })}
     where id = ${loopId} and user_id = ${USER_ID}`;
   return { ok: true };
 }
@@ -114,46 +117,49 @@ export async function writeNudge(loopId: string): Promise<{ ok: boolean; text?: 
   return text ? { ok: true, text } : { ok: false, error: "Empty draft" };
 }
 
-/** Write a reply now with Claude, from what Brief Me knows about the item and Kevin's voice lessons. */
-export async function writeReply(loopId: string): Promise<{ ok: boolean; text?: string; error?: string }> {
+/** What Kevin gave it to work from: his rough note, the draft he has now, and who it goes to on screen. */
+export type DraftAsk = { note?: string | null; previous?: string | null; to?: string[] };
+export type Written = { ok: true; text: string; used: Used[]; blanks: Blank[] } | { ok: false; error: string };
+
+/**
+ * Write a reply now with Claude. With a note ("tell Steve yes, but after the 20th") it says what the note says,
+ * written out the way Kevin would, from the whole thread, past messages with this person, who they are to him,
+ * and his calendar when dates come up (Paper "Draft from a note", Pb1W). Nothing is ever sent from here.
+ */
+export async function writeReply(loopId: string, inp: DraftAsk = {}): Promise<Written> {
   if (!canWriteNow()) return { ok: false, error: "no key" };
   const item = await getItem(loopId);
   if (!item) return { ok: false, error: "No such item" };
-  const voice = await sql()<{ rule: string }[]>`
-    select rule from lessons where user_id = ${USER_ID} and active and kind in ('voice','other') order by created_at desc limit 12`;
-  const ctx = (item as unknown as { context?: Record<string, unknown> }).context ?? {};
+  const note = inp.note?.trim().slice(0, 4000) || null;
+  const previous = inp.previous?.trim().slice(0, 12_000) || null;
+  const [voice, ctx] = await Promise.all([
+    sql()<{ rule: string }[]>`
+      select rule from lessons where user_id = ${USER_ID} and active and kind in ('voice','other') order by created_at desc limit 12`,
+    item.source === "claude" || item.source === "codex" ? null : draftContext(loopId, note, inp.to ?? []),
+  ]);
+  // What the app keeps on the item for itself says nothing about the conversation.
+  const notes = Object.fromEntries(Object.entries((item as unknown as { context?: Record<string, unknown> }).context ?? {})
+    .filter(([k]) => !/^(ai_draft|draft_|send_claim|gmail_draft_id|slack_post|comment_post|session_reply|mac_ask_token)/.test(k)));
   const facts = [
     `Item: ${item.title}`,
     item.counterparty ? `From / with: ${item.counterparty}` : "",
-    item.source ? `Channel: ${item.source === "slack" ? "Slack thread" : item.source === "gmail" ? "Email" : item.source}` : "",
+    item.source ? `Channel: ${item.source === "slack" ? "Slack" : item.source === "gmail" || item.source === "missive" ? "Email" : item.source}` : "",
     item.summary ? `What it says: ${item.summary}` : "",
     item.why ? `Why it matters: ${item.why}` : "",
-    Object.keys(ctx).length ? `Notes: ${JSON.stringify(ctx)}` : "",
+    Object.keys(notes).length ? `Notes: ${JSON.stringify(notes)}` : "",
   ].filter(Boolean).join("\n");
 
-  const isAgent = item.source === "claude" || item.source === "codex";
-  const { msg } = await ask({
-    max_tokens: 1200,
-    system: isAgent
-      ? "You draft Kevin's reply to a Claude coding agent that asked him something. Write it the way he'd type it: one to three plain sentences, " +
-        "a direct answer or instruction, no greeting, no signature. Answer only what was asked, from what the item says. " +
-        "Never approve a merge, a deploy to production, deleting data, sending or posting anything to people, spending money, or changing keys or accounts: " +
-        "for those write that he'll look at it himself. If the answer needs a fact or a choice you don't have, leave a [bracketed blank]." +
-        (voice.length ? `\n\nHow Kevin likes to work:\n- ${voice.map((v) => v.rule).join("\n- ")}` : "")
-      :
-      "You draft replies for Kevin, a founder, in his voice: short, warm, direct, no filler. " +
-      "For email, end with only his sign-off name (his full signature is added automatically when it sends); for Slack, no signature. " +
-      "Write only the reply body, ready to paste. For Slack, one to three sentences and no greeting line. " +
-      "If you don't know a fact, leave a [bracketed blank] instead of inventing it. Never promise things he hasn't agreed to." +
-      (voice.length ? `\n\nHow Kevin likes to sound:\n- ${voice.map((v) => v.rule).join("\n- ")}` : ""),
-    messages: [{ role: "user", content: `Draft Kevin's reply.\n\n${facts}` }],
-  });
+  const { system, user } = draftPrompt({ agent: !ctx, facts, ctx, voice: voice.map((v) => v.rule), note, previous });
+  const { msg } = await ask({ max_tokens: 8000, system, messages: [{ role: "user", content: user }] });
   if (msg.stop_reason === "refusal") return { ok: false, error: "Claude wouldn't draft this one" };
-  const text = msg.content.map((b) => (b.type === "text" ? b.text : "")).join("").trim();
-  if (!text) return { ok: false, error: "Empty draft" };
-  // Written now, so the check-in doesn't need to write it again.
-  await sql()`update loops set context = coalesce(context, '{}'::jsonb) - 'draft_request' where id = ${loopId} and user_id = ${USER_ID}`;
-  return { ok: true, text };
+  if (msg.stop_reason === "max_tokens") return { ok: false, error: "Draft was cut off" };
+  const d = readDraft(msg.content.map((b) => (b.type === "text" ? b.text : "")).join(""), ctx);
+  if (!d.text) return { ok: false, error: "Empty draft" };
+  // Written now, so the check-in doesn't need to write it again. Kept as written, so his edits can teach it.
+  const db = sql();
+  await db`update loops set context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'draft_note') || ${db.json({ ai_draft: d.text.slice(0, 8000) })}
+    where id = ${loopId} and user_id = ${USER_ID}`;
+  return { ok: true, ...d };
 }
 
 /** Tiny round trip to prove the app can reach Claude (used by /api/claude-check). */
@@ -266,6 +272,7 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
         where id = ${loopId} and user_id = ${USER_ID}`;
       await movedToWaiting(loopId, row.title, "Posted your reply in Slack", row.counterparty);
       await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`Posted your Slack reply: ${row.title}`}, ${loopId}, 'slack')`;
+      learnLater(loopId, body);
       return { ok: true, url: p.permalink ?? undefined };
     }
     await db`update loops set context = context - 'send_claim' - 'send_claim_at' where id = ${loopId} and user_id = ${USER_ID}`.catch(() => null);
@@ -327,6 +334,7 @@ export async function sendReply(loopId: string, text: string, confirmedTo: strin
   await db`insert into actions (user_id, loop_id, action, via, note, snapshot)
            values (${USER_ID}, ${loopId}, 'waiting', 'app', ${`Sent reply from Brief Me to ${d.to}`}, ${db.json({ title: row.title, sent_to: d.to })})`.catch(() => null);
   await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`Sent your reply to ${d.to}: ${row.title}`}, ${loopId}, 'gmail')`;
+  learnLater(loopId, body);
   return { ok: true };
   } catch (e) {
     // Nothing went out (or we can't tell): let Kevin try again.

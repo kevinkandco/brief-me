@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { postSlack, slackPeople, slackReact, slackThread } from "./actions";
 import { PanelSection } from "./itempanel";
+import { NoteHeld, noteKey, NoteTop, NoteUsed, useNoteDraft, WriteIt } from "./notedraft";
 import "./mailcomposer.css";
 
 /**
@@ -111,8 +112,8 @@ export function SlackConvo({ loopId, onDone, onInfo, since }: { loopId: string; 
 }
 
 /** Reply in Slack: mrkdwn as typed, B I code wrap the selection, @ picks a person, Post after 10s to undo. */
-export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent }: {
-  loopId: string; draft: string | null; channelName: string | null; dm: boolean;
+export function SlackComposer({ loopId, draft, canWrite, channelName, dm, onClose, onSent }: {
+  loopId: string; draft: string | null; canWrite: boolean; channelName: string | null; dm: boolean;
   onClose: () => void; onSent: (msg: string) => void;
 }) {
   const [text, setText] = useState(draft ?? "");
@@ -138,6 +139,12 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
     return () => { on = false; clearTimeout(id); };
   }, [at?.q]);
 
+  const nd = useNoteDraft({
+    loopId, canWrite, hasDraft: !!draft?.trim(), locked: pend !== null || busy,
+    plain: () => text, raw: () => text, put: (t) => { setText(t); setAt(null); }, fill: (t) => { setText(t); setAt(null); },
+  });
+  const pickBlank = (spot: string) => { const b = box.current, i = text.indexOf(spot); if (b && i >= 0) { b.focus(); b.setSelectionRange(i, i + spot.length); } };
+
   const wrap = (mark: string) => {
     const b = box.current; if (!b) return;
     const { selectionStart: s, selectionEnd: e } = b;
@@ -158,6 +165,7 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
   };
   const onChange = (v: string) => {
     setText(v);
+    nd.typed(v);
     const pos = box.current?.selectionStart ?? v.length;
     const m = /(?:^|\s)@([\w.\- ]{0,24})$/.exec(v.slice(0, pos));
     setAt(m ? { q: m[1], list: at?.list ?? [] } : null);
@@ -173,8 +181,9 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
     if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't post"); return; }
     onSent("later" in r && r.later ? "Posting it through your Slack connector. It shows as not posted yet until it's in Slack." : `Posted in Slack${broadcast && channelName ? ` and #${channelName}` : ""}`);
   };
-  const post = () => {
-    if (!text.trim() || pend !== null || busy) return;
+  const post = (sure = false) => {
+    if (!text.trim() || pend !== null || busy || nd.writing) return;
+    if (!sure && nd.stop()) return;
     setErr(null);
     let left = 10;
     setPend(left);
@@ -190,6 +199,7 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
 
   return (
     <div className="mc sc" onKeyDown={(e) => {
+      if (noteKey(e, nd)) return;
       const m = e.metaKey || e.ctrlKey;
       if (e.key === "Escape") { e.stopPropagation(); if (at) setAt(null); else if (pend !== null) undo(); return; }
       if (m && e.key === "Enter") { e.preventDefault(); post(); return; }
@@ -197,8 +207,9 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
       e.stopPropagation();
     }}>
       <div className="mc-top"><span className="mc-mode">{dm ? "Reply in DM" : "Reply in thread"}</span><span className="sp" /><button type="button" className="mc-x" aria-label="Close the reply" onClick={onClose}>✕</button></div>
+      <NoteTop n={nd} />
       <textarea
-        ref={box} className="sc-box" rows={2} value={text} disabled={pend !== null || busy} aria-label="Your Slack reply" placeholder={dm ? "Message" : "Reply…"}
+        ref={box} className="sc-box" rows={2} value={text} disabled={pend !== null || busy || nd.writing} aria-busy={nd.writing || undefined} aria-label="Your Slack reply" placeholder={canWrite ? "Write it, or tell me what to say" : dm ? "Message" : "Reply…"}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => { if (at?.list.length && e.key === "Enter" && !e.metaKey && !e.ctrlKey) { e.preventDefault(); pick(at.list[0]); } }}
       />
@@ -207,9 +218,11 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
           {at.list.map((p) => <button key={p.id} role="option" aria-selected={false} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(p)}><span>@{p.name}</span></button>)}
         </div>
       ) : null}
+      {nd.canWrite ? <NoteUsed n={nd} text={text} onBlank={pickBlank} /> : null}
+      <NoteHeld n={nd} verb="Post" onSend={() => post(true)} />
       {err ? <p className="mc-err" role="alert">{err}</p> : null}
       <div className="mc-act">
-        <span className="mc-send"><button type="button" className="primary sc-post" disabled={!text.trim() || pend !== null || busy} onClick={post}>{busy ? "Posting…" : "Post"}</button></span>
+        <span className="mc-send"><button type="button" className="primary sc-post" disabled={!text.trim() || pend !== null || busy || nd.writing} onClick={() => post()}>{busy ? "Posting…" : "Post"}</button></span>
         <span className="mc-ic">
           <button type="button" aria-label="Bold" title="Bold ⌘B" onClick={() => wrap("*")}><b>B</b></button>
           <button type="button" aria-label="Italic" title="Italic ⌘I" onClick={() => wrap("_")}><i>I</i></button>
@@ -217,6 +230,7 @@ export function SlackComposer({ loopId, draft, channelName, dm, onClose, onSent 
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 4.5L2 8l3.5 3.5M10.5 4.5L14 8l-3.5 3.5" /></svg>
           </button>
           <button type="button" aria-label="Mention someone" title="Mention" onClick={() => { const b = box.current; if (!b) return; const p = b.selectionStart; const v = `${text.slice(0, p)}${p && !/\s$/.test(text.slice(0, p)) ? " " : ""}@${text.slice(p)}`; setText(v); setAt({ q: "", list: [] }); requestAnimationFrame(() => { b.focus(); const n = v.length - text.slice(p).length; b.setSelectionRange(n, n); }); }}>@</button>
+          <WriteIt n={nd} className="mc-rw" />
         </span>
         <span className="sp" />
         {pend !== null ? <span className="mc-hint" role="status">Posting in {pend}s · <button type="button" className="link" onClick={undo}>Undo</button></span> : <span className="mc-hint">⌘↵ · 10s to undo</span>}

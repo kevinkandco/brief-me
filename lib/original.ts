@@ -131,7 +131,7 @@ const addrOf = (v: string | null) => (v ?? "").match(/<([^>]+)>/)?.[1]?.trim() ?
 const nameOf = (v: string | null) => (v ?? "").replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "") || null;
 
 /** The Gmail account a loop's mail lives in: context.account, else the authuser in its Gmail link. */
-function accountOf(context: Record<string, unknown> | null, url: string | null): string | null {
+export function accountOf(context: Record<string, unknown> | null, url: string | null): string | null {
   const a = context?.account as string | undefined;
   if (a) return a;
   const m = url?.match(/[?&]authuser=([^&#]+)/);

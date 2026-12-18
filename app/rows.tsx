@@ -8,6 +8,7 @@ import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { MailComposer, deliverMail, type MailSnap, type QueuedMail } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
+import { NoteHeld, noteKey, NoteTop, NoteUsed, useNoteDraft, WriteIt } from "./notedraft";
 import { MissiveConvo, MissiveFoot, ReplyBox as MissiveReply, type MissiveKept } from "./missivepanel";
 import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
@@ -20,7 +21,7 @@ import type { HandoffHint } from "@/lib/delegate";
 import { Markdown } from "./mdview";
 import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
 import "./taskhand.css";
-import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCard, deliveryState, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
 import { PersonName } from "./person";
@@ -284,10 +285,18 @@ const chipFor = (it: RowItem) =>
  */
 const canSendIt = (it: RowItem, canSend: boolean) => (canSend && it.source === "gmail") || isTool(it.source) || (it.source === "claude" && (!onMac(it) || (macLive(it) && it.context?.mac_ask?.kind === "question"))) || it.source === "slack";
 
-function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFinish }: { it: RowItem; canWrite: boolean; canSend: boolean; autoAsk?: boolean; /** Picked in the Reply menu: just them, or everyone. */ startAll?: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
+function Reply({ it, canSend, autoAsk = false, startAll, onClose, onFinish }: { it: RowItem; canSend: boolean; autoAsk?: boolean; /** Picked in the Reply menu: just them, or everyone. */ startAll?: boolean; onClose: () => void; onFinish: (action: "done" | "waiting") => void }) {
   const [text, setText] = useState(it.draft_text ?? "");
-  const [state, setState] = useState<"idle" | "writing" | "saved" | "queued" | "copied" | "error" | "confirm" | "sending" | "sent">(it.context?.draft_request === "pending" ? "queued" : "idle");
+  const [state, setState] = useState<"idle" | "saved" | "queued" | "copied" | "error" | "confirm" | "sending" | "sent">(it.context?.draft_request === "pending" ? "queued" : "idle");
   const [placed, setPlaced] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const change = (t: string) => { setText(t); setState("idle"); };
+  // No key here: the note still works, and the next check-in writes from it.
+  const nd = useNoteDraft({
+    loopId: it.id, canWrite: true, hasDraft: !!it.draft_text?.trim(), agent: it.source === "claude" || it.source === "codex",
+    locked: state === "confirm" || state === "sending", plain: () => text, raw: () => text, put: change, fill: change,
+  });
+  const pickBlank = (spot: string) => { const b = box.current, i = text.indexOf(spot); if (b && i >= 0) { b.focus(); b.setSelectionRange(i, i + spot.length); } };
   const [to, setTo] = useState<string | null>(null);
   const sendable = canSendIt(it, canSend);
   const verb = isTool(it.source) || it.source === "slack" ? "Post" : "Send";
@@ -331,8 +340,9 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
     prepareSend(it.id).then((r) => { if (r.ok && "toAll" in r && r.to) { setRcpt({ to: r.to, toAll: r.toAll ?? r.to, cc: r.cc ?? [] }); setAll(startAll !== false && (r.cc ?? []).length > 0); } }).catch(() => {});
   }, [isMail, it.id, startAll]);
   // Two steps on purpose: Send shows exactly who it goes to, and only the second tap sends.
-  const askSend = () => {
-    if (!text.trim()) return;
+  const askSend = (sure = false) => {
+    if (!text.trim() || nd.writing) return;
+    if (!sure && nd.stop()) return;
     setErr(null);
     if (isMail && rcpt) { setTo(all && rcpt.cc.length ? rcpt.toAll : rcpt.to); setState("confirm"); return; }
     start(async () => {
@@ -357,15 +367,6 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
   const who = it.counterparty?.replace(/^(Claude|Codex): /, "");
   const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : isTool(it.source) ? `Reply in ${SRC[it.source!]}${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
 
-  const write = () => {
-    setState("writing"); setErr(null);
-    start(async () => {
-      const r = await draftReply(it.id);
-      if (r.ok && "text" in r && r.text) { setText(r.text); setState("idle"); }
-      else if ("queued" in r && r.queued) setState("queued");
-      else { setErr(("error" in r && r.error) || "Couldn't write it"); setState("error"); }
-    });
-  };
   const save = () => { if (!text.trim()) return; start(async () => { const r = await saveDraft(it.id, text); setPlaced(!!r?.placed); setState("saved"); }); };
   const copyOpen = async () => {
     try { await navigator.clipboard.writeText(text); } catch {}
@@ -374,8 +375,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
   };
 
   const note =
-    state === "writing" ? "Writing it…"
-    : state === "queued" ? "Claude will write it on the next check-in. It'll show up here and in your drafts."
+    state === "queued" ? "Claude will write it on the next check-in. It'll show up here and in your drafts."
     : state === "saved" && placed ? "In your Gmail drafts now, in the same thread. Nothing gets sent."
     : state === "saved" ? (where(it) ? `Saved. It'll be in your ${where(it)} drafts after the next check-in. Nothing gets sent.` : "Saved on this item.")
     : state === "copied" ? "Copied. Paste it in and send it yourself."
@@ -411,12 +411,15 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
           </div>
         </div>
       ) : null}
-      <textarea value={text} onChange={(e) => { setText(e.target.value); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : "Write your reply, or let Claude draft one."} rows={5} autoFocus
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (state === "confirm") confirmSend(); else if (sendable && text.trim() && state !== "writing" && state !== "sending") askSend(); } }} />
+      <NoteTop n={nd} />
+      <textarea ref={box} value={text} disabled={nd.writing} aria-busy={nd.writing || undefined} onChange={(e) => { change(e.target.value); nd.typed(e.target.value); }} placeholder="Write it, or tell me what to say" rows={5} autoFocus
+        onKeyDown={(e) => { if (noteKey(e, nd)) return; if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (state === "confirm") confirmSend(); else if (sendable && text.trim() && state !== "sending") askSend(); } }} />
+      <NoteUsed n={nd} text={text} onBlank={pickBlank} />
+      <NoteHeld n={nd} verb={verb} onSend={() => askSend(true)} />
       <div className="reply-btns">
-        <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>
-        <button type="button" onClick={write} disabled={state === "writing"}>{text.trim() ? (canWrite ? "Rewrite it" : "Have Claude rewrite it") : canWrite ? "Write it for me" : "Have Claude write it"}</button>
-        {sendable ? <button type="button" onClick={askSend} disabled={!text.trim() || state === "writing" || state === "sending" || state === "confirm"}>{verb}…</button> : null}
+        <button type="button" className="primary" onClick={save} disabled={!text.trim() || nd.writing}>Save draft</button>
+        <WriteIt n={nd} />
+        {sendable ? <button type="button" onClick={() => askSend()} disabled={!text.trim() || nd.writing || state === "sending" || state === "confirm"}>{verb}…</button> : null}
         <button type="button" className="ghost" onClick={copyOpen} disabled={!text.trim()}>{it.source_url ? "Copy & open ↗" : "Copy"}</button>
       </div>
       {state === "confirm" && to ? (
@@ -1393,7 +1396,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 ) : <p className="ip-note" aria-busy="true">Getting who this goes to…</p>}
               </div>
             ) : replying === cur.id ? (
-              <Reply key={`${cur.id}|${startAll}`} it={cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} startAll={startAll} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
+              <Reply key={`${cur.id}|${startAll}`} it={cur} canSend={canSend} autoAsk={sendingId === cur.id} startAll={startAll} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
               <button type="button" className="draft" onClick={() => openReply(cur)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
@@ -1576,9 +1579,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         openHref={it.source_url}
         openLabel={openLabel(it)}
         footer={it.source === "missive" ? (
-          <MissiveFoot loopId={it.id} t={mThreads[it.id] ?? null} onDone={sent}>{laterPop}{morePop}</MissiveFoot>
+          <MissiveFoot loopId={it.id} t={mThreads[it.id] ?? null} draft={it.draft_text} canWrite={canWrite} onDone={sent}>{laterPop}{morePop}</MissiveFoot>
         ) : slacking ? (
-          <SlackComposer key={it.id} loopId={it.id} draft={askText[it.id] ?? it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
+          <SlackComposer key={it.id} loopId={it.id} canWrite={canWrite} draft={askText[it.id] ?? it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
             onClose={() => setReplying(null)} onSent={sent} />
         ) : composing ? (
           <MailComposer
@@ -1623,7 +1626,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         <MacAsk it={it} />
         {macOnly(it) ? <p className="ip-note">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
         {composing || slacking ? null : replying === it.id ? (
-          <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
+          <Reply it={it} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
         ) : it.draft_text ? (
           <PanelSection
             label="My draft"

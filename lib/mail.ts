@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql, USER_ID } from "./db";
 import { waitingTitle } from "./waiting";
+import { learnLater } from "./draftlearn";
 import { acctFor, addrs, bare, draftsUrl, fullMessage, gmail, putDraft, replyHeaders, sendAsList, sendDraft, short, type Acct } from "./gmail";
 import { assemble, buildMessage, cleanComposed, forwardBlock, htmlToPlain, quoteBlock, stripActive, type MailFile } from "./mime";
 
@@ -140,6 +141,7 @@ export async function sendMail(loopId: string, inp: SendMailInput): Promise<{ ok
           || ${db.json({ scheduled_send: { draft_id: d.id, at, account, to: who, mode: inp.mode, prev: { kind: row.kind, status: row.status, title: row.title } } })}
         where id = ${loopId} and user_id = ${USER_ID}`;
       await settle(loopId, row, inp.mode, who, true);
+      if (!fwd) learnLater(loopId, htmlToPlain(body));
       return { ok: true, to: who, at, url };
     }
     await sendDraft(d.id, account);
@@ -149,6 +151,7 @@ export async function sendMail(loopId: string, inp: SendMailInput): Promise<{ ok
         || ${db.json({ draft_save: "sent", sent_at: new Date().toISOString(), sent_to: who })}
       where id = ${loopId} and user_id = ${USER_ID}`;
     await settle(loopId, row, inp.mode, who, false);
+    if (!fwd) learnLater(loopId, htmlToPlain(body));
     return { ok: true, to: who, at: null };
   } catch (e) {
     if (!went) await unclaim();

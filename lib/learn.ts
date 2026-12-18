@@ -16,6 +16,7 @@ const FROM: Record<string, string> = {
   check: "From a quick check",
   pattern: "From triage, a pattern",
   grade: "From a ping you graded",
+  edit: "From a draft you edited",
   user: "You told me",
 };
 

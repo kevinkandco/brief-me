@@ -176,11 +176,11 @@ insert into events (type, summary, reason, loop_id, source, source_url, model) v
 Log quietly handled categories as type 'handled' with exact counts of everything you filtered ("Kept 14 newsletters out").
 
 ## 5b. Replies Kevin wrote or asked for in the app (do this every run, NEVER send)
-select id, title, counterparty, source, source_url, dedupe_key, draft_text, draft_url, summary, context->>'draft_save' as save, context->>'draft_request' as req from loops where user_id='me' and status in ('open','snoozed','waiting') and (context->>'draft_save'='pending' or context->>'draft_request'='pending');
-- req = 'pending' and save is not 'pending': Kevin asked for a reply. Read the thread and write one in his voice (as in step 5).
+select id, title, counterparty, source, source_url, dedupe_key, draft_text, draft_url, summary, context->>'draft_save' as save, context->>'draft_request' as req, context->>'draft_note' as note from loops where user_id='me' and status in ('open','snoozed','waiting') and (context->>'draft_save'='pending' or context->>'draft_request'='pending');
+- req = 'pending' and save is not 'pending': Kevin asked for a reply. Read the thread and write one in his voice (as in step 5). If note is set, it is his own rough instruction: write what it says, add nothing he didn't say, and leave a [bracketed blank] for any fact you don't know.
 - save = 'pending': Kevin wrote or edited draft_text himself. Use his text exactly as written; do not reword it.
 Then put it in drafts in the same thread. Gmail (dedupe_key gmail:<threadId>): if draft_url points to an existing Brief Me draft in that thread, update that draft with the new text; otherwise create a draft replying to the latest message someone else sent in the thread. Slack (dedupe_key slack:<channel>:<thread_ts>): save it as a Slack draft in that thread with slack_send_message_draft, never slack_send_message. Any other source: leave the text on the item. Then:
-update loops set draft_text='<text saved>', draft_url=coalesce(<draft viewUrl or null>, draft_url), context=(coalesce(context,'{}'::jsonb) - 'draft_request') || jsonb_build_object('draft_save','done') where id='<loop id>';
+update loops set draft_text='<text saved>', draft_url=coalesce(<draft viewUrl or null>, draft_url), context=(coalesce(context,'{}'::jsonb) - 'draft_request' - 'draft_note') || jsonb_build_object('draft_save','done') where id='<loop id>';
 If a draft can't be made (no thread found, connector down), leave the flags as they are so the next run retries.
 
 ## 5c. Replies Kevin CONFIRMED in the app for Slack threads, Notion, GitHub, Linear and Asana comments and Claude sessions (every run)

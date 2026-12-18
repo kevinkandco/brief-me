@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { composeInfo, draftReply, newMailInfo, peopleSearch, sendEmail, sendNewEmail, unschedule } from "./actions";
+import { composeInfo, newMailInfo, peopleSearch, sendEmail, sendNewEmail, unschedule } from "./actions";
 import { PersonName } from "./person";
 import { laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
+import { NoteHeld, noteKey, NoteTop, NoteUsed, useNoteDraft, WriteIt } from "./notedraft";
 import "./mailcomposer.css";
 
 /**
@@ -27,6 +28,8 @@ const nameOf = (a: string) => a.match(/^"?([^"<]+?)"?\s*</)?.[1]?.trim() || bare
 const first = (a: string) => nameOf(a).split(/[\s@]/)[0];
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const toHtml = (t: string) => t.trim().split(/\n{2,}/).map((p) => `<div>${esc(p).replace(/\n/g, "<br>")}</div>`).join("<div><br></div>");
+/** A blank Claude left shows in orange until it's filled. The colour never goes out: lib/mime.ts keeps no classes. */
+const markBlanks = (h: string) => h.replace(/\[[^\][\n<>]{1,80}\]/g, (b) => `<span class="mc-blank">${b}</span>`);
 const kb = (n: number) => (n > 900_000 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 // A server action carries the files; Vercel caps a request near 4.5 MB, and base64 adds a third.
 const MAX_UPLOAD = 3_200_000;
@@ -164,7 +167,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   const [keep, setKeep] = useState<string[]>(restore?.keep ?? []);
   const [menu, setMenu] = useState<"mode" | "from" | "send" | null>(null);
   const [link, setLink] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"writing" | "sending" | null>(null);
+  const [busy, setBusy] = useState<"sending" | null>(null);
   const [pend, setPend] = useState<Pending | null>(null);
   const [empty, setEmpty] = useState(!draft && !restore?.html.replace(/<[^>]+>|&nbsp;/g, "").trim());
   const [subject, setSubject] = useState("");
@@ -234,13 +237,12 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     if (s && s.toString()) document.execCommand("createLink", false, url);
     else document.execCommand("insertHTML", false, `<a href="${esc(url)}">${esc(url)}</a>&nbsp;`);
   };
-  const rewrite = async () => {
-    setBusy("writing");
-    const r = await draftReply(loopId).catch(() => null);
-    setBusy(null);
-    if (r && "text" in r && r.text && body.current) { body.current.innerHTML = toHtml(r.text); setEmpty(false); }
-    else setErr(r && "queued" in r && r.queued ? "I'll write it at the next check-in." : "Couldn't write it right now.");
-  };
+  const setHtml = (h: string) => { if (body.current) { body.current.innerHTML = h; setEmpty(!body.current.textContent?.trim()); body.current.focus(); } };
+  const nd = useNoteDraft({
+    loopId, canWrite: canWrite && !fresh && mode !== "forward", hasDraft: !!draft && !forward, locked: !!pend || !!busy,
+    plain: () => body.current?.innerText ?? "", raw: () => body.current?.innerHTML ?? "", put: setHtml,
+    fill: (t) => setHtml(markBlanks(toHtml(t))), to: () => to,
+  });
   const addFiles = (list: FileList | null) => {
     if (!list) return;
     const next = [...files, ...Array.from(list)];
@@ -249,7 +251,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   };
 
   const who = to.length ? `${to.map(first).join(", ")}${cc.length ? ` (cc ${cc.map(first).join(", ")})` : ""}` : "";
-  const blocked = !ctx || !to.length || (empty && mode !== "forward") || (!!fresh && !subject.trim()) || !!busy || !!pend;
+  const blocked = !ctx || !to.length || (empty && mode !== "forward") || (!!fresh && !subject.trim()) || !!busy || !!pend || nd.writing;
 
   const snap = (): MailSnap => ({ mode, to, cc, bcc, from, html: body.current?.innerHTML ?? "", quote, files, keep });
   useEffect(() => {
@@ -271,9 +273,10 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     else onSent(`${fresh ? "Emailed" : mode === "forward" ? "Forwarded" : "Sent"} ${fresh ? who : `to ${who}`}`);
   };
   /** 10 seconds to take it back, then it goes (or is scheduled). */
-  const send = (at: string | null, label: string) => {
+  const send = (at: string | null, label: string, sure = false) => {
     setMenu(null);
     if (blocked) return;
+    if (!sure && nd.stop(at, label)) return;
     setErr(null);
     if (onQueue) { onQueue({ snap: snap(), who, at, label }); return; }
     let left = 10;
@@ -291,6 +294,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   const undo = () => { if (timer.current) clearInterval(timer.current); timer.current = null; setPend(null); };
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (noteKey(e, nd)) return;
     const m = e.metaKey || e.ctrlKey;
     if (e.key === "Escape") { e.stopPropagation(); if (menu) setMenu(null); else if (link !== null) setLink(null); else if (pend) undo(); else if (onQueue) onClose(); return; }
     if (m && e.key === "Enter") { e.preventDefault(); send(null, "now"); return; }
@@ -351,10 +355,16 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
         </>
       ) : <p className="mc-note">{err ? "" : "Getting who this goes to…"}</p>}
 
+      <NoteTop n={nd} />
       <div
-        ref={body} className="mc-body" contentEditable={!pend && busy !== "sending"} suppressContentEditableWarning role="textbox" aria-multiline="true"
-        aria-label={fresh ? "Your email" : mode === "forward" ? "Your note" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : "Write your reply"}
-        onInput={() => setEmpty(!body.current?.textContent?.trim())}
+        ref={body} className="mc-body" contentEditable={!pend && !busy && !nd.writing} aria-busy={nd.writing || undefined} suppressContentEditableWarning role="textbox" aria-multiline="true"
+        aria-label={fresh ? "Your email" : mode === "forward" ? "Your note" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : nd.canWrite ? "Write it, or tell me what to say" : "Write your reply"}
+        onInput={() => {
+          const t = body.current?.textContent ?? "";
+          setEmpty(!t.trim());
+          body.current?.querySelectorAll(".mc-blank").forEach((b) => { if (!/^\[[^\][]*\]$/.test(b.textContent ?? "")) b.removeAttribute("class"); });
+          nd.typed(t);
+        }}
         onPaste={(e) => {
           // Pasted text comes in plain; formatting is yours to add (keeps odd pasted styles out of the email).
           const t = e.clipboardData.getData("text/plain");
@@ -397,6 +407,8 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
           ))}
         </div>
       ) : null}
+      {nd.canWrite ? <NoteUsed n={nd} /> : null}
+      <NoteHeld n={nd} verb={mode === "forward" ? "Forward" : "Send"} onSend={(at, label) => send(at, label, true)} />
       {err && ctx ? <p className="mc-err" role="alert">{err}</p> : null}
 
       <div className="mc-act">
@@ -432,7 +444,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 5l-4.8 4.8a1.3 1.3 0 001.8 1.8l5-5a2.6 2.6 0 00-3.7-3.7l-5 5a3.9 3.9 0 005.5 5.5L13.5 9" /></svg>
           </button>
           <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-          {canWrite && mode !== "forward" ? <button type="button" className="mc-rw" onClick={rewrite} disabled={!!busy}>{busy === "writing" ? "Writing…" : empty ? "Write it" : "Rewrite"}</button> : null}
+          <WriteIt n={nd} className="mc-rw" />
         </span>
         <span className="sp" />
         {pend ? (

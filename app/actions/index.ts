@@ -6,7 +6,8 @@ import { plainError } from "@/lib/plainerror";
 import { sql, USER_ID } from "@/lib/db";
 import { checkOnOpen, fireNow, lastRun, undoDelivery } from "@/lib/opencheck";
 import { answerMac, chooseCardOption } from "@/lib/claudeanswer";
-import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply } from "@/lib/reply";
+import { queueReply, saveReply, sendReply, sendTarget, writeNudge, writeReply, type DraftAsk } from "@/lib/reply";
+import { learnLater } from "@/lib/draftlearn";
 import { loadOriginal } from "@/lib/original";
 import { cancelScheduled, composeContext, sendMail, type SendMailInput } from "@/lib/mail";
 import { loadSlackThread, reactSlack, searchSlackPeople } from "@/lib/slackread";
@@ -72,18 +73,21 @@ export async function draftNudge(loopId: string) {
   try { return await writeNudge(loopId); } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
-/** Draft a reply now when an API key is set; otherwise ask the next check-in to write one. */
-export async function draftReply(loopId: string) {
+/**
+ * Write the reply now, from Kevin's note when he gave one. If the app can't reach Claude, the next check-in
+ * writes it instead, from the same note.
+ */
+export async function draftReply(loopId: string, ask: DraftAsk = {}) {
   try {
-    const r = await writeReply(loopId);
+    const r = await writeReply(loopId, ask);
     if (r.ok || r.error === "Claude wouldn't draft this one") return r;
     console.error("writeReply", r.error);
   } catch (e) {
     console.error("writeReply", e);
   }
-  await queueReply(loopId);
+  await queueReply(loopId, ask.note);
   revalidatePath("/");
-  return { ok: false, queued: true };
+  return { ok: false as const, queued: true as const };
 }
 
 /** Opening the app asks for a fresh check-in when the last one is stale. */
@@ -1328,6 +1332,7 @@ export async function missiveReplyAction(loopId: string, input: { text: string; 
     if (!input.text.trim()) return { ok: false as const, error: "Write something first." };
     if (!input.to.length) return { ok: false as const, error: "Who should it go to?" };
     const r = await (await import("@/lib/missive")).replyOn(loopId, input);
+    learnLater(loopId, input.text);
     await applyAction(loopId, "done", "app", { missiveDone: true });
     revalidatePath("/"); revalidatePath("/brief"); revalidatePath("/needs");
     return r;

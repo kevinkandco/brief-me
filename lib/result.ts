@@ -7,6 +7,7 @@
 import { sql, USER_ID } from "./db";
 import { notionPageId } from "./notion";
 import { resultWhere } from "./resultplace";
+import { unescapeMd } from "./unescape";
 
 export type AgentResult = {
   title: string | null;
@@ -33,7 +34,7 @@ export async function loadAgentResult(dispatchId: string): Promise<AgentResult> 
       where id = ${dispatchId} and user_id = ${USER_ID}`.catch(() => null);
     return { title: fresh.title ?? d.result_title, md, where, at: new Date().toISOString(), live: true };
   }
-  return { title: d.result_title, md: d.result_body, where, at: d.result_body_at ? new Date(d.result_body_at).toISOString() : null, live: false };
+  return { title: d.result_title, md: unescapeMd(d.result_body) ?? null, where, at: d.result_body_at ? new Date(d.result_body_at).toISOString() : null, live: false };
 }
 
 async function readLive(url: string): Promise<{ title: string | null; md: string } | null> {

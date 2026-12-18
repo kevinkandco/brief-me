@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { ItemPanel, PanelSection, EmailFrame } from "./itempanel";
 import {
   missiveAssignAction, missiveAssignedAction, missiveCloseAction, missiveCloseManyAction, missiveCommentAction,
-  missiveReopenAction, missiveReplyAction, missiveThreadAction,
+  missiveReopenAction, missiveReplyAction, missiveThreadAction, draftReply, saveDraft,
 } from "./actions";
 import type { AssignedView, MEntry, MThread } from "@/lib/missive";
 import { effectFor } from "@/lib/missiveeffect";
@@ -86,13 +86,19 @@ function useDelayedSend() {
   useEffect(() => () => { if (timer.current) window.clearInterval(timer.current); }, []);
   const go = (fn: () => void) => {
     job.current = fn;
-    setLeft(UNDO_S);
+    let n = UNDO_S;
+    setLeft(n);
+    if (timer.current) window.clearInterval(timer.current);
+    // Counting and sending stay outside the state updater: React can replay an updater, and a replay would send twice.
     timer.current = window.setInterval(() => {
-      setLeft((n) => {
-        if (n === null) return null;
-        if (n <= 1) { if (timer.current) window.clearInterval(timer.current); timer.current = null; job.current?.(); return null; }
-        return n - 1;
-      });
+      n -= 1;
+      if (n > 0) { setLeft(n); return; }
+      if (timer.current) window.clearInterval(timer.current);
+      timer.current = null;
+      setLeft(null);
+      const f = job.current;
+      job.current = null;
+      f?.();
     }, 1000);
   };
   const undo = () => { if (timer.current) window.clearInterval(timer.current); timer.current = null; job.current = null; setLeft(null); };
@@ -211,13 +217,25 @@ function CommentBox({ loopId, t, others, onCancel, onDone }: { loopId: string; t
   );
 }
 
-function ReplyBox({ loopId, t, onCancel, onDone }: { loopId: string; t: MThread; onCancel: () => void; onDone: (msg: string) => void }) {
+/** What's written in a Missive reply, so triage can put it back after Undo, Esc or a failed send. */
+export type MissiveKept = { to: string; all: boolean; text: string; close: boolean };
+export type QueuedMissive = { who: string; send: () => Promise<{ ok: boolean; error?: string }> };
+
+export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, onCancel, onDone }: {
+  loopId: string; t: MThread; onCancel: () => void; onDone: (msg: string) => void;
+  /** Triage: start from the saved draft, keep what's typed, and let the page run the 10 seconds so the next card can show. */
+  draft?: string | null; kept?: MissiveKept; onKeep?: (k: MissiveKept) => void; onQueue?: (q: QueuedMissive) => void; canWrite?: boolean;
+}) {
   const r = t.reply!;
   const show = (f: { name?: string | null; address?: string | null }) => (f.name ? `${f.name} <${f.address}>` : f.address ?? "");
-  const [to, setTo] = useState(r.to.map(show).join(", "));
-  const [all, setAll] = useState(r.cc.length > 0);
-  const [text, setText] = useState(r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : "");
-  const [close, setClose] = useState(false);
+  const [to, setTo] = useState(kept?.to ?? r.to.map(show).join(", "));
+  const [all, setAll] = useState(kept?.all ?? r.cc.length > 0);
+  const [text, setText] = useState(kept?.text ?? draft ?? (r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : ""));
+  const [close, setClose] = useState(kept?.close ?? false);
+  const [note, setNote] = useState<string | null>(null);
+  const keep = useRef(onKeep);
+  useEffect(() => { keep.current = onKeep; });
+  useEffect(() => { keep.current?.({ to, all, text, close }); }, [to, all, text, close]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
   const d = useDelayedSend();
@@ -227,8 +245,10 @@ function ReplyBox({ loopId, t, onCancel, onDone }: { loopId: string; t: MThread;
     if (!text.trim() || busy || d.left !== null) return;
     setErr(null);
     const toList = to.split(/,(?![^<]*>)/).map((s) => s.trim()).filter(Boolean);
+    const input = { text, to: toList, cc: r.cc.map(show), all, close };
+    if (onQueue) { onQueue({ who: toList.map((x) => first(x) || x).join(", "), send: () => missiveReplyAction(loopId, input) }); return; }
     d.go(() => start(async () => {
-      const x = await missiveReplyAction(loopId, { text, to: toList, cc: r.cc.map(show), all, close });
+      const x = await missiveReplyAction(loopId, input);
       if (!x.ok) { setErr(x.error); return; }
       onDone(`Sent from ${r.from ?? "Missive"}${close ? " and closed" : ""}.`);
     }));
@@ -250,9 +270,15 @@ function ReplyBox({ loopId, t, onCancel, onDone }: { loopId: string; t: MThread;
         {d.left !== null
           ? <span className="hint" role="status">Sending in {d.left}s · <button type="button" className="link" onClick={d.undo}>Undo</button></span>
           : <button type="button" className="primary" disabled={busy || !text.trim() || !to.trim()} onClick={send}>{busy ? "Sending…" : "Send"}</button>}
+        {onQueue ? <button type="button" disabled={busy || !text.trim()} onClick={() => start(async () => { const x = await saveDraft(loopId, text).catch(() => null); setNote(x ? "Saved here. It hasn't been sent." : "Couldn't save it."); })}>Save draft</button> : null}
+        {onQueue ? <button type="button" disabled={busy} onClick={() => start(async () => {
+          const x = await draftReply(loopId).catch(() => null);
+          if (x && "text" in x && x.text) { setText(x.text); setNote(null); } else setNote(x && "queued" in x && x.queued ? "Claude will write it at the next check-in." : "Couldn't write it right now.");
+        })}>{canWrite ? "Rewrite" : "Have Claude rewrite it"}</button> : null}
         <span className="sp" />
         <span className="hint">⌘↵ · {UNDO_S}s to undo</span>
       </div>
+      {note ? <p className="ip-note" role="status">{note}</p> : null}
       {err ? <p className="ip-note th-err">{err}</p> : null}
     </div>
   );

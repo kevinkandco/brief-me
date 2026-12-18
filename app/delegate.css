@@ -46,3 +46,23 @@
 .dg-group{display:flex;flex-direction:column;gap:6px;margin-top:4px}
 .dg-gh{font:11px/14px var(--mono,"JetBrains Mono",monospace);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
 .dg-none{font-size:12.5px;color:var(--faint)}
+/* What happened: the ask, each nudge word for word with when/to/how, and what came back (Paper Pa1X A) */
+.dg-tl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:16px}
+.dg-tl li{display:flex;gap:12px}
+.dg-tl li>div{display:flex;flex-direction:column;gap:6px;min-width:0;flex:1}
+.dg-tl .dot{flex-shrink:0;width:8px;height:8px;margin:6px 3px 0;border-radius:50%;background:var(--faint)}
+.dg-tl .nudge .dot{background:var(--hi,#C5590F)}
+.dg-tl .nudge .dg-sent{border-left-color:var(--hi,#C5590F);color:var(--ink)}
+.dg-tl .heard .dot{background:var(--green)}
+.dg-tl .wait .dot{background:transparent;border:1px solid var(--faint);width:6px;height:6px}
+.dg-tl b{font-size:14px;line-height:20px;font-weight:500;color:var(--ink)}
+.dg-meta{font-size:12.5px;line-height:17px;color:var(--faint)}
+.dg-meta a{color:var(--sub)}
+.dg-none-yet{font-size:14px;line-height:20px;color:var(--mute)}
+.dg-what{display:grid;grid-template-columns:auto 1fr;gap:3px 10px;margin:0;padding:8px 10px;border-radius:8px;background:var(--mint2);font-size:12.5px;line-height:17px}
+.dg-what dt{color:var(--faint)}
+.dg-what dd{margin:0;color:var(--sub);overflow-wrap:anywhere}
+.dg-see{font-size:12.5px;color:var(--green)}
+.dg-next{display:flex;flex-direction:column;gap:10px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--mint2)}
+.dg-next b{font-size:14px;font-weight:500;color:var(--ink)}
+.dg-next p{margin:0;font-size:13px;line-height:19px;color:var(--mute)}

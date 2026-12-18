@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { LGroup, LRow, type LRowProps } from "./lrow";
+import { createPortal } from "react-dom";
 import { Rows, type RowItem } from "./rows";
+import { DelegatePanel } from "./delegate";
 import type { LaterDefaults } from "@/lib/later";
 
 /**
@@ -11,7 +13,9 @@ import type { LaterDefaults } from "@/lib/later";
  * actions, arrow keys). The panel comes from <Rows>, kept mounted but with its own list hidden, so this page
  * gets the same panel as the brief without a second copy of it.
  */
-export function NeedsList({ groups, items, canWrite, canSend, later, initial }: { groups: { label: string; rows: LRowProps[] }[]; items: RowItem[]; canWrite: boolean; canSend: boolean; later?: Partial<LaterDefaults> | null; initial?: string | null }) {
+export function NeedsList({ groups, items, canWrite, canSend, later, initial, delegates }: { groups: { label: string; rows: LRowProps[] }[]; items: RowItem[]; canWrite: boolean; canSend: boolean; later?: Partial<LaterDefaults> | null; initial?: string | null;
+  /** Items handed to a person: these open the hand-off panel (what went out, each nudge, what came back), not the email. */
+  delegates?: string[] }) {
   // initial: the item an alert pointed at (/needs?open=<id>), open in the panel as the page loads.
   const [open, setOpen] = useState<{ id: string; n: number } | null>(initial ? { id: initial, n: 0 } : null);
   const router = useRouter();
@@ -41,7 +45,9 @@ export function NeedsList({ groups, items, canWrite, canSend, later, initial }: 
           {g.rows.map((r) => <LRow key={r.id} {...r} selected={open?.id === r.id} onOpen={inPanel.has(r.id) ? () => setOpen((o) => ({ id: r.id, n: (o?.n ?? 0) + 1 })) : undefined} />)}
         </LGroup>
       ))}
-      {open ? (
+      {open && delegates?.includes(open.id) ? createPortal(
+        <DelegatePanel key={`${open.id}-${open.n}`} loopId={open.id} onClose={() => { setOpen(null); router.refresh(); }} />, document.body,
+      ) : open ? (
         <div className="panelhost">
           <Rows key={`${open.id}-${open.n}`} items={items} focus={open.id} brief canWrite={canWrite} canSend={canSend} later={later} />
         </div>

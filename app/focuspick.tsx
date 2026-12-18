@@ -13,7 +13,7 @@ import type { ClaudeNow } from "@/lib/claudeline";
 export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean; /** Marked for this focus in triage (Paper Pb1U): it leads, and isn't one of your picks. */ marked?: boolean };
 export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string } | null;
 
-const Hidden = ({ p }: { p: PickT }) => (
+export const Hidden = ({ p }: { p: PickT }) => (
   <>
     <input type="hidden" name="title" value={p.title} />
     <input type="hidden" name="key" value={p.key} />
@@ -122,7 +122,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   // Just the one you're on: a chip and + Add, so adding more is one tap.
   const setList = chipRows.length > 1;
   const chips = title && !working?.none && !own && !setList ? <PickedChips rows={chipRows} curKey={cur?.key ?? null} block={block?.id ?? null} until={until} onAdd={() => setLp(true)} onPeek={setPeek} /> : null;
-  const setListEl = setList ? <BlockList rows={chipRows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} checked={checked && recent ? checked : null} setId={block?.id ?? null} onAdd={() => setLp(true)} /> : null;
+  const setListEl = setList ? <BlockList rows={chipRows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} checked={checked && recent ? checked : null} setId={block?.id ?? null} until={until} /> : null;
   const tail = (
     <>
       {outside && outside.needs.length + outside.moving.length > 0 ? <ClaudeInPlace now={outside} where="focus" outside /> : null}

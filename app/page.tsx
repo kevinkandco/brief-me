@@ -94,15 +94,18 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       const nfl = await import("@/lib/nextfocus");
       const prefs = await nfl.loadFocusPrefs();
       const all = await nfl.marked().catch(() => []);
-      if (!all.length) return { list: [] as { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes: number; marked: boolean }[], first: true };
+      if (!all.length && !(await nfl.doneMarksSince(new Date(away.session.started_at)).catch(() => [])).length) return { list: [] as { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes: number; marked: boolean }[], first: true };
       const held = (await heldToday().catch(() => [])).find((h) => h.mode === "focus" && new Date(h.start).getTime() <= Date.now() + 5 * 60_000 && new Date(h.end).getTime() > Date.now());
       if (prefs.next === "calendar" && !held) return { list: [], first: true };
       const mine = nfl.marksFor(all, held?.start ?? new Date(away.session.started_at));
-      return { list: mine.map((x) => ({ key: `loop:${x.id}`, title: x.title, why: "You marked it in triage." as string | null, source: x.source, url: x.url, minutes: x.minutes, marked: true })), first: prefs.order === "first" };
+      // Done in this focus: they stay in the list, crossed off under Done (Paper Pa1Y, C).
+      const doneNow = await nfl.doneMarksSince(new Date(away.session.started_at)).catch(() => []);
+      for (const d of doneNow) done.add(`loop:${d.id}`);
+      return { list: [...mine, ...doneNow].map((x) => ({ key: `loop:${x.id}`, title: x.title, why: "You marked it in triage." as string | null, source: x.source, url: x.url, minutes: x.minutes, marked: true })), first: prefs.order === "first" };
     })() : { list: [], first: true };
     const markKeys = new Set(marks.list.map((x) => x.key));
     const setOnly = setPicks.filter((p) => !markKeys.has(p.key));
-    const blockPicks = (marks.first ? [...marks.list, ...setOnly] : [...setOnly, ...marks.list]).filter((p) => !p.marked || (!done.has(p.key) && !done.has(p.title)));
+    const blockPicks = (marks.first ? [...marks.list, ...setOnly] : [...setOnly, ...marks.list]);
     const inBlock = new Set(blockPicks.flatMap((p) => [p.key, p.title.toLowerCase()]));
     // Handed to someone (Kelsey has it, no reply owed by you yet): not yours to work on, so it leaves the list.
     const { handFor, withSomeoneElse } = await import("@/lib/taskhand");

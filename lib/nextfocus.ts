@@ -227,3 +227,12 @@ export async function nextFocusInfo(now = new Date()): Promise<NextFocusInfo> {
     marked: mine.map((m) => ({ id: m.id, title: m.title, source: m.source, minutes: m.minutes })),
   };
 }
+
+/** Marks you finished since `since` (this focus), for the Done list. */
+export async function doneMarksSince(since: Date): Promise<Marked[]> {
+  const rows = await sql()<{ id: string; title: string; source: string | null; source_url: string | null; draft_text: string | null; context: Record<string, unknown> & { next_focus: NextMark } }[]>`
+    select id, title, source, source_url, draft_text, context from loops
+    where user_id = ${USER_ID} and status = 'closed' and context ? 'next_focus' and closed_at >= ${since}
+    order by closed_at limit 20`.catch(() => []);
+  return rows.map((r) => ({ id: r.id, title: r.title, source: srcName(r.source), url: r.source_url, minutes: guessMinutes(r), target: r.context.next_focus?.target ?? null, order: r.context.next_focus?.order ?? 0, rolled: 0, at: r.context.next_focus?.at ?? "" }));
+}

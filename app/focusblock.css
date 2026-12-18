@@ -52,3 +52,40 @@
 .fb-r .fb-inline{display:inline-flex}
 .fb-add{all:unset;cursor:pointer;padding:9px 0 2px;font-size:13px;line-height:18px;color:rgba(255,255,255,.5)}
 .fb-add:hover{color:#fff}
+
+/* Focus list round 2 (Dec 18, Paper Pa1Y): click any row, Later ▾ on hover, done rows cross off and fold into Done. */
+.fb-r{position:relative}
+.fb-pickf{display:flex;flex:1;min-width:0;margin:0}
+.fb-pick{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.fb-pick .fb-t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fb-go-on{display:none;flex-shrink:0;padding:2px 10px;border-radius:999px;background:rgba(255,255,255,.14);color:#fff;font-size:12px;line-height:18px}
+.fb-r.pickable:hover{background:rgba(255,255,255,.06);border-radius:8px}
+.fb-r.pickable:hover .fb-t{color:#fff}
+.fb-r.pickable:hover .fb-go-on,.fb-r.pickable .fb-pick:focus-visible .fb-go-on{display:inline-block}
+.fb-r.pickable:hover .fb-min{display:none}
+.fb-lw{position:relative;flex-shrink:0;display:inline-flex}
+.fb-later{all:unset;cursor:pointer;visibility:hidden;padding:2px 10px;border-radius:999px;border:1px solid rgba(255,255,255,.25);color:rgba(255,255,255,.8);font-size:12px;line-height:16px}
+.fb-r:hover .fb-later,.fb-r.menu .fb-later,.fb-later:focus-visible{visibility:visible}
+.fb-r.menu .fb-later{border-color:#7FD1B3;background:rgba(127,209,179,.15);color:#fff}
+.fb-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:300px;max-width:300px;background:rgba(16,22,25,.96)!important;border-color:rgba(255,255,255,.12)!important;text-align:left}
+.fb-pop button b{color:#fff!important}
+.fb-pop button small{color:rgba(255,255,255,.55)!important}
+.fb-pop button:hover,.fb-pop button:focus-visible{background:rgba(255,255,255,.08)!important}
+.fb-pop hr{background:rgba(255,255,255,.1)!important}
+.fb-pop form{margin:0}
+/* Checked off: a line draws through, the circle fills, then it folds away into Done. */
+.fb-r.striking .fb-t{text-decoration:none;background:linear-gradient(currentColor,currentColor) 0 55%/0 1px no-repeat;animation:fb-strike .32s ease-out forwards,fb-fold .35s ease-in 1.05s forwards}
+.fb-r.striking{animation:fb-out .35s ease-in 1.05s forwards}
+@keyframes fb-strike{to{background-size:100% 1px}}
+@keyframes fb-out{to{opacity:0;transform:translateY(8px)}}
+@keyframes fb-fold{to{opacity:.4}}
+.fb-done{padding-top:8px}
+.fb-dh{all:unset;cursor:pointer;font-size:12.5px;line-height:18px;color:rgba(255,255,255,.5)}
+.fb-dh:hover{color:#fff}
+.fb-done.open .fb-dh{color:rgba(255,255,255,.75)}
+.fb-dr{display:flex;align-items:center;gap:10px;padding:5px 0;animation:fadein .25s ease}
+.fb-dm{width:9px;height:9px;border-radius:50%;background:rgba(127,209,179,.6);flex-shrink:0}
+.fb-dt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px;color:rgba(255,255,255,.45);text-decoration:line-through}
+.fb-dr small{font-size:11.5px;color:rgba(255,255,255,.4);white-space:nowrap}
+.fb-note{margin:8px 0 0;font-size:12.5px;color:rgba(255,255,255,.6)}
+@media (prefers-reduced-motion:reduce){.fb-r.striking,.fb-r.striking .fb-t{animation:none;background-size:100% 1px}}

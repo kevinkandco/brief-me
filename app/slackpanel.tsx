@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { draftReply, postSlack, slackPeople, slackReact, slackThread } from "./actions";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
-import { looksLikeNote } from "@/lib/notelike";
+import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { PanelSection } from "./itempanel";
 import "./mailcomposer.css";
 
@@ -130,7 +130,7 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const fired = useRef(false);
   const [wrote, setWrote] = useState<Written | null>(null);
-  const [asIs, setAsIs] = useState(false);
+  const [asIs, setAsIs] = useState<false | { blank: string | null }>(false);
   const [writing, setWriting] = useState(false);
   /** Whatever is in the box is the note; the reply reads the conversation, Who matters and the calendar. */
   const writeIt = async (again?: string) => {
@@ -194,7 +194,8 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
   const post = (sure = false) => {
     if (!text.trim() || pend !== null || busy || writing) return;
     setErr(null);
-    if (!sure && canWrite && !wrote && looksLikeNote(text, "slack")) { setAsIs(true); return; }
+    if (!sure && canWrite && !wrote && looksLikeNote(text, "slack")) { setAsIs({ blank: null }); return; }
+    if (!sure && blankIn(text)) { setAsIs({ blank: blankIn(text) }); return; }
     setAsIs(false);
     let left = 10;
     setPend(left);
@@ -231,7 +232,7 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
       ) : null}
       {wrote ? <UsedLine w={wrote} /> : null}
       {err ? <p className="mc-err" role="alert">{err}</p> : null}
-      {asIs ? <AsIsAsk verb="Post" onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => post(true)} /> : null}
+      {asIs ? <AsIsAsk verb="Post" blank={asIs.blank} onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => post(true)} /> : null}
       <div className="mc-act">
         <span className="mc-send"><button type="button" className="primary sc-post" disabled={!text.trim() || pend !== null || busy || writing} onClick={() => post()}>{busy ? "Posting…" : "Post"}</button></span>
         <span className="mc-ic">

@@ -71,12 +71,14 @@ export function UsedLine({ w }: { w: Written }) {
 }
 
 /** Send pressed while the box still reads like a note: ask once before it goes as typed. */
-export function AsIsAsk({ onSend, onWrite, onCancel, verb = "Send" }: { onSend: () => void; onWrite: () => void; onCancel: () => void; verb?: string }) {
+export function AsIsAsk({ onSend, onWrite, onCancel, verb = "Send", blank }: { onSend: () => void; onWrite: () => void; onCancel: () => void; verb?: string;
+  /** A [blank] is still in the draft: say so instead of "reads like a note". */
+  blank?: string | null }) {
   return (
     <div className="nd-ask" role="alertdialog" aria-label={`${verb} this as is?`}>
-      <span>This reads like a note. {verb} this as is?</span>
-      <button type="button" className="nd-go" onClick={onWrite}>Write it first</button>
-      <button type="button" onClick={onSend}>{verb} as is</button>
+      <span>{blank ? <>{blank} is still blank. {verb} anyway?</> : <>This reads like a note. {verb} this as is?</>}</span>
+      {blank ? <button type="button" className="nd-go" onClick={onCancel}>Fill it in</button> : <button type="button" className="nd-go" onClick={onWrite}>Write it first</button>}
+      <button type="button" onClick={onSend}>{blank ? `${verb} anyway` : `${verb} as is`}</button>
       <button type="button" className="nd-x" aria-label="Cancel" onClick={onCancel}>✕</button>
     </div>
   );

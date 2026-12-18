@@ -3,6 +3,11 @@
  * a reply someone could receive? Used to ask "Send this as is?" before a rough note goes out (Pb1W).
  * Errs on the side of not asking: a casual reply that starts lowercase is fine on its own.
  */
+/** The first [blank] a draft still holds ("[which spot]"), so Send can ask before it goes. */
+export function blankIn(text: string): string | null {
+  return text.match(/\[[^\]\n]{1,40}\]/)?.[0] ?? null;
+}
+
 export function looksLikeNote(text: string, kind: "mail" | "slack" = "mail"): boolean {
   const t = text.trim();
   if (!t || t.length > 500) return false;

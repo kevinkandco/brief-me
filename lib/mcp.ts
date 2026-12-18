@@ -554,13 +554,13 @@ export function registerTools(server: McpServer) {
     {
       title: "Replies to put in drafts",
       description:
-        "Run on every check-in. Lists items where the user wrote or edited a reply in the app (save: put draft_text into Gmail drafts in that thread, or a Slack draft in that thread, replacing any earlier Brief Me draft) and items where they asked for a reply to be written (write: draft one in their voice, save it the same way). NEVER send. Call draft_done for each afterwards.",
+        "Run on every check-in. Lists items where the user wrote or edited a reply in the app (save: put draft_text into Gmail drafts in that thread, or a Slack draft in that thread, replacing any earlier Brief Me draft) and items where they asked for a reply to be written (write: draft one in their voice, save it the same way; when note is set it is what they want to say, so say exactly that). Never name what their other calendar events are. NEVER send. Call draft_done for each afterwards.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     async () => {
-      const rows = await sql()<{ id: string; title: string; counterparty: string | null; source: string | null; source_url: string | null; draft_text: string | null; draft_url: string | null; summary: string | null; mode: string }[]>`
-        select id, title, counterparty, source, source_url, draft_text, draft_url, summary,
+      const rows = await sql()<{ id: string; title: string; counterparty: string | null; source: string | null; source_url: string | null; draft_text: string | null; draft_url: string | null; summary: string | null; note: string | null; mode: string }[]>`
+        select id, title, counterparty, source, source_url, draft_text, draft_url, summary, context->>'draft_note' as note,
                case when context->>'draft_save' = 'pending' then 'save' else 'write' end as mode
         from loops where user_id = ${USER_ID} and status in ('open','snoozed','waiting')
           and (context->>'draft_save' = 'pending' or context->>'draft_request' = 'pending')
@@ -579,7 +579,7 @@ export function registerTools(server: McpServer) {
     async ({ loop_id, draft_text, draft_url }) => {
       const db = sql();
       await db`update loops set draft_text = coalesce(${draft_text ?? null}, draft_text), draft_url = coalesce(${draft_url ?? null}, draft_url),
-        context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ draft_save: "done", draft_saved_at: new Date().toISOString() })}
+        context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'draft_note') || ${db.json({ draft_save: "done", draft_saved_at: new Date().toISOString() })}
         where id = ${loop_id} and user_id = ${USER_ID}`;
       return json({ ok: true });
     }

@@ -249,7 +249,7 @@ export function DelegatePanel({ loopId, onClose, onSent, person, from, backLabel
   const name = firstName(d.person?.name);
   const tone = d.state === "looks_done" ? "green" : d.state === "asked" || d.state === "quiet" ? "now" : undefined;
   const status: Record<string, string> = {
-    sent: d.nudges_sent ? `Nudged ${d.nudges_sent}${d.nudge_auto >= d.nudges_sent ? ` of ${Math.max(d.nudge_auto, d.nudges_sent)}` : ""}` : `Sent ${when(d.sent_at)} · nothing back yet`,
+    sent: d.nudges_sent ? `Nudged ${d.nudges_sent === 1 ? "once" : "twice"}${d.nudge_auto > d.nudges_sent ? `, ${d.nudge_auto - d.nudges_sent} more if quiet` : ""}` : `Sent ${when(d.sent_at)} · nothing back yet`,
     moving: `${name} is on it`,
     looks_done: "Looks done · you close it",
     asked: `${name} asked you something`,
@@ -348,7 +348,7 @@ export function DelegatePanel({ loopId, onClose, onSent, person, from, backLabel
             <li key={n.at} className="nudge">
               <i className="dot" />
               <div>
-                <b>{(n.by ?? "me") === "me" ? `No reply, so I nudged ${name} for you` : `You nudged ${name}`}{d.nudge_auto > 0 && (n.by ?? "me") === "me" ? ` (${(d.found?.nudges ?? []).slice(0, i + 1).filter((x) => (x.by ?? "me") === "me").length} of ${d.nudge_auto})` : ""}</b>
+                <b>{(n.by ?? "me") === "me" ? `No reply, so I nudged ${name} for you` : `You nudged ${name}`}{d.nudge_auto > d.nudges_sent && (n.by ?? "me") === "me" ? ` (${(d.found?.nudges ?? []).slice(0, i + 1).filter((x) => (x.by ?? "me") === "me").length} of ${d.nudge_auto})` : ""}</b>
                 <blockquote className="dg-sent">{n.text}</blockquote>
                 <dl className="dg-what">
                   <dt>Sent</dt><dd>{full(n.at)}</dd>

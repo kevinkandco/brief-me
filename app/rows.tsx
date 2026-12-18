@@ -8,7 +8,7 @@ import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
 import { MailComposer, deliverMail, type MailSnap, type QueuedMail } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
-import { MissiveConvo, MissiveFoot } from "./missivepanel";
+import { MissiveConvo, MissiveFoot, MissiveReply } from "./missivepanel";
 import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
 import { foldAway, isLeaving } from "./motion";
@@ -1363,6 +1363,14 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   onClose={closeForward} onSent={() => setFwding(null)} onQueue={(q) => queueMail(cur, q)}
                   onHandoff={canPerson(cur) ? () => { closeForward(); toPerson(cur); } : undefined} />
               </div>
+            ) : replying === cur.id && cur.source === "missive" ? (
+              <MissiveReply key={cur.id} loopId={cur.id} draft={cur.draft_text} onCancel={() => { setReplying(null); setSendNow(null); }}
+                onDone={(msg) => {
+                  setReplying(null); setSendNow(null); setMenu(null); setUndo(null);
+                  foldAway(cur.id, () => setGone((g) => ({ ...g, [cur.id]: "sent" })), { sent: true });
+                  setToast(msg); setTimeout(() => setToast(null), 2600);
+                  router.refresh();
+                }} />
             ) : replying === cur.id ? (
               <Reply key={`${cur.id}|${startAll}`} it={cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} startAll={startAll} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
@@ -1374,7 +1382,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             ) : null}
             {cur.source === "missive" ? <p className="mv-effect">In Missive, Done or Dismiss closes it, or just takes you off if a teammate is on it. Later leaves it as is.</p> : null}
             <div className={`tri-btns${fwd ? " off" : ""}`} inert={fwd}>
-              {cur.draft_text && canSendIt(cur, canSend)
+              {cur.draft_text && (canSendIt(cur, canSend) || cur.source === "missive")
                       ? <button className={fwd ? "" : "primary"} onClick={() => { setSendNow(cur.id); openReply(cur); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className={fwd ? "" : "primary"} onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
               {macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null

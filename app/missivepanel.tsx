@@ -211,12 +211,29 @@ function CommentBox({ loopId, t, others, onCancel, onDone }: { loopId: string; t
   );
 }
 
-function ReplyBox({ loopId, t, onCancel, onDone }: { loopId: string; t: MThread; onCancel: () => void; onDone: (msg: string) => void }) {
+/** Reply to a Missive email from triage: the same send box as the right panel, started with the draft. */
+export function MissiveReply({ loopId, draft, onCancel, onDone }: { loopId: string; draft: string | null; onCancel: () => void; onDone: (msg: string) => void }) {
+  const [t, setT] = useState<MThread | null | undefined>(undefined);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let on = true;
+    setT(undefined); setErr(null);
+    missiveThreadAction(loopId).then((r) => { if (!on) return; if (r.ok) setT(r); else { setT(null); setErr(r.error); } })
+      .catch(() => { if (on) { setT(null); setErr("Couldn't open this conversation."); } });
+    return () => { on = false; };
+  }, [loopId]);
+  if (t === undefined) return <div className="mv-box"><p className="ip-note" aria-busy="true">Getting who this goes to…</p></div>;
+  if (!t) return <div className="mv-box"><p className="ip-note">{err ?? "Couldn't open this conversation."}</p><button type="button" className="link" onClick={onCancel}>Close</button></div>;
+  if (!t.reply) return <CommentBox loopId={loopId} t={t} others={t.assignees.filter((a) => a.name !== "you").map((o) => o.name)} onCancel={onCancel} onDone={onDone} />;
+  return <ReplyBox loopId={loopId} t={t} draft={draft} onCancel={onCancel} onDone={onDone} />;
+}
+
+function ReplyBox({ loopId, t, draft, onCancel, onDone }: { loopId: string; t: MThread; /** Brief Me's drafted reply, if there is one. */ draft?: string | null; onCancel: () => void; onDone: (msg: string) => void }) {
   const r = t.reply!;
   const show = (f: { name?: string | null; address?: string | null }) => (f.name ? `${f.name} <${f.address}>` : f.address ?? "");
   const [to, setTo] = useState(r.to.map(show).join(", "));
   const [all, setAll] = useState(r.cc.length > 0);
-  const [text, setText] = useState(r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : "");
+  const [text, setText] = useState(draft?.trim() ? draft : r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : "");
   const [close, setClose] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();

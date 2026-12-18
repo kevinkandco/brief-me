@@ -59,7 +59,6 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const n = items.length;
   const briefName = brief ? briefNameOf(brief.kind, brief.created_at) : "";
   const listen = brief ? listenLength(brief.spoken_text?.length, (brief.stats as unknown as { chapters?: unknown } | null)?.chapters) : null;
-  const urgentN = items.filter((i) => i.urgency === "now").length;
 
   if (away?.live) {
     const until = away.session.planned_until;
@@ -283,7 +282,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         ) : day?.tomorrowLine ? <p className="h2-tom">{day.tomorrowLine}</p> : null}
       </div>
       <ModeDock placeholder="Ask, or tell me something to remember…" suggestions={["What should I focus on?", "Catch me up now", "What changed since this morning?"]}
-        triage={n ? { total: n, urgent: urgentN, urgentLabel: nextMeeting ? `The ${urgentN} before ${hmFull(nextMeeting.start)}` : `The ${urgentN} urgent ${urgentN === 1 ? "one" : "ones"}` } : null} />
+        triage={n ? { total: n } : null} />
       {vapidKey ? <div style={{ marginTop: 16, marginBottom: 96 }}><Alerts compact vapidKey={vapidKey} /></div> : null}
       <Suspense fallback={null}><PrepFromQuery preps={todayPreps} /></Suspense>
       <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(rest, null)} shared={{ done: [], heldSoFar: null, hands, tasks: listTasks, from: listFrom, canWrite: !!day?.canWrite }} /></Suspense>

@@ -17,6 +17,9 @@ import "./mailcomposer.css";
 type Ctx = Extract<Awaited<ReturnType<typeof composeInfo>>, { ok: true }>;
 type Mode = "reply" | "all" | "forward";
 type Pending = { left: number; at: string | null; label: string };
+/** What's in the composer, so it can be sent after it closes, or put back as it was. */
+export type MailSnap = { mode: Mode; to: string[]; cc: string[]; bcc: string[]; from: string; html: string; quote: boolean; files: File[]; keep: string[] };
+export type QueuedMail = { snap: MailSnap; who: string; at: string | null; label: string };
 
 const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const bare = (a: string) => (a.match(/<([^>]+)>/)?.[1] ?? a).trim();
@@ -27,6 +30,19 @@ const toHtml = (t: string) => t.trim().split(/\n{2,}/).map((p) => `<div>${esc(p)
 const kb = (n: number) => (n > 900_000 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 // A server action carries the files; Vercel caps a request near 4.5 MB, and base64 adds a third.
 const MAX_UPLOAD = 3_200_000;
+
+/** The one place a composed reply or forward goes out (or gets scheduled). */
+export async function deliverMail(loopId: string, m: MailSnap, at: string | null): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const { files, ...rest } = m;
+    return await sendEmail(loopId, { ...rest, files: await encode(files), keep: m.mode === "forward" ? m.keep : [], at });
+  } catch (e) { return { ok: false, error: (e as Error).message }; }
+}
+const encode = (files: File[]) => Promise.all(files.map(async (f) => {
+  const buf = new Uint8Array(await f.arrayBuffer());
+  let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return { name: f.name, type: f.type || "application/octet-stream", b64: btoa(s) };
+}));
 
 type Hit = { name: string; email: string; last: string | null };
 const ago = (iso: string | null) => {
@@ -116,31 +132,41 @@ function People({ label, list, onChange, autoFocus }: { label: string; list: str
   );
 }
 
-export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClose, onSent }: {
+export function MailComposer({ loopId = "", fresh, forward = false, restore, snapRef, draft, canWrite, later, onClose, onSent, onQueue, onHandoff }: {
   loopId?: string; draft: string | null; canWrite: boolean; later?: Partial<LaterDefaults> | null;
   /** A new email, not a reply ("Email Ivailo" from a person): who it starts addressed to. */
   fresh?: { to: string[] };
   onClose: () => void;
   /** Sent or scheduled: the item leaves the list; undo (scheduled only) brings it back. */
   onSent: (msg: string, undo?: () => Promise<void>) => void;
+  /** Open as a forward: To is empty and focused, their files go along (triage, Paper Pb1V). */
+  forward?: boolean;
+  /** Put back what was here before (an undone forward, or one closed halfway). */
+  restore?: MailSnap | null;
+  /** Reads what's in the composer right now, so the page can keep it when it closes. */
+  snapRef?: React.RefObject<(() => MailSnap) | null>;
+  /** The page runs the 10 seconds to undo and the send, so it can move on right away. */
+  onQueue?: (q: QueuedMail) => void;
+  /** Offered under a forward: hand it off instead, which is tracked. */
+  onHandoff?: () => void;
 }) {
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const [mode, setMode] = useState<Mode>("reply");
-  const [to, setTo] = useState<string[]>([]);
-  const [cc, setCc] = useState<string[]>([]);
-  const [bcc, setBcc] = useState<string[]>([]);
-  const [showBcc, setShowBcc] = useState(false);
-  const [from, setFrom] = useState("");
-  const [quote, setQuote] = useState(true);
-  const [showQuote, setShowQuote] = useState(false);
-  const [files, setFiles] = useState<File[]>([]);
-  const [keep, setKeep] = useState<string[]>([]);
+  const [mode, setMode] = useState<Mode>(restore?.mode ?? (forward ? "forward" : "reply"));
+  const [to, setTo] = useState<string[]>(restore?.to ?? []);
+  const [cc, setCc] = useState<string[]>(restore?.cc ?? []);
+  const [bcc, setBcc] = useState<string[]>(restore?.bcc ?? []);
+  const [showBcc, setShowBcc] = useState(!!restore?.bcc.length);
+  const [from, setFrom] = useState(restore?.from ?? "");
+  const [quote, setQuote] = useState(restore?.quote ?? true);
+  const [showQuote, setShowQuote] = useState(forward);
+  const [files, setFiles] = useState<File[]>(restore?.files ?? []);
+  const [keep, setKeep] = useState<string[]>(restore?.keep ?? []);
   const [menu, setMenu] = useState<"mode" | "from" | "send" | null>(null);
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState<"writing" | "sending" | null>(null);
   const [pend, setPend] = useState<Pending | null>(null);
-  const [empty, setEmpty] = useState(!draft);
+  const [empty, setEmpty] = useState(!draft && !restore?.html.replace(/<[^>]+>|&nbsp;/g, "").trim());
   const [subject, setSubject] = useState("");
   const body = useRef<HTMLDivElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
@@ -163,19 +189,26 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
     composeInfo(loopId).then((r) => {
       if (!on) return;
       if (!r.ok) { setErr(r.error); return; }
-      setCtx(r); setFrom(r.defaultFrom); setTo(r.to);
+      setCtx(r);
+      if (restore?.from) return;
+      setFrom(r.defaultFrom);
+      setKeep(r.files.map((f) => f.id));
+      if (forward) return;
+      setTo(r.to);
       // Reply all when others were on the email, like the one-tap send; one tap switches.
       if (r.ccAll.length) { setMode("all"); setCc(r.ccAll); }
-      setKeep(r.files.map((f) => f.id));
     }).catch(() => { if (on) setErr("Couldn't get who this goes to."); });
     return () => { on = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loopId]);
   useEffect(() => {
-    if (body.current && draft) body.current.innerHTML = toHtml(draft);
+    if (body.current && restore) body.current.innerHTML = restore.html;
+    else if (body.current && draft) body.current.innerHTML = toHtml(draft);
+    if (forward && !restore?.to.length) return; // who it goes to comes first
     body.current?.focus();
     // Put the cursor at the end of the draft.
     const r = document.createRange(); if (body.current) { r.selectNodeContents(body.current); r.collapse(false); const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
   useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
 
@@ -218,20 +251,20 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
   const who = to.length ? `${to.map(first).join(", ")}${cc.length ? ` (cc ${cc.map(first).join(", ")})` : ""}` : "";
   const blocked = !ctx || !to.length || (empty && mode !== "forward") || (!!fresh && !subject.trim()) || !!busy || !!pend;
 
+  const snap = (): MailSnap => ({ mode, to, cc, bcc, from, html: body.current?.innerHTML ?? "", quote, files, keep });
+  useEffect(() => {
+    if (!snapRef) return;
+    snapRef.current = snap;
+    return () => { snapRef.current = null; };
+  });
+
   const go = async (at: string | null) => {
     if (fired.current || !ctx) return;
     fired.current = true;
     setBusy("sending");
-    const enc = await Promise.all(files.map(async (f) => {
-      const buf = new Uint8Array(await f.arrayBuffer());
-      let s = ""; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
-      return { name: f.name, type: f.type || "application/octet-stream", b64: btoa(s) };
-    }));
     const r = fresh
-      ? await sendNewEmail({ to, cc, bcc, from, subject, html: body.current?.innerHTML ?? "", files: enc }).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string })
-      : await sendEmail(loopId, {
-      mode, to, cc, bcc, from, html: body.current?.innerHTML ?? "", quote, files: enc, keep: mode === "forward" ? keep : [], at,
-    }).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string });
+      ? await encode(files).then((enc) => sendNewEmail({ to, cc, bcc, from, subject, html: body.current?.innerHTML ?? "", files: enc })).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string })
+      : await deliverMail(loopId, snap(), at);
     setBusy(null);
     if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't send"); return; }
     if (at) onSent(`Goes ${whenLabel(new Date(at))} to ${who}. It's in your Gmail drafts until then.`, async () => { await unschedule(loopId); });
@@ -242,6 +275,7 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
     setMenu(null);
     if (blocked) return;
     setErr(null);
+    if (onQueue) { onQueue({ snap: snap(), who, at, label }); return; }
     let left = 10;
     setPend({ left, at, label });
     if (timer.current) clearInterval(timer.current);
@@ -258,7 +292,7 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
 
   const onKey = (e: React.KeyboardEvent) => {
     const m = e.metaKey || e.ctrlKey;
-    if (e.key === "Escape") { e.stopPropagation(); if (menu) setMenu(null); else if (link !== null) setLink(null); else if (pend) undo(); return; }
+    if (e.key === "Escape") { e.stopPropagation(); if (menu) setMenu(null); else if (link !== null) setLink(null); else if (pend) undo(); else if (onQueue) onClose(); return; }
     if (m && e.key === "Enter") { e.preventDefault(); send(null, "now"); return; }
     if (m && (e.key === "k" || e.key === "K")) { e.preventDefault(); e.stopPropagation(); askLink(); return; }
     // Keep the app's single-key shortcuts out of the way while typing.
@@ -296,10 +330,11 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
             </div>
           ) : null}
         </span>
-        <button type="button" className="mc-x" aria-label="Close the reply" onClick={onClose}>✕</button>
+        <button type="button" className="mc-x" aria-label={mode === "forward" ? "Close the forward" : "Close the reply"} onClick={onClose}>✕</button>
       </div>
 
-      {ctx ? (
+      {!ctx && err ? <p className="mc-err" role="alert">{err}</p> : null}
+      {ctx || forward ? (
         <>
           <People label="To" list={to} onChange={setTo} autoFocus={mode === "forward" && !to.length} />
           <div className="mc-cc">
@@ -314,11 +349,11 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
             </div>
           ) : null}
         </>
-      ) : <p className="mc-note">{err ?? "Getting who this goes to…"}</p>}
+      ) : <p className="mc-note">{err ? "" : "Getting who this goes to…"}</p>}
 
       <div
         ref={body} className="mc-body" contentEditable={!pend && busy !== "sending"} suppressContentEditableWarning role="textbox" aria-multiline="true"
-        aria-label={fresh ? "Your email" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : "Write your reply"}
+        aria-label={fresh ? "Your email" : mode === "forward" ? "Your note" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : "Write your reply"}
         onInput={() => setEmpty(!body.current?.textContent?.trim())}
         onPaste={(e) => {
           // Pasted text comes in plain; formatting is yours to add (keeps odd pasted styles out of the email).
@@ -355,7 +390,7 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
           </span>
         ) : null}
       </div>
-      {mode === "forward" && ctx?.files.length ? (
+      {mode === "forward" && ctx && (ctx.files.length > 1 || kept.length < ctx.files.length) ? (
         <div className="mc-keep">
           {ctx.files.map((f) => (
             <label key={f.id}><input type="checkbox" checked={keep.includes(f.id)} onChange={(e) => setKeep(e.target.checked ? [...keep, f.id] : keep.filter((k) => k !== f.id))} /> {f.name} <small>{kb(f.size)}</small></label>
@@ -404,6 +439,7 @@ export function MailComposer({ loopId = "", fresh, draft, canWrite, later, onClo
           <span className="mc-hint" role="status">{pend.at ? `Scheduling for ${pend.label}` : `Sending to ${who}`} in {pend.left}s · <button type="button" className="link" onClick={undo}>Undo</button></span>
         ) : <span className="mc-hint">⌘↵ · 10s to undo</span>}
       </div>
+      {mode === "forward" && onHandoff ? <p className="mc-note mc-ho">Want them to handle it? <button type="button" className="link" onClick={onHandoff}>Hand off instead</button>, and I&apos;ll watch for it.</p> : null}
     </div>
   );
 }

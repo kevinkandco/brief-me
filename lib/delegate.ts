@@ -191,7 +191,9 @@ async function toPanel(d: Delegation, candidates?: Person[]): Promise<PanelData>
   const acct = (loop?.context?.account as string | undefined) ?? (await gmailAccounts().catch(() => []))[0]?.email ?? null;
   const sentUrl = d.thread_ref && d.channel === "email" ? threadUrl(d.thread_ref, acct) : null;
   const typed = loop?.source === "typed";
-  const goes = loop?.dedupe_key?.startsWith("gmail:") ? `The original email${loop.counterparty ? ` from ${first(loop.counterparty)}` : ""} goes with it` : typed ? null : loop?.source ? "A summary and the link go with it" : null;
+  // Once handed off, the loop's counterparty is the person it went to, not who sent the original, so only name a sender that isn't them.
+  const sender = loop?.counterparty && first(loop.counterparty) !== first(d.person_name) ? first(loop.counterparty) : null;
+  const goes = loop?.dedupe_key?.startsWith("gmail:") ? `The original email${sender ? ` from ${sender}` : ""} goes with it` : typed ? null : loop?.source ? "A summary and the link go with it" : null;
   return {
     id: d.id, loop_id: d.loop_id, state: d.state, title: d.title, waiting_title: d.waiting_title, note: d.note, done_when: d.done_when, why_them: d.why_them,
     quiet_at: d.quiet_at ? new Date(d.quiet_at).toISOString() : null, channel: d.channel, person, channels: person ? channelsFor(person) : [],
@@ -199,7 +201,7 @@ async function toPanel(d: Delegation, candidates?: Person[]): Promise<PanelData>
     question: d.question, answers: d.answers, sent_at: d.sent_at ? new Date(d.sent_at).toISOString() : null, error: d.error,
     found: d.found ?? null, nudge_auto: d.nudge_auto ?? 0, nudges_sent: d.nudges_sent ?? 0, typed,
     sent_url: sentUrl, checked_at: d.checked_at ? new Date(d.checked_at).toISOString() : null,
-    source_url: typed ? null : loop?.source_url ?? null, source_name: loop?.counterparty ? first(loop.counterparty) : null,
+    source_url: typed ? null : loop?.source_url ?? null, source_name: sender,
   };
 }
 

@@ -12,6 +12,7 @@ import { focusRank } from "@/lib/focus";
 import { getProfile } from "@/lib/db";
 import { closeCallsToReview } from "@/lib/fyi";
 import { CloseCalls } from "../brief/fyi";
+import { nextFocusInfo, loadFocusPrefs } from "@/lib/nextfocus";
 
 export const dynamic = "force-dynamic";
 
@@ -47,6 +48,8 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
   const intr: InterruptEv | null = ev ? { id: ev.id, type: ev.type, summary: ev.summary, reason: ev.reason, when: ago(ev.created_at), grade: ev.grade } : null;
   const live = away?.live ? away.session : null;
   const canSend = !!(await gmailConnected().catch(() => null));
+  const [nfi, fprefs] = await Promise.all([nextFocusInfo().catch(() => null), loadFocusPrefs().catch(() => null)]);
+  const nf = nfi ? { ...nfi, files: !!fprefs?.task_tool } : null;
   return (
     <main className="shell">
       <Nav on="today" profile={profile} crumb={[{ label: "Triage" }]} />
@@ -58,7 +61,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
         : <p className="sub">Go do something else. I&apos;ll hold anything that can wait.</p>}
 
       <div style={{ marginTop: 18 }}>
-        {queue.length ? <Rows items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} /> : null}
+        {queue.length ? <Rows items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} nf={nf} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} /> : null}
         <Calls calls={rowCalls} />
       </div>
 

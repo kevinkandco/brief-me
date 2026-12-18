@@ -13,7 +13,9 @@ import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
 import { foldAway, isLeaving } from "./motion";
 import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
-import { handoffHintsAction, setItemGoal } from "./actions";
+import { handoffHintsAction, setItemGoal, markNextFocusAction, retargetMarkAction, unmarkAction, reorderMarksAction, startFocusWithMarks } from "./actions";
+import { MarkedLine, NextFocusMenu, MarkedEnd, type MarkRow } from "./nextfocus";
+import type { NextFocusInfo } from "@/lib/nextfocus";
 import type { HandoffHint } from "@/lib/delegate";
 import { Markdown } from "./mdview";
 import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
@@ -959,13 +961,13 @@ export function PanelEmail({ it }: { it: RowItem }) {
   );
 }
 
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals }: { items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null }) {
+export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf }: { items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
   const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
   const [skipped, setSkipped] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(focus ?? null);
-  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" | "handoff" } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" | "handoff" | "nf" } | null>(null);
   // One-tap send: a 10-second window to undo, then it goes. The recipient is shown while it counts down.
   const [pend, setPend] = useState<{ id: string; to: string; left: number } | null>(null);
   const pendTimer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -979,6 +981,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [hints, setHints] = useState<Record<string, HandoffHint>>({});
   const [delegateTo, setDelegateTo] = useState<HandoffHint["person"] | null>(null);
   const [handed, setHanded] = useState<{ id: string; who: string; title: string; how: string }[]>([]);
+  // Next focus (Paper Pb1U): what's held for the next focus. Marked before this triage come first, then what you mark now.
+  const [marks, setMarks] = useState<MarkRow[]>(() => nf?.marked ?? []);
+  const [nfLine, setNfLine] = useState<{ id: string; title: string; label: string | null } | null>(null);
+  const [nfMenu, setNfMenu] = useState(false);
   const router = useRouter();
   const [, start] = useTransition();
   const defaults = laterDefaults(laterPrefs);
@@ -1028,6 +1034,34 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     setHanded((h) => [...h.filter((x) => x.id !== it.id), { id: it.id, who, title: it.title, how }]);
     foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "handed" })));
     setToast(msg); setTimeout(() => setToast(null), 3200);
+  };
+  /** Next focus (F): held for the next focus, up first. Leaves triage, isn't done. Z or Undo puts it back. */
+  const markIt = (it: RowItem) => {
+    if (isLeaving(it.id)) return;
+    setMenu(null); setReplying(null); setNfMenu(false);
+    const row: MarkRow = { id: it.id, title: it.title, source: SRC[it.source ?? ""] ?? null, minutes: it.draft_text ? 5 : /^(slack|missive)$/.test(it.source ?? "") ? 10 : 15 };
+    setMarks((m) => [...m.filter((x) => x.id !== it.id), row]);
+    setNfLine({ id: it.id, title: it.title, label: nf?.label ?? null });
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "marked" })));
+    setUndo(() => unmarkIt(it.id));
+    start(async () => {
+      const r = await markNextFocusAction(it.id);
+      if (r.ok) {
+        setNfLine((l) => (l?.id === it.id ? { ...l, label: r.label } : l));
+        setMarks((m) => m.map((x) => (x.id === it.id ? { ...x, minutes: r.minutes } : x)));
+      } else { setToast("Couldn't hold it. Try again."); setTimeout(() => setToast(null), 2200); }
+    });
+  };
+  const unmarkIt = (id: string) => {
+    setGone((g) => { const n = { ...g }; delete n[id]; return n; });
+    setMarks((m) => m.filter((x) => x.id !== id));
+    setNfLine((l) => (l?.id === id ? null : l)); setNfMenu(false);
+    setToast("Back in triage"); setTimeout(() => setToast(null), 1600);
+    start(async () => { await unmarkAction(id); });
+  };
+  const startWithMarks = (id?: string) => {
+    setNfMenu(false);
+    start(async () => { await startFocusWithMarks(id ?? null); router.push("/"); router.refresh(); });
   };
   const agentDone = (it: RowItem) => {
     const d = it.dispatch;
@@ -1090,7 +1124,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     });
   };
   const undoSend = () => { if (pendTimer.current) clearInterval(pendTimer.current); setPend(null); };
-  const toggle = (id: string, kind: "later" | "dismiss" | "more" | "handoff") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
+  const toggle = (id: string, kind: "later" | "dismiss" | "more" | "handoff" | "nf") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
 
   const live = items.filter((i) => !gone[i.id]);
   const all = order.map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
@@ -1125,6 +1159,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
       else if (e.key === "r") { e.preventDefault(); setReplying((v) => (v ? null : cur.id)); }
       else if (e.key === "w") act(cur, "waiting");
+      else if (e.key === "f") { e.preventDefault(); markIt(cur); }
       else if (e.key === "d" || e.key === "c" || e.key === "e") act(cur, cur.draft_text ? "approve_draft" : "done");
       else if (e.key === "l") { e.preventDefault(); toggle(cur.id, "later"); }
       else if (e.key === "x" || e.key === "n") { e.preventDefault(); toggle(cur.id, "dismiss"); }
@@ -1172,7 +1207,12 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done${leftOver.length ? ` · ${leftOver.length} skipped` : ""}`}</span>
             <button className="tri-x" onClick={() => setTriage(false)}>Exit</button>
           </div>
-          <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? (doneKinds[i] === "handed" ? "ring" : "on") : ""} />)}</div>
+          <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? (doneKinds[i] === "handed" ? "ring" : doneKinds[i] === "marked" ? "nf" : "on") : ""} />)}</div>
+          {nfLine && gone[nfLine.id] ? <MarkedLine title={nfLine.title} label={nfLine.label} open={nfMenu} onChange={() => setNfMenu((v) => !v)} onUndo={() => unmarkIt(nfLine.id)} /> : null}
+          {nfLine && nfMenu && gone[nfLine.id] && nf ? (
+            <NextFocusMenu options={nf.options} onClose={() => setNfMenu(false)} onStartNow={() => startWithMarks(nfLine.id)}
+              onPick={(target) => { setNfMenu(false); start(async () => { const r = await retargetMarkAction(nfLine.id, target); setNfLine((l) => (l ? { ...l, label: r.label } : l)); }); }} />
+          ) : null}
         </div>
         {cur ? (
           <div className="tri-card" key={cur.id}>
@@ -1212,6 +1252,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                       ? <button className="primary" onClick={() => { setSendNow(cur.id); setReplying(cur.id); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : <button className="primary" onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
               {macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null : <button onClick={() => setReplying(replying === cur.id ? null : cur.id)}>Reply</button>}
+              <button className="nf-btn" title={`Up first in ${nf?.label ? `your ${nf.label}` : "your next focus"} · F`} onClick={() => markIt(cur)}>Next focus{marks.length ? <b>· {marks.length}</b> : null}</button>
               <button className={menu?.id === cur.id && menu.kind === "later" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "later"} onClick={() => toggle(cur.id, "later")}>Later ▾</button>
               <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>
               <button className={menu?.id === cur.id && menu.kind === "dismiss" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "dismiss"} onClick={() => toggle(cur.id, "dismiss")}>Dismiss ▾</button>
@@ -1225,7 +1266,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 onPerson={canPerson(cur) ? (p) => toPerson(cur, p) : null}
                 onWaiting={() => act(cur, "waiting")} />
             ) : null}
-            <div className="tri-keys">D done · R reply · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</div>
+            <div className="tri-keys">D done · R reply · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</div>
           </div>
         ) : leftOver.length ? (
           <div className="tri-card tri-end">
@@ -1251,8 +1292,14 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                 <p className="why">{handed.length === 1 ? "It comes" : "They come"} back in your brief when {handed.length === 1 ? "it moves" : "they move"}, or if {handed.length === 1 ? "it goes" : "they go"} quiet.</p>
               </>
             ) : <p>You went through {doneN}. Every call taught me something.</p>}
-            {end ?? <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>}
-            {end ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
+            {marks.length ? (
+              <MarkedEnd rows={marks} label={nf?.label ?? null} minutes={nf?.minutes ?? null} files={nf?.files}
+                onRemove={(id) => unmarkIt(id)}
+                onReorder={(ids) => { setMarks((m) => ids.map((id) => m.find((x) => x.id === id)!).filter(Boolean)); start(async () => { await reorderMarksAction(ids); }); }}
+                onStart={() => startWithMarks(marks[0]?.id)} onDone={() => { router.push("/"); }} />
+            ) : null}
+            {marks.length ? null : end ?? <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>}
+            {end && !marks.length ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
           </div>
         )}
         {handoff ? createPortal(<HandoffPanel loopId={handoff} from={pos(handoff)} backLabel="Back to triage" onClose={() => setHandoff(null)}

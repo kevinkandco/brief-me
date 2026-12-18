@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { chooseWork, pickSet } from "./actions";
+import "./nextfocus.css";
 import { HandLink, claudeState, type BlockRow } from "./focusblock";
 import type { PickT } from "./focuspick";
 import type { TaskHand } from "@/lib/taskhand";
@@ -166,10 +167,10 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
           </span>
         </div>
         <div className="lpk-body">
-          {show("yours") && rows.length > 1 && mineOpen.length ? (
-            <div className="lpk-g">
-              <div className="lpk-h set">{block ? "In this block" : "You picked"} · {mineOpen.length}</div>
-              {mineOpen.map((r) => {
+          {show("yours") && rows.length > 1 && mineOpen.length ? [mineOpen.filter((r) => r.task.marked), mineOpen.filter((r) => !r.task.marked)].map((grp, gi) => grp.length ? (
+            <div className="lpk-g" key={gi}>
+              <div className={`lpk-h set${gi === 0 ? " nf" : ""}`}>{gi === 0 ? "From triage" : block ? "In this block" : "You picked"} · {grp.length}</div>
+              {grp.map((r) => {
                 const now = r.task.key === curKey;
                 return (
                   <div key={r.task.key} className={`lpk-r${now ? " now" : ""}`}>
@@ -180,7 +181,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
                 );
               })}
             </div>
-          ) : null}
+          ) : null) : null}
           {show("claude") && clLive.length ? (
             <div className="lpk-g">
               <div className="lpk-h c">Claude · {clLive.length}</div>

@@ -18,11 +18,13 @@ import type { Pick } from "./modes";
  * Needs you items stay in triage. Only Where to focus picks from the check-in come from the loops.
  */
 
-export type StartKind = "prep" | "claude" | "resume" | "goal" | "focus" | "task" | "brief" | "week" | "noted";
+export type StartKind = "prep" | "claude" | "resume" | "goal" | "focus" | "task" | "brief" | "week" | "noted" | "marked";
 export type StartAction =
   | { type: "focus"; label: string; untilIso: string; title: string; key: string; source: string | null; url: string | null }
   | { type: "link"; label: string; href: string }
-  | { type: "result"; label: string; loopId: string };
+  | { type: "result"; label: string; loopId: string }
+  /** Hold a focus block for what you marked in triage (Paper Pb1U, E). */
+  | { type: "block"; label: string; start: string; end: string };
 export type StartPoint = {
   key: string; kind: StartKind; eyebrow: string; title: string; reason: string | null;
   chips: { label: string; claude?: boolean }[];
@@ -114,6 +116,8 @@ export type StartInput = {
   focusUntil: Date;
   /** Notes you made in Focus or Away (lib/notes) whose time has come, newest first. */
   notes?: import("./notes").Noted[];
+  /** Marked in triage for the next focus, when no focus is planned (Paper Pb1U, E), and a free stretch that fits them. */
+  marked?: { n: number; minutes: number; first: { id: string; title: string; source: string | null; url: string | null }; titles: string[]; slot: { start: number; end: number } | null } | null;
 };
 
 /** The 2 or 3 starting points for right now, best first. */
@@ -127,6 +131,22 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
   const canFocus = inp.focusUntil.getTime() - now >= 15 * 60_000;
   const focusAct = (p: { title: string; key: string; source: string | null; url: string | null }): StartAction =>
     ({ type: "focus", label: focusLabel, untilIso: inp.focusUntil.toISOString(), title: p.title, key: p.key, source: p.source, url: p.url });
+
+  // Marked in triage, and no focus planned: offer one (Paper Pb1U, E). A stretch that starts now is just a focus.
+  if (inp.marked) {
+    const mk = inp.marked;
+    const slot = mk.slot;
+    const soon = !slot || slot.start - now < 10 * 60_000;
+    const action: StartAction | null = soon
+      ? (canFocus ? focusAct({ title: mk.first.title, key: `loop:${mk.first.id}`, source: mk.first.source, url: mk.first.url }) : null)
+      : { type: "block", label: `Block ${clock(slot.start)}–${clock(slot.end)}`, start: new Date(slot.start).toISOString(), end: new Date(slot.end).toISOString() };
+    if (action) out.push({
+      key: `marked:${mk.first.id}:${mk.n}`, kind: "marked", eyebrow: `YOU MARKED ${mk.n} IN TRIAGE · ${mins(mk.minutes)}`,
+      title: mk.n === 1 ? mk.first.title : `${clip(mk.first.title, 48)}, and ${mk.n - 1} more`,
+      reason: soon ? "Held for your next focus. Nothing's planned, so this could be it." : `Held for your next focus. Nothing's planned. ${clock(slot!.start)} is open.`,
+      chips: [], action, task: null, score: 1.5,
+    });
+  }
 
   // Prep for a meeting soon. Close to the meeting it comes first.
   const prep = inp.preps.find((p) => !p.nothing_new && new Date(p.start_at).getTime() > now && new Date(p.start_at).getTime() - now < 90 * 60_000);

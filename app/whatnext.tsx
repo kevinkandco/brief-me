@@ -14,6 +14,7 @@ import { CloseCallOffer } from "./brief/fyi";
 // Triage shows What next twice (after the last card and at the foot): read the calendar, picks and close calls once per request.
 const defaultOnce = cache(() => smartDefault());
 const picksOnce = cache((minutes: number) => focusPicks(minutes));
+const marksOnce = cache(() => import("@/lib/nextfocus").then((n) => n.marked()).catch(() => []));
 const closeOnce = cache(() => closeCallsToReview(null).catch(() => []));
 
 const lc = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
@@ -21,7 +22,10 @@ const lc = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 export async function WhatNext({ rest = 0, prep = null }: { rest?: number; prep?: { id: string; title: string } | null } = {}) {
   const d = await defaultOnce();
   const minutes = Math.round((d.focus.until.getTime() - Date.now()) / 60000);
-  const [pick] = d.mode === "focus" ? await picksOnce(minutes) : [];
+  // Marked for the next focus in triage (Paper Pb1U): that's what this focus starts on.
+  const [mark] = d.mode === "focus" ? await marksOnce() : [];
+  const [top] = d.mode === "focus" && !mark ? await picksOnce(minutes) : [];
+  const pick = mark ? { title: mark.title, key: `loop:${mark.id}`, source: mark.source, url: mark.url, rank: null as number | null } : top;
   const focusLead = d.mode === "focus";
   const skip = (await cookies()).get("bm_cc_skip");
   const close = skip ? [] : await closeOnce();
@@ -41,7 +45,7 @@ export async function WhatNext({ rest = 0, prep = null }: { rest?: number; prep?
           </> : null}
           <div className="wn-when">Focus · {lc(d.focus.label)}</div>
           <div className="wn-title">{pick ? pick.title : "Pick one thing and go"}</div>
-          <p className="wn-why">{[pick?.rank ? `#${pick.rank} in Where to focus` : null, `${minutes} quiet minutes${d.focus.reason.startsWith("A solid") ? "" : `, then ${d.focus.reason}`}`].filter(Boolean).join(" · ")}</p>
+          <p className="wn-why">{[mark ? "You marked it in triage" : pick?.rank ? `#${pick.rank} in Where to focus` : null, `${minutes} quiet minutes${d.focus.reason.startsWith("A solid") ? "" : `, then ${d.focus.reason}`}`].filter(Boolean).join(" · ")}</p>
           <button type="submit" className="wn-go">Start focus</button>
         </form>
       ) : (

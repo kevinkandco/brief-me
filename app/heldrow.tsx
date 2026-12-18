@@ -1,4 +1,5 @@
 "use client";
+import "./nextfocus.css";
 
 import "./blockit.css";
 import Link from "next/link";
@@ -30,7 +31,9 @@ function useMenu() {
  * opens the block in the right panel (Pa18 E–G). Undo for 10 seconds after you made it, and Edit ▾ as a
  * shortcut to change tasks, start now or remove it.
  */
-export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false }: { on?: boolean; h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number }) {
+export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false, marked, picks = "first" }: { on?: boolean; h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number;
+  /** Marked in triage for this focus (Paper Pb1U, E): named on the row and listed under it. */
+  marked?: { id: string; title: string; minutes: number }[]; picks?: "first" | "after" }) {
   const router = useRouter();
   const [undo, setUndo] = useState(false);
   const [change, setChange] = useState(false);
@@ -67,8 +70,10 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false }:
       <span className="ty"><Icon name={h.mode === "focus" ? "focus" : "away"} size={14} /></span>
       {/* The row opens the block in the right panel (Pa18 E–G): tasks, what it holds, Start now, Change time. */}
       <Link className="tx bp-open" href={`/?blk=${encodeURIComponent(h.id)}`} scroll={false}>
-        {many ? <b>Focus, {h.tasks.length} tasks</b> : h.mode === "focus" ? <b>{one ? `Focus: ${one}` : "Focus, no task"}</b> : <b>Away</b>}
-        <span className="n"> · {h.mode === "away" ? (future ? "only what can't wait reaches you" : when) : one || many ? when : "I'll hold what can wait"}</span>
+        {marked?.length ? <b>Focus · {marked.length} you marked{h.tasks.length ? `, ${picks === "after" ? "after" : "then"} ${h.tasks.length} ${h.tasks.length === 1 ? "pick" : "picks"}` : ""}</b>
+          : many ? <b>Focus, {h.tasks.length} tasks</b> : h.mode === "focus" ? <b>{one ? `Focus: ${one}` : "Focus, no task"}</b> : <b>Away</b>}
+        <span className="n"> · {h.mode === "away" ? (future ? "only what can't wait reaches you" : when) : one || many || marked?.length ? when : "I'll hold what can wait"}</span>
+        {marked?.length ? <span className="nf-under">{marked.map((x) => <span key={x.id}><i className="nf-mark" />{x.title}<small> · {x.minutes} min</small></span>)}</span> : null}
       </Link>
       {undo ? <button type="button" className="h2-undo" disabled={pending} onClick={remove}>Undo</button> : null}
       {err ? <span className="bm-err">{err}</span> : null}

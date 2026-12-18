@@ -64,6 +64,7 @@ export const SHORTCUTS: Short[] = [
   { group: "On an item", label: "Send", k: ["⌘", "↵"] },
   { group: "On an item", label: "Later", k: ["L"] },
   { group: "On an item", label: "Waiting on them", k: ["W"] },
+  { group: "On an item", label: "In triage: save for your next focus", k: ["F"] },
   { group: "On an item", label: "Dismiss", k: ["X"] },
   { group: "On an item", label: "Open in Gmail or Slack", k: ["G"] },
   { group: "On an item", label: "Hand to Claude Code", k: ["A"] },

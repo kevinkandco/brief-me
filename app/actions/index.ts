@@ -1363,3 +1363,62 @@ export async function missiveCloseManyAction(ids: string[], first: boolean) {
 export async function missiveReopenAction() {
   try { return await (await import("@/lib/missive")).reopenBatch(); } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
+
+// ---- Next focus (Paper "Save for next Focus (Dec 18)", Pb1U) -------------------------------------------------
+
+/** Triage › Next focus (F): held for the next focus, up first. Returns where it went for the line under the bar. */
+export async function markNextFocusAction(loopId: string, target: string | null = null) {
+  const { markNextFocus } = await import("@/lib/nextfocus");
+  const r = await markNextFocus(loopId, target).catch((e) => ({ ok: false as const, error: plainError(e) }));
+  revalidatePath("/");
+  return r;
+}
+/** Change ▾ under the bar: a later focus instead. */
+export async function retargetMarkAction(loopId: string, target: string | null) {
+  const { retargetMark } = await import("@/lib/nextfocus");
+  const r = await retargetMark(loopId, target).catch(() => ({ ok: false as const, label: null }));
+  revalidatePath("/");
+  return r;
+}
+/** Undo, or × at the end of triage: back in triage. */
+export async function unmarkAction(loopId: string) {
+  const { unmark } = await import("@/lib/nextfocus");
+  const r = await unmark(loopId).catch(() => ({ ok: false as const }));
+  revalidatePath("/");
+  return r;
+}
+export async function reorderMarksAction(ids: string[]) {
+  const { reorderMarks } = await import("@/lib/nextfocus");
+  return reorderMarks(ids).catch(() => ({ ok: false as const }));
+}
+/** "Start a focus now with it" (Change ▾), or "Start the focus now" at the end of triage: focus until the smart end,
+ * on the first thing you marked. */
+export async function startFocusWithMarks(loopId?: string | null) {
+  const { smartDefault, setWorking } = await import("@/lib/modes");
+  const nf = await import("@/lib/nextfocus");
+  if (loopId) await nf.markNextFocus(loopId, null).catch(() => null);
+  const d = await smartDefault();
+  const until = d.focus.until;
+  await sql()`update profiles set mode = 'focus', mode_until = ${until} where user_id = ${USER_ID}`;
+  await startAway("focus", until);
+  const all = await nf.marked().catch(() => []);
+  const first = all.find((m) => m.id === loopId) ?? all[0];
+  if (first) await setWorking({ title: first.title.slice(0, 200), key: `loop:${first.id}`, source: first.source, url: first.url }).catch(() => null);
+  const { slackGoQuiet } = await import("@/lib/slackstatus");
+  await slackGoQuiet("focus", until).catch(() => null);
+  revalidatePath("/");
+  return { ok: true as const };
+}
+/** Settings › Focus. */
+export async function saveFocusSettings(formData: FormData) {
+  const { focusPrefs, saveFocusPrefs } = await import("@/lib/nextfocus");
+  await saveFocusPrefs(focusPrefs({
+    next: String(formData.get("next") ?? "") as "any",
+    order: String(formData.get("order") ?? "") as "first",
+    none: String(formData.get("none") ?? "") as "suggest",
+    carry: String(formData.get("carry") ?? "") as "next",
+    task_tool: formData.get("task_tool") === "on",
+  }));
+  revalidatePath("/settings");
+  revalidatePath("/");
+}

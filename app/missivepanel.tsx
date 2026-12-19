@@ -11,7 +11,7 @@ import type { AssignedView, MEntry, MThread } from "@/lib/missive";
 import { effectFor } from "@/lib/missiveeffect";
 import "./mailcomposer.css";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
-import { looksLikeNote } from "@/lib/notelike";
+import { blankIn, looksLikeNote } from "@/lib/notelike";
 import "./missive.css";
 
 /**
@@ -237,7 +237,7 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, on
   const [note, setNote] = useState<string | null>(null);
   // Draft from a note (Pb1W): what the last Write it wrote from, and a pending "Send this as is?".
   const [wrote, setWrote] = useState<Written | null>(null);
-  const [asIs, setAsIs] = useState(false);
+  const [asIs, setAsIs] = useState<false | { blank: string | null }>(false);
   const [writing, setWriting] = useState(false);
   /** The note is what's typed, minus the "Hi X," the box starts with. */
   const noteOf = (v: string) => v.replace(/^\s*(hi|hey|hello)\b[^\n]{0,40},?\s*\n+/i, "").trim();
@@ -262,7 +262,8 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, on
   const send = (sure = false) => {
     if (!text.trim() || busy || writing || d.left !== null) return;
     setErr(null);
-    if (!sure && !wrote && looksLikeNote(noteOf(text), "mail")) { setAsIs(true); return; }
+    if (!sure && !wrote && looksLikeNote(noteOf(text), "mail")) { setAsIs({ blank: null }); return; }
+    if (!sure && blankIn(text)) { setAsIs({ blank: blankIn(text) }); return; }
     setAsIs(false);
     const toList = to.split(/,(?![^<]*>)/).map((s) => s.trim()).filter(Boolean);
     const input = { text, to: toList, cc: r.cc.map(show), all, close };
@@ -288,7 +289,7 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, on
       {wrote ? <UsedLine w={wrote} /> : null}
       <p className="mv-sig">Your Missive signature for this address is added when it sends.</p>
       <div className="mv-then"><label><input type="checkbox" checked={close} onChange={(e) => setClose(e.target.checked)} /> Close the conversation after it sends</label></div>
-      {asIs ? <AsIsAsk onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => send(true)} /> : null}
+      {asIs ? <AsIsAsk blank={asIs.blank} onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => send(true)} /> : null}
       <div className="mv-send">
         {d.left !== null
           ? <span className="hint" role="status">Sending in {d.left}s · <button type="button" className="link" onClick={d.undo}>Undo</button></span>

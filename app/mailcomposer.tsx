@@ -5,7 +5,7 @@ import { composeInfo, draftReply, newMailInfo, peopleSearch, sendEmail, sendNewE
 import { PersonName } from "./person";
 import { laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
-import { looksLikeNote } from "@/lib/notelike";
+import { blankIn, looksLikeNote } from "@/lib/notelike";
 import "./mailcomposer.css";
 
 /**
@@ -172,7 +172,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   const [subject, setSubject] = useState("");
   // Draft from a note (Pb1W): what the last Write it wrote from, and a pending "Send this as is?".
   const [wrote, setWrote] = useState<Written | null>(null);
-  const [asIs, setAsIs] = useState<{ at: string | null; label: string } | null>(null);
+  const [asIs, setAsIs] = useState<{ at: string | null; label: string; blank: string | null } | null>(null);
   const body = useRef<HTMLDivElement>(null);
   const fileIn = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -241,7 +241,8 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   };
   /** Write it (⌘J): whatever is in the box is the note; the reply reads the thread, past emails, Who matters, the calendar. */
   const rewrite = async (again?: string) => {
-    if (busy || !body.current) return;
+    // Not while a send is counting down: what goes out must be what Kevin read.
+    if (busy || pend || fired.current || !body.current) return;
     const prev = again !== undefined && wrote ? wrote.prev : body.current.innerHTML;
     const note = again ?? (body.current.innerText ?? "").trim();
     setBusy("writing"); setErr(null); setAsIs(null);
@@ -291,7 +292,9 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     if (blocked) return;
     setErr(null);
     // A rough note never goes out by accident: ask once (Kevin's pick, Dec 18).
-    if (!sure && mode !== "forward" && !wrote && looksLikeNote(body.current?.innerText ?? "", "mail")) { setAsIs({ at, label }); return; }
+    const typed = body.current?.innerText ?? "";
+    if (!sure && mode !== "forward" && !wrote && looksLikeNote(typed, "mail")) { setAsIs({ at, label, blank: null }); return; }
+    if (!sure && mode !== "forward" && blankIn(typed)) { setAsIs({ at, label, blank: blankIn(typed) }); return; }
     setAsIs(null);
     if (onQueue) { onQueue({ snap: snap(), who, at, label }); return; }
     let left = 10;
@@ -420,7 +423,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
       ) : null}
       {err && ctx ? <p className="mc-err" role="alert">{err}</p> : null}
 
-      {asIs ? <AsIsAsk onCancel={() => setAsIs(null)} onWrite={() => void rewrite()} onSend={() => send(asIs.at, asIs.label, true)} /> : null}
+      {asIs ? <AsIsAsk blank={asIs.blank} onCancel={() => setAsIs(null)} onWrite={() => void rewrite()} onSend={() => send(asIs.at, asIs.label, true)} /> : null}
       <div className="mc-act">
         <span className="mc-pop">
           <span className="mc-send">
@@ -454,7 +457,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 5l-4.8 4.8a1.3 1.3 0 001.8 1.8l5-5a2.6 2.6 0 00-3.7-3.7l-5 5a3.9 3.9 0 005.5 5.5L13.5 9" /></svg>
           </button>
           <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
-          {canWrite && mode !== "forward" && !fresh ? <button type="button" className="mc-rw" title="Turns what you typed into the reply, from the thread, your past emails with them and your calendar" onClick={() => void rewrite()} disabled={!!busy}>{busy === "writing" ? "Writing…" : wrote ? "Write again" : "Write it"} <kbd>⌘J</kbd></button> : null}
+          {canWrite && mode !== "forward" && !fresh ? <button type="button" className="mc-rw" title="Turns what you typed into the reply, from the thread, your past emails with them and your calendar" onClick={() => void rewrite()} disabled={!!busy || !!pend}>{busy === "writing" ? "Writing…" : wrote ? "Write again" : "Write it"} <kbd>⌘J</kbd></button> : null}
         </span>
         <span className="sp" />
         {pend ? (

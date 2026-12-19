@@ -25,7 +25,7 @@ import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefa
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
 import { PersonName } from "./person";
 import { NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
-import { looksLikeNote } from "@/lib/notelike";
+import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { resultWhere as resultPlace } from "@/lib/resultplace";
 import type { AgentResult } from "@/lib/result";
 
@@ -429,7 +429,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
       </div>
       {state === "confirm" && to ? (
         <div className="reply-after">
-          <span>{!wrote && looksLikeNote(text, it.source === "slack" ? "slack" : "mail") ? "This reads like a note. " : ""}{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}?` : `Send to ${to}?`}</span>
+          <span>{blankIn(text) ? `${blankIn(text)} is still blank. ` : !wrote && looksLikeNote(text, it.source === "slack" ? "slack" : "mail") ? "This reads like a note. " : ""}{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}?` : `Send to ${to}?`}</span>
           <button type="button" className="primary" onClick={confirmSend}>{verb === "Post" ? "Yes, post" : "Yes, send"}</button>
           <button type="button" onClick={() => setState("idle")}>Cancel</button>
         </div>

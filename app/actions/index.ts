@@ -85,7 +85,7 @@ export async function draftReply(loopId: string, note?: string) {
   } catch (e) {
     console.error("writeReply", e);
   }
-  await queueReply(loopId);
+  await queueReply(loopId, note);
   revalidatePath("/");
   return { ok: false, queued: true };
 }

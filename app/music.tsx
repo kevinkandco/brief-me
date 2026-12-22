@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { musicAction, musicPick } from "./actions";
 import { MusicPicker } from "./musicpick";
 import type { Now } from "@/lib/spotify";
@@ -15,8 +15,25 @@ export const Note = () => (
 
 /** Pick other music in place: the same picker as Settings. A pick plays now and becomes this mode's default. */
 function Change({ mode, now, close }: { mode: string; now: Now; close: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [at, setAt] = useState<CSSProperties>();
+  // The line sits mid-screen, so the picker opens on whichever side has more room and its list shrinks to fit.
+  // On a phone it starts at the top of the screen instead, clear of the keyboard.
+  useLayoutEffect(() => {
+    const place = () => {
+      const r = box.current?.parentElement?.getBoundingClientRect();
+      if (!r) return;
+      const h = window.innerHeight, up = r.top - 26, down = h - r.bottom - 26;
+      const fit = (room: number) => ({ "--mp-h": `${Math.max(120, Math.min(360, room - 190))}px` }) as CSSProperties;
+      if (window.innerWidth <= 640) setAt({ top: 16 - r.top, bottom: "auto", ...fit(h - 32) });
+      else setAt(up >= down ? fit(up) : { top: "calc(100% + 10px)", bottom: "auto", transformOrigin: "top center", ...fit(down) });
+    };
+    place();
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, []);
   return (
-    <div className="mu-pop" role="dialog" aria-label="Change music">
+    <div className="mu-pop" role="dialog" aria-label="Change music" ref={box} style={at}>
       <MusicPicker mode={mode} current={now.choice} recent={now.recent}
         onPick={(c) => { close(); void musicPick(mode, c); }}
         onNone={() => { close(); const f = new FormData(); f.set("op", "pause"); f.set("mode", mode); void musicAction(f); }}

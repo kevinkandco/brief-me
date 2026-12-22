@@ -1,5 +1,6 @@
 import { getIntegration, saveIntegration } from "./realtime";
 import { sql, USER_ID } from "./db";
+import { kindOf, type Kind } from "./musickind";
 
 /**
  * Optional music for modes, through the user's own Spotify account.
@@ -41,9 +42,14 @@ export type MusicData = {
   paused?: boolean;
   /** Start music by itself when a mode starts. Off by default: the mode screen offers it, one tap to play. */
   auto?: boolean;
+  /** What you allowed when you connected. Connections from before Dec 22 don't have it, and can't see saved albums. */
+  scope?: string;
+  /** Spotify's repeat setting from before an album made us change it. Null = nothing to put back. */
+  repeat_was?: Repeat | null;
 };
+type Repeat = "off" | "track" | "context";
 
-const SCOPES = "user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative";
+const SCOPES = "user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative user-library-read";
 const base = () => process.env.PUBLIC_BASE_URL || "https://hey.brief-me.app";
 export const redirectUri = () => `${base()}/api/spotify/callback`;
 export const spotifyReady = () => !!(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET);
@@ -63,12 +69,12 @@ async function token(body: Record<string, string>) {
   });
   const j = await r.json().catch(() => null);
   if (!r.ok || !j?.access_token) throw new Error(j?.error_description || j?.error || `token ${r.status}`);
-  return j as { access_token: string; refresh_token?: string; expires_in: number };
+  return j as { access_token: string; refresh_token?: string; expires_in: number; scope?: string };
 }
 
 export async function exchangeSpotifyCode(code: string) {
   const t = await token({ grant_type: "authorization_code", code, redirect_uri: redirectUri() });
-  await saveIntegration("spotify", { refresh_token: t.refresh_token, access_token: t.access_token, expires_at: Date.now() + t.expires_in * 1000, problem: null });
+  await saveIntegration("spotify", { refresh_token: t.refresh_token, access_token: t.access_token, expires_at: Date.now() + t.expires_in * 1000, scope: t.scope ?? SCOPES, problem: null });
 }
 
 export async function getMusic(): Promise<MusicData | null> {
@@ -105,8 +111,15 @@ async function reason(r: Response): Promise<"no_device" | "premium" | "other"> {
   return "other";
 }
 
-/** Play a choice. With no active device, wake the first device where Spotify is open. */
-async function play(d: MusicData, c: Choice, at?: Back | null): Promise<"ok" | "no_device" | "premium" | "other"> {
+/** Play a choice, and keep an album going round. */
+async function play(d: MusicData, c: Choice, at?: Back | null) {
+  const r = await start(d, c, at);
+  if (r === "ok") await loop(d, c);
+  return r;
+}
+
+/** With no active device, wake the first device where Spotify is open. */
+async function start(d: MusicData, c: Choice, at?: Back | null): Promise<"ok" | "no_device" | "premium" | "other"> {
   const body = JSON.stringify({ context_uri: c.uri, ...(at?.track ? { offset: { uri: at.track }, position_ms: at.ms } : {}) });
   let r = await api(d, "/me/player/play", { method: "PUT", body });
   if (r.ok) return "ok";
@@ -124,7 +137,7 @@ async function play(d: MusicData, c: Choice, at?: Back | null): Promise<"ok" | "
 
 const modeKey = (mode: string) => (mode === "focus" ? "focus" : mode === "away" || mode === "offline" ? "away" : null);
 
-type Player = { is_playing?: boolean; progress_ms?: number | null; item?: { uri?: string } | null; context?: { uri?: string } | null; device?: { name?: string } | null };
+type Player = { is_playing?: boolean; repeat_state?: Repeat; progress_ms?: number | null; item?: { uri?: string } | null; context?: { uri?: string } | null; device?: { name?: string } | null };
 /** What Spotify is doing now. Null = nothing open, or it couldn't say. */
 async function player(d: MusicData): Promise<Player | null> {
   const r = await api(d, "/me/player").catch(() => null);
@@ -132,6 +145,30 @@ async function player(d: MusicData): Promise<Player | null> {
 }
 /** Playing, and it's this choice. Spotify leaves the context out for some playlists; then we go by what we started. */
 const isOn = (p: Player | null, c: Choice | null | undefined) => !!p?.is_playing && (!p.context?.uri || p.context.uri === c?.uri);
+
+const setRepeat = async (d: MusicData, state: Repeat) => !!(await api(d, `/me/player/repeat?state=${state}`, { method: "PUT" }).catch(() => null))?.ok;
+
+/**
+ * An album is short, and when it ends Spotify can go on to music you didn't pick, which we'd then take for yours and
+ * leave playing. So an album repeats, and your own repeat setting comes back with the next playlist or when it stops.
+ */
+async function loop(d: MusicData, c: Choice) {
+  if (kindOf(c) !== "album") { await unloop(d); return; }
+  const now = (await player(d))?.repeat_state;
+  if (!now || now === "context" || !(await setRepeat(d, "context"))) return;
+  d.repeat_was = now;
+  await saveIntegration("spotify", { repeat_was: now });
+}
+
+/** Put your repeat setting back, unless you've changed it since. Call it before pausing, while the device is still active. */
+async function unloop(d: MusicData) {
+  if (!d.repeat_was) return;
+  const now = (await player(d))?.repeat_state;
+  // Nothing open to ask: try again next time.
+  if (!now || (now === "context" && !(await setRepeat(d, d.repeat_was)))) return;
+  d.repeat_was = null;
+  await saveIntegration("spotify", { repeat_was: null });
+}
 
 /** The choice we last started for this key. */
 const started = (d: MusicData, k: MusicKey | null | undefined): Choice | null => (!k ? null : k === "triage" ? d.borrowed ?? d.triage ?? d.focus ?? null : d[k] ?? null);
@@ -169,6 +206,7 @@ export async function musicStop(expired = false) {
     if (!d.ours) { if (d.playing || d.back) await saveIntegration("spotify", { playing: null, back: null, aside: false }); return; }
     // Something you put on yourself since then keeps playing.
     const p = d.playing ? await player(d) : null;
+    await unloop(d);
     if (!p?.is_playing || isOn(p, started(d, d.playing))) await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
     await saveIntegration("spotify", { ours: false, problem: null, paused: false, playing: null, back: null, aside: false });
   } catch (e) { console.error("spotify stop", e); }
@@ -177,6 +215,7 @@ export async function musicStop(expired = false) {
 export async function musicPause() {
   const d = await getMusic();
   if (!d) return;
+  await unloop(d);
   await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
   await saveIntegration("spotify", { ours: false, paused: true, problem: null });
 }
@@ -191,6 +230,7 @@ export async function musicPlay(mode: string, pick?: Choice, borrow?: Choice | n
   // Unpausing goes on with the song you paused, not from the top.
   const p = !pick && d.paused ? await player(d) : null;
   const again = p && !p.is_playing && p.context?.uri === c.uri ? await api(d, "/me/player/play", { method: "PUT" }).catch(() => null) : null;
+  if (again?.ok) await loop(d, c);
   const r = again?.ok ? "ok" : await play(d, c);
   await saveIntegration("spotify", { ...(pick ? { [k]: pick, recent: bump(d.recent ?? [], pick) } : {}), ours: r === "ok", paused: false, problem: r === "ok" || r === "other" ? null : r, playing: k, ...(k === "triage" ? { borrowed: c } : {}), ...(k === "reading" || k === "triage" ? {} : { back: null, aside: false }) });
 }
@@ -320,7 +360,7 @@ export async function sideClose(side: Side, mode: string | null): Promise<void> 
   const done = { playing: null, back: null, aside: false, borrowed: null, problem: null };
   const p = d.ours ? await player(d) : null;
   // Paused here or in Spotify, or you put something else on: leave it.
-  if (!isOn(p, started(d, side))) { await saveIntegration("spotify", { ...done, ours: false, paused: true }); return; }
+  if (!isOn(p, started(d, side))) { await unloop(d); await saveIntegration("spotify", { ...done, ours: false, paused: true }); return; }
   // Only if that mode is still on: Away may have run out in the meantime.
   const c = d.back && mode && modeKey(mode) === d.back.key ? d[d.back.key] : null;
   if (d.back && c) {
@@ -329,6 +369,7 @@ export async function sideClose(side: Side, mode: string | null): Promise<void> 
     if (r === "other" && d.back.track) r = await play(d, c);
     if (r === "ok") { await saveIntegration("spotify", { ...done, ours: true, paused: false, playing: d.back.key }); return; }
   }
+  await unloop(d);
   await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
   await saveIntegration("spotify", { ...done, ours: false, paused: true });
 }
@@ -357,16 +398,31 @@ export async function myPlaylists(): Promise<Choice[]> {
   return out;
 }
 
-/** Search playlists and albums (Spotify caps a search at 10 per type). */
-export async function searchMusic(q: string): Promise<Choice[]> {
+type Album = { uri: string; name: string; images?: Img; artists?: { name: string }[]; total_tracks?: number };
+const album = (a: Album): Choice => ({ uri: a.uri, name: a.name, sub: a.artists?.[0]?.name ? `Album · ${a.artists[0].name}` : "Album", img: art(a.images), count: a.total_tracks ?? null });
+
+/** Albums you've saved (up to 200), newest first. Null = Spotify has to be connected again before we can see them. */
+export async function myAlbums(): Promise<Choice[] | null> {
+  const d = await getMusic();
+  if (!d) return [];
+  if (!d.scope?.includes("user-library-read")) return null;
+  const out: Choice[] = [];
+  for (let offset = 0; offset < 200; offset += 50) {
+    const r = await api(d, `/me/albums?limit=50&offset=${offset}`).catch(() => null);
+    if (r?.status === 403) return null;
+    const j = r?.ok ? await r.json().catch(() => null) : null;
+    for (const x of (j?.items ?? []) as ({ album?: Album | null } | null)[]) if (x?.album) out.push(album(x.album));
+    if (!j?.next) break;
+  }
+  return out;
+}
+
+/** Search Spotify for one kind (10 is the most it gives per search). */
+export async function searchMusic(q: string, kind: Kind): Promise<Choice[]> {
   const d = await getMusic();
   if (!d || !q.trim()) return [];
-  const r = await api(d, `/search?type=playlist,album&limit=5&q=${encodeURIComponent(q.trim())}`).catch(() => null);
+  const r = await api(d, `/search?type=${kind}&limit=10&q=${encodeURIComponent(q.trim())}`).catch(() => null);
   const j = r?.ok ? await r.json().catch(() => null) : null;
-  const albums = (j?.albums?.items ?? []).filter(Boolean).map((a: { uri: string; name: string; images?: Img; artists?: { name: string }[] }) => ({ uri: a.uri, name: a.name, sub: `Album · ${a.artists?.[0]?.name ?? ""}`.trim(), img: art(a.images) }));
-  const lists = (j?.playlists?.items ?? []).filter(Boolean).map((p: { uri: string; name: string; images?: Img; owner?: { display_name?: string } }) => ({ uri: p.uri, name: p.name, sub: `Playlist${p.owner?.display_name ? ` · ${p.owner.display_name}` : ""}`, img: art(p.images) }));
-  // Interleave so both kinds show near the top.
-  const mixed: Choice[] = [];
-  for (let i = 0; i < 5; i++) { if (lists[i]) mixed.push(lists[i]); if (albums[i]) mixed.push(albums[i]); }
-  return mixed;
+  if (kind === "album") return ((j?.albums?.items ?? []) as (Album | null)[]).filter((a): a is Album => !!a).map(album);
+  return (j?.playlists?.items ?? []).filter(Boolean).map((p: { uri: string; name: string; images?: Img; owner?: { display_name?: string } }) => ({ uri: p.uri, name: p.name, sub: `Playlist${p.owner?.display_name ? ` · ${p.owner.display_name}` : ""}`, img: art(p.images) }));
 }

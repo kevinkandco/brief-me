@@ -1563,25 +1563,39 @@ nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family
 .mp-search { display: flex; align-items: center; gap: 8px; padding: 0 12px; height: 40px; border-radius: 12px; background: var(--card2); color: var(--mute); }
 .mp-search input { flex: 1; border: 0; background: transparent; color: var(--ink); font-size: 15px; outline: none; padding: 0; min-width: 0; box-shadow: none; }
 .mp-x { all: unset; cursor: pointer; font-size: 18px; color: var(--mute); padding: 0 2px; }
+.mp-kind { display: flex; gap: 2px; padding: 3px; border-radius: 11px; background: var(--mint2); margin-top: 2px; }
+.mp-kind .mp-k { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; padding: 6px 0; border-radius: 8px; text-align: center; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--mute); }
+.mp-kind .mp-k:hover { color: var(--ink); }
+.mp-kind .mp-k[aria-pressed=true] { color: var(--ink); background: var(--mp-on); }
+.mp-kind .mp-k:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
+.mp { --mp-on: rgb(0 0 0 / 8%); }
+html[data-theme=dark] .mp, .guard .mp { --mp-on: rgb(255 255 255 / 12%); }
+@media (prefers-color-scheme: dark) { html:not([data-theme=light]) .mp { --mp-on: rgb(255 255 255 / 12%); } }
+.mp-re { display: flex; align-items: center; gap: 12px; padding: 14px 6px 4px; font-size: 14px; line-height: 19px; color: var(--sub); }
+.mp-re span { flex: 1; }
+.mp-re .mp-rb { flex: none; padding: 6px 14px; border: 1px solid var(--line2); border-radius: 999px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink); text-decoration: none; }
+.guard .mp-re .mp-rb { border-color: rgb(255 255 255 / 14%); }
+.mp-re .mp-rb:hover { background: var(--mint2); }
 .mp-list { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; margin: 0 -4px; padding: 0 4px; }
 .mp-h { font-size: 12px; color: var(--mute); padding: 12px 6px 4px; }
 .mp-empty { font-size: 13px; color: var(--mute); padding: 6px; }
 .mp-row { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 6px; border-radius: 10px; width: 100%; }
 .mp-row:hover, .mp-row:focus-visible { background: var(--mint2); }
 .mp-row img, .mp-art { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex-shrink: 0; background: var(--card2); display: block; }
-.mp-art.sm, .ms-line img { width: 32px; height: 32px; border-radius: 5px; }
+.mp-art.sm, .ms-line img { width: 36px; height: 36px; border-radius: 5px; }
 .mp-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .mp-txt b { font-weight: 500; font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-txt small { font-size: 13px; line-height: 17px; color: var(--mute); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mp-row i { font-style: normal; color: var(--green); font-weight: 600; }
 .mp-none { all: unset; cursor: pointer; align-self: flex-start; font-size: 14px; color: var(--sub); text-decoration: underline; text-underline-offset: 3px; padding: 8px 6px 2px; }
 .guard .mp { --ink: #fff; --sub: rgb(255 255 255 / 78%); --mute: rgb(255 255 255 / 56%); --card2: rgb(255 255 255 / 7%); --mint2: rgb(255 255 255 / 5%); --green: #3FA89A; }
-.guard .mp-list { max-height: 300px; }
+.guard .mp-list { max-height: var(--mp-h, 300px); }
 .ms { display: flex; flex-direction: column; gap: 4px; }
 .ms-mode { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ms-line { display: flex; align-items: center; gap: 10px; }
 .ms-l { width: 60px; flex-shrink: 0; color: var(--mute); font-size: 14px; }
-.ms-v { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ms-v small { display: block; font-size: 12.5px; line-height: 16px; color: var(--mute); overflow: hidden; text-overflow: ellipsis; }
+.ms-v { flex: 1; min-width: 0; font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms-off { margin-top: 12px; font-size: 13px; color: var(--mute); }
 .mp-row.on { border: 0; box-shadow: none; background: var(--mint2); }
 .ms-off { align-self: flex-start; }

@@ -855,14 +855,20 @@ export async function musicAuto(on: boolean) {
   revalidatePath("/settings");
 }
 
-export async function musicSearch(q: string) {
+export async function musicSearch(q: string, kind: "playlist" | "album") {
   const { searchMusic } = await import("@/lib/spotify");
-  return searchMusic(String(q).slice(0, 100)).catch(() => []);
+  return searchMusic(String(q).slice(0, 100), kind === "album" ? "album" : "playlist").catch(() => []);
 }
 
 export async function musicLists() {
   const { myPlaylists } = await import("@/lib/spotify");
   return myPlaylists().catch(() => []);
+}
+
+/** Null = connect Spotify again to see them. */
+export async function musicAlbums() {
+  const { myAlbums } = await import("@/lib/spotify");
+  return myAlbums().catch(() => []);
 }
 
 export async function musicDisconnect() {

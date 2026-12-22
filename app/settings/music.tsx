@@ -28,8 +28,8 @@ export function MusicSettings({ focus, away, reading, triage, recent, auto }: { 
           <div className="ms-mode" key={k}>
             <div className="ms-line">
               <span className="ms-l">{LABEL[k]}</span>
-              {c?.img ? <img src={c.img} alt="" width={32} height={32} /> : c ? <span className="mp-art sm" aria-hidden /> : null}
-              <span className="ms-v">{c ? c.name : NONE[k]}</span>
+              {c?.img ? <img src={c.img} alt="" width={36} height={36} /> : c ? <span className="mp-art sm" aria-hidden /> : null}
+              <span className="ms-v">{c ? c.name : NONE[k]}{c?.sub ? <small>{c.sub}</small> : null}</span>
               <button type="button" className="btn sm" onClick={() => setOpen(open === k ? null : k)}>{open === k ? "Close" : c ? "Change" : "Choose"}</button>
             </div>
             {open === k ? <MusicPicker mode={k} current={c} recent={recent} onPick={(x) => save(k, x)} onNone={() => save(k, null)} noneLabel={NONE[k]} /> : null}

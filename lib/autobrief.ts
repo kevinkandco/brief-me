@@ -42,5 +42,5 @@ async function finishExpiredMode() {
   const [cleared] = await db<{ n: number }[]>`
     update profiles set mode = null, mode_until = null
     where user_id = ${USER_ID} and mode is not null and mode_until is not null and mode_until < now() returning 1 as n`;
-  if (cleared) await endAway();
+  if (cleared) await endAway(true);
 }

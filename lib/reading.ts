@@ -451,7 +451,7 @@ export async function startSitting(threads: string[]) {
     const until = new Date(Math.min(focus.until.getTime(), Date.now() + Math.max(15, Math.ceil((need * 1.15) / 5) * 5) * 60_000));
     await sql()`update profiles set mode = 'focus', mode_until = ${until} where user_id = ${USER_ID}`;
     const { startAway } = await import("./away");
-    await startAway("focus", until);
+    await startAway("focus", until, true);
     await import("./slackstatus").then((m) => m.slackGoQuiet("focus", until)).catch(() => null);
     await setPicked(tasks);
   }

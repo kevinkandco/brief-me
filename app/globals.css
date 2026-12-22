@@ -1588,7 +1588,7 @@ nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family
 .ms { display: flex; flex-direction: column; gap: 4px; }
 .ms-mode { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ms-line { display: flex; align-items: center; gap: 10px; }
-.ms-l { width: 52px; flex-shrink: 0; color: var(--mute); font-size: 14px; }
+.ms-l { width: 60px; flex-shrink: 0; color: var(--mute); font-size: 14px; }
 .ms-v { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms-off { margin-top: 12px; font-size: 13px; color: var(--mute); }
 .mp-row.on { border: 0; box-shadow: none; background: var(--mint2); }

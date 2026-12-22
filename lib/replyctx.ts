@@ -1,5 +1,6 @@
 import { gmail, gmailAccounts } from "./gmail";
-import { htmlToText, loadOriginal, tidy } from "./original";
+import { loadOriginal } from "./original";
+import { clipWhole, daysAhead, htmlToText, tidy } from "./mailtext";
 import { listKnowledge, matcher, getAbout, type Known } from "./knowledge";
 import { calendarWhileAway } from "./calendar";
 import { loadSlackThread } from "./slackread";
@@ -18,7 +19,11 @@ const EMAIL = /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/;
 const WHEN = /\b(mon|tue|wed|thu|fri|sat|sun)(day|s|n|r|rs)?\b|\b(today|tonight|tomorrow|next week|this week|weekend|morning|afternoon|evening|noon|lunch|coffee|dinner|breakfast|call|meet|meeting|chat|catch up|schedule|reschedul\w*|free|available|availability|calendar|slot|time)\b|\b\d{1,2}(:\d{2})?\s?(am|pm)\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}\b/i;
 
 export type Used = { key: "thread" | "past" | "who" | "calendar" | "voice"; label: string };
-export type ReplyCtx = { text: string; used: Used[]; person: { name: string | null; email: string | null } };
+export type ReplyCtx = {
+  text: string; used: Used[];
+  /** The conversation itself was read. Without it a draft would be a guess from a summary. */
+  read: boolean;
+  person: { name: string | null; email: string | null } };
 
 const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 const within = <T,>(p: Promise<T>, ms: number): Promise<T | null> =>
@@ -66,16 +71,21 @@ export async function pastEmailsTo(email: string, skipThread: string | null, max
   return found.sort((x, y) => y.t - x.t).slice(0, max).map(({ t: _t, ...r }) => r);
 }
 
-/** The next two weeks, as Kevin's calendar has it (busy times only). */
-async function calendarText(): Promise<string | null> {
+/** The days ahead, as Kevin's calendar has it (busy times only). */
+async function calendarText(days: number): Promise<string | null> {
   const now = new Date();
-  const r = await calendarWhileAway(now, new Date(now.getTime() + 14 * 864e5));
+  const r = await calendarWhileAway(now, new Date(now.getTime() + days * 864e5));
   if (r.source === "none") return null;
   const day = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: TZ });
   const hm = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
-  const lines = r.events.filter((e) => !e.shown).slice(0, 60).map((e) =>
+  const busy = r.events.filter((e) => !e.shown);
+  const cut = busy.length > 250 ? busy[250].start : null;
+  const until = day(cut ?? new Date(now.getTime() + days * 864e5));
+  // Without a live read only some meetings are known, so an empty slot proves nothing.
+  const rule = r.source === "google" ? `up to ${until}; anything not listed before then is free, anything after is unknown` : "only part of his calendar could be read, so never say he's free";
+  const lines = busy.slice(0, 250).map((e) =>
     e.allDay ? `${day(e.start)} all day: ${e.title}` : `${day(e.start)} ${hm(e.start)}${e.end ? `-${hm(e.end)}` : ""}: ${e.title}`);
-  return `Today is ${now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: TZ })}, ${hm(now)} Pacific. Kevin's working hours are roughly 9 AM to 6 PM Pacific.\nBusy in the next two weeks (anything not listed is free):\n${lines.join("\n") || "(nothing booked)"}`;
+  return `Today is ${now.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: TZ })}, ${hm(now)} Pacific. Kevin's working hours are roughly 9 AM to 6 PM Pacific.\nBusy (${rule}):\n${lines.join("\n") || "(nothing booked)"}`;
 }
 
 export async function replyContext(item: { id: string; dedupe_key?: string | null; source?: string | null; counterparty?: string | null }, note: string): Promise<ReplyCtx> {
@@ -83,19 +93,26 @@ export async function replyContext(item: { id: string; dedupe_key?: string | nul
   const used: Used[] = [];
   const parts: string[] = [];
   let personName: string | null = null, personEmail: string | null = null;
-  let convo = "";
+  let convo = "", latest = "";
 
   // 1. The conversation itself.
   if (key.startsWith("gmail:") || key.startsWith("missive:")) {
-    const o = await within(loadOriginal(item.id), 6000);
+    const o = await within(loadOriginal(item.id), 10_000);
     if (o) {
       personName = o.from ?? null;
       personEmail = o.fromAddr ?? (EMAIL.test(bare(o.from ?? "")) ? bare(o.from) : null);
-      const earlier = (o.thread ?? []).slice(-6).map((m) => `${m.mine ? "Kevin" : m.from} (${m.date ? new Date(m.date).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : ""}):\n${cap(tidy(m.text || m.snippet), 1500)}`);
-      convo = [
-        ...earlier,
-        `${o.mine ? "Kevin" : o.from} (latest${o.date ? `, ${new Date(o.date).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: TZ })}` : ""}):\nTo: ${o.to ?? ""}${o.cc ? `\nCc: ${o.cc}` : ""}\nSubject: ${o.subject ?? ""}\n${cap(o.text, 5000)}`,
-      ].join("\n\n---\n\n");
+      const thread = o.thread ?? [];
+      // Everything they've sent since Kevin last wrote still needs an answer, so it's read whole, like the latest one.
+      const lastMine = thread.map((m) => m.mine).lastIndexOf(true);
+      const from = Math.max(0, Math.min(lastMine < 0 ? 0 : lastMine, thread.length - 6), thread.length - 20);
+      const when = (d: string | null, time = false) => (d ? new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", ...(time ? { hour: "numeric", minute: "2-digit" } as const : {}), timeZone: TZ }) : "");
+      const earlier = thread.slice(from).map((m, i) => {
+        const open = !m.mine && from + i > lastMine;
+        return { open, text: `${m.mine ? "Kevin" : m.from} (${when(m.date)}${open ? ", not answered yet" : ""}):\n${clipWhole(m.text || m.snippet, open ? 12_000 : 4000)}` };
+      });
+      const last = `${o.mine ? "Kevin" : o.from} (latest${o.date ? `, ${when(o.date, true)}` : ""}):\nTo: ${o.to ?? ""}${o.cc ? `\nCc: ${o.cc}` : ""}\nSubject: ${o.subject ?? ""}\n${clipWhole(o.text, 30_000)}`;
+      latest = [...earlier.filter((e) => e.open).map((e) => e.text), last].join("\n\n");
+      convo = [...(from > 0 ? [`(${from} older ${from === 1 ? "message" : "messages"} not shown)`] : []), ...earlier.map((e) => e.text), last].join("\n\n---\n\n");
       used.push({ key: "thread", label: (o.thread?.length ?? 0) > 0 ? `this thread (${(o.thread?.length ?? 0) + 1})` : "this email" });
     }
   } else if (key.startsWith("slack:")) {
@@ -112,13 +129,14 @@ export async function replyContext(item: { id: string; dedupe_key?: string | nul
   const first = personName?.replace(/["<].*$/, "").trim().split(/\s+/)[0] || null;
 
   // 2-4 in parallel: past emails, who they are, the calendar.
-  const wantsCal = WHEN.test(note) || WHEN.test(convo.slice(-3000));
+  const recent = latest || convo.slice(-3000);
+  const wantsCal = WHEN.test(note) || WHEN.test(recent);
   const threadId = key.startsWith("gmail:") ? key.slice(6) : null;
   const [past, rows, about, cal] = await Promise.all([
     personEmail ? within(pastEmailsTo(personEmail, threadId), 6000) : Promise.resolve(null),
     within(listKnowledge(), 3000),
     within(getAbout(), 3000),
-    wantsCal ? within(calendarText(), 5000) : Promise.resolve(null),
+    wantsCal ? within(calendarText(daysAhead(`${note}\n${recent}`)), 6000) : Promise.resolve(null),
   ]);
   if (past?.length) {
     parts.push(`HOW KEVIN HAS WRITTEN TO ${(first ?? "THEM").toUpperCase()} BEFORE (his own words, newest first; match this tone, length, greeting and sign-off)\n${past.map((p) => `[${p.date}] ${p.subject}\n${p.text}`).join("\n\n")}`);
@@ -134,5 +152,5 @@ export async function replyContext(item: { id: string; dedupe_key?: string | nul
     parts.push(`KEVIN'S CALENDAR\n${cal}`);
     used.push({ key: "calendar", label: "your calendar" });
   }
-  return { text: parts.join("\n\n"), used, person: { name: personName, email: personEmail } };
+  return { text: parts.join("\n\n"), used, read: !!convo, person: { name: personName, email: personEmail } };
 }

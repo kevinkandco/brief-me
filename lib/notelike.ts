@@ -5,7 +5,7 @@
  */
 /** The first [blank] a draft still holds ("[which spot]"), so Send can ask before it goes. */
 export function blankIn(text: string): string | null {
-  return text.match(/\[[^\]\n]{1,40}\]/)?.[0] ?? null;
+  return text.match(/\[[^\]\n]{1,80}\]/)?.[0] ?? null;
 }
 
 export function looksLikeNote(text: string, kind: "mail" | "slack" = "mail"): boolean {

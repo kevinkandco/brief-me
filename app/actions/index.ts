@@ -80,7 +80,7 @@ export async function draftNudge(loopId: string) {
  */
 export async function draftReply(loopId: string, note?: string) {
   try {
-    const r = await writeReply(loopId, { note, full: true });
+    const r = await writeReply(loopId, { note });
     if (r.ok || r.error === "Claude wouldn't draft this one") return r;
     console.error("writeReply", r.error);
   } catch (e) {

@@ -40,12 +40,16 @@ function agentWhat(d: { status: string; task: string; plan?: { title: string; st
 
 /** A loop as a list row (the shape the item panel and lists take). */
 export function toRow(l: QueueItem): RowItem {
+  const ctx = ((l as unknown as { context?: RowItem["context"] }).context) ?? null;
+  // A decision card Kevin already answered keeps "I choose ..." in draft_text only so the check-in can deliver it.
+  // It isn't a draft for him to send, so the app never shows it as one (no composer, no Send...).
+  const chose = !!ctx?.card_choice && ctx.card_choice_q === ctx.card?.question;
   return {
     id: l.id, title: l.source === "claude" || l.source === "codex" ? readableTitle(l.title) : l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
-    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text,
+    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: chose ? null : l.draft_text,
     due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
     age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
-    context: ((l as unknown as { context?: RowItem["context"] }).context) ?? null,
+    context: ctx,
   };
 }
 

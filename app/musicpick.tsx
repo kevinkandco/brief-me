@@ -7,8 +7,11 @@ import type { Choice } from "@/lib/spotify";
 // Playlist names that usually mean calm, wordless or low-key music. A hint, not a judgment: everything else is still one scroll away.
 const HINT: Record<string, RegExp> = {
   focus: /focus|deep|study|concentrat|instrumental|ambient|piano|classical|jazz|lo-?fi|chill|calm|acoustic|brain|minimal|soundtrack|score/i,
+  reading: /read|book|instrumental|ambient|piano|classical|jazz|lo-?fi|calm|acoustic|quiet|soft|minimal|soundtrack|score/i,
   away: /chill|calm|acoustic|jazz|dinner|evening|sleep|relax|autumn|vibes|sunday|slow|soft|mellow/i,
 };
+
+const GOOD: Record<string, string> = { focus: "focus", reading: "reading" };
 
 function Row({ c, on, pick }: { c: Choice; on: boolean; pick: (c: Choice) => void }) {
   const sub = [c.sub, c.count ? `${c.count} songs` : null].filter(Boolean).join(" · ");
@@ -63,7 +66,7 @@ export function MusicPicker({ mode, current, recent = [], playlists: given, onPi
       </div>
       <div className="mp-list">
         {rec.length ? (<><div className="mp-h">Recent</div>{rec.map(row)}</>) : null}
-        {sugg.length ? (<><div className="mp-h">{mode === "focus" ? "From your playlists, good for focus" : "From your playlists, good for downtime"}</div>{sugg.map(row)}</>) : null}
+        {sugg.length ? (<><div className="mp-h">From your playlists, good for {GOOD[mode] ?? "downtime"}</div>{sugg.map(row)}</>) : null}
         {lists === null ? <div className="mp-h">Loading your playlists…</div>
           : rest.length ? (<><div className="mp-h">{t ? "Your playlists" : "All your playlists"}</div>{rest.map(row)}</>)
           : t ? null : <div className="mp-h">No playlists yet. Search Spotify above.</div>}

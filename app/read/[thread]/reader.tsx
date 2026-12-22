@@ -7,6 +7,8 @@ import { alwaysAction, forwardReadAction, moveOnAction, progressAction, readingO
 import { EmailFrame, ItemPanel } from "../../itempanel";
 import { MailComposer } from "../../mailcomposer";
 import { useNow } from "../../live";
+import { ReadMusicItem, ReadMusicLine, useReadMusic } from "../../readmusic";
+import type { Now } from "@/lib/spotify";
 import "../../reading.css";
 
 /**
@@ -24,10 +26,10 @@ export type Aside = { mode: string; until: string | null; untilLabel: string | n
 const NAME: Record<string, string> = { focus: "Focus", away: "Away", vacation: "Vacation" };
 const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m} min`);
 
-export function Reader({ thread, title, from, sender, at, url, article, original, webUrl, progress, tasks, more, always, live, until, inBlock, others, aside }: {
+export function Reader({ thread, title, from, sender, at, url, article, original, webUrl, progress, tasks, more, always, live, until, inBlock, others, aside, music }: {
   thread: string; title: string; from: string; sender: string; at: string; url: string | null;
   article: { html: string; minutes: number } | null; original: string | null; webUrl: string | null; progress: number;
-  tasks: (T & { done: boolean })[]; more: T[]; always: boolean; live: boolean; until: string | null; inBlock: boolean; others: number; aside: Aside | null;
+  tasks: (T & { done: boolean })[]; more: T[]; always: boolean; live: boolean; until: string | null; inBlock: boolean; others: number; aside: Aside | null; music: Now | null;
 }) {
   const router = useRouter();
   const now = useNow(15_000);
@@ -42,6 +44,8 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   const [note, setNote] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isAlways, setAlways] = useState(always);
+  const mu = useReadMusic(music, !live);
+  const { leave } = mu;
   const bar = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLElement>(null);
   const at01 = useRef(progress);
@@ -95,16 +99,16 @@ export function Reader({ thread, title, from, sender, at, url, article, original
     start(async () => {
       const r = await moveOnAction(thread, how);
       if (!r.ok) { say(r.error); return; }
-      if (stop) { if (live) { const f = new FormData(); f.set("mode", ""); await setMode(f); } else router.push(out); return; }
+      if (stop) { if (live) { const f = new FormData(); f.set("mode", ""); await setMode(f); } else { await leave(); router.push(out); } return; }
       if (r.next) { window.scrollTo(0, 0); router.push(`/read/${r.next}`); }
-      else if (r.others) router.push("/");
+      else if (r.others) { await leave(); router.push("/"); }
       else { window.scrollTo(0, 0); setOver(how); }
     });
-  }, [pending, thread, live, router, out]);
+  }, [pending, thread, live, router, out, leave]);
   const open = (t: string, add = false) => start(async () => { if (add && live) await readingOnAction(t, true); if (!add || over) router.push(`/read/${t}`); else { if (!live) await readStateAction(t, "next"); router.refresh(); say(live ? "Added to this sitting" : "Added to Up next"); } });
-  const end = () => { if (!live) { start(async () => { await progressAction(thread, at01.current).catch(() => null); router.push(out); }); return; } start(async () => { await progressAction(thread, at01.current).catch(() => null); const f = new FormData(); f.set("mode", ""); await setMode(f); }); };
+  const end = () => { if (!live) { start(async () => { await progressAction(thread, at01.current).catch(() => null); await leave(); router.push(out); }); return; } start(async () => { await progressAction(thread, at01.current).catch(() => null); const f = new FormData(); f.set("mode", ""); await setMode(f); }); };
 
-  const busy = fwd !== null || note !== null;
+  const busy = fwd !== null || note !== null || mu.open;
   // Before the app's own keys, so E and L mean this newsletter here.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -151,6 +155,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
         <button type="button" className="rd-eye rd-where" onClick={() => setList(!list)} aria-expanded={list}>{aside ? <span>{asideLine}</span> : <><span>Reading</span>{tasks.length > 1 && !over ? <><span> · </span>{i + 1} of {tasks.length}</> : null}</>}</button>
         <div className="rd-tr">
           {timeUp && !over ? <span className="rd-up">Time&apos;s up<button type="button" disabled={pending} onClick={more15}>+15 min</button></span> : <span className="rd-left">{clockLine}</span>}
+          <ReadMusicLine m={mu} />
           <span className="rd-aaw">
             <button type="button" className="rd-aa" aria-label="Text size and font" aria-expanded={aa} onClick={() => setAa(!aa)}>Aa</button>
             {aa ? (
@@ -159,6 +164,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
                 <button type="button" aria-pressed={!look.sans} onClick={() => setL({ ...look, sans: false })}>Serif</button>
                 <button type="button" aria-pressed={look.sans} onClick={() => setL({ ...look, sans: true })}>Sans</button>
                 {article && original ? <button type="button" onClick={() => { setFull(!full); setAa(false); window.scrollTo(0, 0); }}>{full ? "Clean view" : "The email as sent"}</button> : null}
+                <ReadMusicItem m={mu} onOpen={() => setAa(false)} />
               </div>
             ) : null}
           </span>

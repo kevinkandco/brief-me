@@ -808,26 +808,19 @@ export async function musicAction(formData: FormData) {
   revalidatePath("/");
 }
 
-const cleanChoice = (c: unknown) => {
-  const x = c as Record<string, unknown> | null;
-  if (!x || typeof x.uri !== "string" || !x.uri.startsWith("spotify:")) return null;
-  const img = typeof x.img === "string" && x.img.startsWith("https://") ? x.img : null;
-  return { uri: x.uri, name: String(x.name ?? "").slice(0, 120), sub: x.sub ? String(x.sub).slice(0, 120) : null, img, count: typeof x.count === "number" ? x.count : null };
-};
-
 /** Pick from the Focus screen: plays now and becomes this mode's default. */
 export async function musicPick(mode: string, choice: unknown) {
+  const { cleanChoice, musicPlay } = await import("@/lib/spotify");
   const c = cleanChoice(choice);
   if (!c) return;
-  const { musicPlay } = await import("@/lib/spotify");
   await musicPlay(String(mode), c);
   revalidatePath("/");
 }
 
 /** Pick from Settings: just saves the default (null = no music). */
 export async function musicSet(which: string, choice: unknown) {
-  if (which !== "focus" && which !== "away") return;
-  const { setDefault } = await import("@/lib/spotify");
+  if (which !== "focus" && which !== "away" && which !== "reading") return;
+  const { cleanChoice, setDefault } = await import("@/lib/spotify");
   await setDefault(which, choice ? cleanChoice(choice) : null);
   revalidatePath("/settings");
 }

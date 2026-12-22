@@ -164,7 +164,7 @@ export async function startDueBlock(now = new Date(), only?: string): Promise<He
   const until = new Date(due.end);
   await db`update profiles set mode = ${due.mode}, mode_until = ${until} where user_id = ${USER_ID}`;
   const { startAway } = await import("./away");
-  await startAway(due.mode, until);
+  await startAway(due.mode, until, allReading(due.tasks));
   // Marked in triage for this focus (Paper Pb1U): it opens on the first of those, unless Settings › Focus puts them after the picks.
   // A reading block opens its first newsletter; what you marked waits for the next focus.
   const reading = allReading(due.tasks);

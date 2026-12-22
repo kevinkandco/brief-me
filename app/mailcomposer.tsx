@@ -144,7 +144,7 @@ function People({ label, list, onChange, autoFocus }: { label: string; list: str
   );
 }
 
-export function MailComposer({ loopId = "", fresh, forward = false, start, dock, restore, snapRef, draft, canWrite, later, onClose, onSent, onQueue, onKeep, onFailed, onHandoff }: {
+export function MailComposer({ loopId = "", fresh, forward = false, start, dock, restore, snapRef, draft, canWrite, later, onClose, onSent, onQueue, onKeep, onFailed, onHandoff, onReply }: {
   loopId?: string; draft: string | null; canWrite: boolean; later?: Partial<LaterDefaults> | null;
   /** A new email, not a reply ("Email Ivailo" from a person): who it starts addressed to. */
   fresh?: { to: string[] };
@@ -169,6 +169,8 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
   onQueue?: (q: QueuedMail) => void;
   /** Offered under a forward: hand it off instead, which is tracked. */
   onHandoff?: () => void;
+  /** A Missive forward: replies are written in Missive's own box, so picking one switches to it. */
+  onReply?: (all: boolean) => void;
 }) {
   const [ctx, setCtx] = useState<Ctx | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -197,6 +199,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
   const sel = useRef<Range | null>(null);
   const fired = useRef(false);
   const defaults = laterDefaults(later);
+  const app = ctx?.via === "missive" ? "Missive" : "Gmail";
   // Changed by hand (or by Write it): a refresh that brings a newer draft must not replace it.
   const dirty = useRef(!!restore);
 
@@ -247,6 +250,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
   }
 
   const pickMode = (m: Mode) => {
+    if (onReply && m !== "forward") { setMenu(null); onReply(m === "all"); return; }
     dirty.current = true;
     setMode(m); setMenu(null);
     if (!ctx) return;
@@ -290,7 +294,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
   const addFiles = (list: FileList | null) => {
     if (!list) return;
     const next = [...files, ...Array.from(list)];
-    if (next.reduce((n, f) => n + f.size, 0) > MAX_UPLOAD) { setErr("Files over 3 MB can't go from here yet. Attach them in Gmail."); return; }
+    if (next.reduce((n, f) => n + f.size, 0) > MAX_UPLOAD) { setErr("Files over 3 MB can't go from here yet. Attach them in " + app + "."); return; }
     setFiles(next); setErr(null); dirty.current = true;
   };
 
@@ -313,7 +317,8 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
       : await deliverMail(loopId, m, at);
     setBusy(null);
     if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't send"); if (gone.current) onFailed?.(r.error ?? "Didn't send"); return; }
-    if (at) onSent(`Goes ${whenLabel(new Date(at))} to ${who}. It's in your Gmail drafts until then.`, async () => { await unschedule(loopId); });
+    if (at && ctx.via === "missive") onSent(`Goes ${whenLabel(new Date(at))} to ${who}. It's scheduled in Missive until then.`);
+    else if (at) onSent(`Goes ${whenLabel(new Date(at))} to ${who}. It's in your Gmail drafts until then.`, async () => { await unschedule(loopId); });
     else onSent(`${fresh ? "Emailed" : mode === "forward" ? "Forwarded" : "Sent"} ${fresh ? who : `to ${who}`}`);
   };
   /** 10 seconds to take it back, then it goes (or is scheduled). */
@@ -459,6 +464,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
 
       {wrote ? <UsedLine w={wrote} /> : null}
       {sig ? <div className="mc-sig" aria-label="Your Gmail signature, added when it sends" dangerouslySetInnerHTML={{ __html: sig }} />
+        : ctx?.via === "missive" ? <p className="mc-note">No signature on forwards from {from}.</p>
         : ctx ? <p className="mc-note">No Gmail signature for {from}. <a href="https://mail.google.com/mail/#settings/general" target="_blank" rel="noreferrer">Add one in Gmail</a></p> : null}
 
       <div className="mc-under">

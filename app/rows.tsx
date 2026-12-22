@@ -11,7 +11,7 @@ import { backAfter, ComesBack, WhenMenu } from "./comesback";
 import { MailComposer, deliverMail, type MailSnap, type QueuedMail } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
 import type { Dock } from "./draftdock";
-import { MissiveConvo, MissiveFoot, ReplyBox as MissiveReply, type MissiveKept } from "./missivepanel";
+import { MissiveConvo, MissiveFoot, ReplyBox as MissiveReply, canForwardMissive, type MissiveKept } from "./missivepanel";
 import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
 import { foldAway, isLeaving } from "./motion";
@@ -793,8 +793,8 @@ const canPerson = (it: RowItem) => it.kind !== "they_owe" && it.source !== "clau
 const fname = (n: string) => n.trim().split(/[\s@]+/)[0] || n;
 const senderOf = (c: string) => c.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
 
-/** Email in triage can be forwarded; Slack and Missive keep a plain Reply. */
-const canForward = (it: RowItem, canSend: boolean) => it.source === "gmail" && canSend;
+/** Email in triage can be forwarded, from Gmail or (once its conversation is read) Missive. Slack keeps a plain Reply. */
+const canForward = (it: RowItem, canSend: boolean, t?: MThread | null) => (it.source === "gmail" && canSend) || (it.source === "missive" && canForwardMissive(t));
 
 /** Reply ▾ on an email in triage (Paper "Forward from triage" Pb1V, A): reply, reply all, or forward. */
 function ReplyMenu({ it, onReply, onForward, onClose }: { it: RowItem; onReply: (all: boolean) => void; onForward: () => void; onClose: () => void }) {
@@ -1304,6 +1304,8 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
   const job = useRef<(Out & { id: string; timer: ReturnType<typeof setInterval> }) | null>(null);
   const curId = useRef<string | null>(null);
   const openReply = (it: RowItem, all?: boolean) => {
+    const mk = mvKept.current[it.id];
+    if (mk && all !== undefined) mvKept.current[it.id] = { ...mk, all };
     setMenu(null); setStartAll(all); setReplying(it.id);
     setFolded((f) => ({ ...f, [it.id]: false }));
     setWriteIn((w) => ({ id: it.id, n: (w?.n ?? 0) + 1 }));
@@ -1323,7 +1325,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     extra, sendRef: dockSend,
   });
   const notSent = (it: RowItem, error: string) => { setToast(`"${short(it.title)}" didn't send: ${error.replace(/\.$/, "")}. It's still in your list.`); setTimeout(() => setToast(null), 6000); };
-  const openForward = (it: RowItem) => { if (canForward(it, canSend)) { setMenu(null); setReplying(null); setFwding(it.id); } };
+  const openForward = (it: RowItem) => { if (canForward(it, canSend, mThreads[it.id])) { setMenu(null); setReplying(null); setPopped(null); setFwding(it.id); } };
   const closeForward = () => {
     // Keep what was typed, in case it's opened again.
     if (fwding && fwdSnap.current) fwdKept.current[fwding] = fwdSnap.current();
@@ -1371,7 +1373,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
       waits: !fwd && !q.at,
       who: q.who,
       text: `${q.at ? "Scheduling" : fwd ? "Forwarding" : "Sending"} to ${q.who}${q.at ? ` for ${q.label}` : ""}`,
-      done: q.at ? `Goes ${q.label} to ${q.who}. It's in your Gmail drafts until then.` : `${fwd ? "Forwarded" : "Sent"} to ${q.who}`,
+      done: q.at ? `Goes ${q.label} to ${q.who}. ${it.source === "missive" ? "It's scheduled in Missive" : "It's in your Gmail drafts"} until then.` : `${fwd ? "Forwarded" : "Sent"} to ${q.who}`,
       send: () => deliverMail(it.id, q.snap, q.at),
       forget: () => { delete kept.current[it.id]; },
       reopen: () => (from === "reply" ? setReplying(it.id) : setFwding(it.id)),
@@ -1453,7 +1455,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
       else if (e.key === "a" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toClaude(cur); }
       else if (e.key === "p" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toPerson(cur, hints[cur.id]?.person); }
       else if (e.key === "w" && menu?.kind === "handoff") act(cur, "waiting");
-      else if (e.key === "F" && e.shiftKey && (!menu || menu.kind === "reply") && canForward(cur, canSend)) { e.preventDefault(); openForward(cur); }
+      else if (e.key === "F" && e.shiftKey && (!menu || menu.kind === "reply") && canForward(cur, canSend, mThreads[cur.id])) { e.preventDefault(); openForward(cur); }
       else if (e.key === "r" && menu?.kind === "reply") { e.preventDefault(); openReply(cur, false); }
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
       else if (e.key === "r") { e.preventDefault(); if (replying && !pinned(cur)) setReplying(null); else openReply(cur); }
@@ -1503,7 +1505,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     const doneKinds = Object.values(gone).filter((g) => g !== "brought");
     const hint = cur ? hints[cur.id] : undefined;
     const fwd = !!cur && fwding === cur.id;
-    const mailable = !!cur && canForward(cur, canSend);
+    const mailable = !!cur && canForward(cur, canSend, mThreads[cur.id]);
     // Missive: sendable once the conversation is read and there's an email in it to answer. undefined = still reading.
     const mv = cur?.source === "missive" ? mThreads[cur.id] : null;
     const mvWait = cur?.source === "missive" && mv === undefined && (!!cur.draft_text || replying === cur.id);
@@ -1613,6 +1615,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
               <div className="tri-fwd">
                 <MailComposer key={cur.id} loopId={cur.id} forward restore={fwdKept.current[cur.id]} snapRef={fwdSnap} draft={null} canWrite={canWrite} later={laterPrefs}
                   onClose={closeForward} onSent={() => setFwding(null)} onQueue={(q) => queueMail(cur, q)}
+                  onReply={cur.source === "missive" ? (all) => { closeForward(); openReply(cur, all); } : undefined}
                   onHandoff={canPerson(cur) ? () => { closeForward(); toPerson(cur); } : undefined} />
               </div>
             ) : mvWait || dock ? null : replying === cur.id ? (
@@ -1643,6 +1646,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                   })} />
               ) : mv ? (
                 <MissiveReply loopId={cur.id} dock={dock} t={mv} draft={askText[cur.id] ?? cur.draft_text} kept={mvKept.current[cur.id]} canWrite={canWrite}
+                  start={replying === cur.id ? startAll : undefined} onForward={mailable ? () => openForward(cur) : undefined}
                   onKeep={(k) => { mvKept.current[cur.id] = k; }} onCancel={closeReply} onDone={closeReply}
                   onQueue={({ who, send }) => queueOut(cur, {
                     waits: true, who, send, text: `Sending to ${who}`, done: `Sent to ${who}`,
@@ -1712,9 +1716,9 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     const hasFacts = !!(it.context?.did || it.context?.needs);
     const otp = !!it.context?.otp;
     const docked = pinned(it);
-    const sent = (msg: string) => {
+    const sent = (msg: string, waits = true) => {
       sentOnce.current.add(it.id);
-      backAfter(it.id);
+      if (waits) backAfter(it.id);
       foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
       setOpen((o) => {
         if (o !== it.id) return o;

@@ -10,6 +10,7 @@ import {
 import type { AssignedView, MEntry, MThread } from "@/lib/missive";
 import { effectFor } from "@/lib/missiveeffect";
 import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
+import { MailComposer } from "./mailcomposer";
 import "./mailcomposer.css";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
@@ -116,17 +117,21 @@ function useDelayedSend(flush = false) {
   return { left, go, undo };
 }
 
-type Mode = "idle" | "comment" | "reply";
+type Mode = "idle" | "comment" | "reply" | "forward";
+
+/** There's an email here to forward (a text message or a comment on its own can't be). */
+export const canForwardMissive = (t: MThread | null | undefined) => !!t?.reply?.to[0]?.address?.includes("@");
 
 /** The panel's footer for a Missive item. children = the shared Later and ··· menus. */
-export function MissiveFoot({ loopId, t, draft, dock, kept, onKeep, canWrite, onDone, onFailed, children }: { loopId: string; t: MThread | null; onDone: (msg: string) => void; children?: ReactNode;
+export function MissiveFoot({ loopId, t, draft, dock, kept, onKeep, canWrite, onDone, onFailed, children }: { loopId: string; t: MThread | null; /** waits: false when nobody owes an answer (a forward). */ onDone: (msg: string, waits?: boolean) => void; children?: ReactNode;
   /** A reply that's ready sits open here (Paper Pa23); folded, it's one line over the usual buttons. */
   draft?: string | null; dock?: Dock; kept?: MissiveKept; onKeep?: (k: MissiveKept) => void; canWrite?: boolean; onFailed?: (error: string) => void }) {
   const [mode, setMode] = useState<Mode>("idle");
   const [assign, setAssign] = useState(false);
+  const [startAll, setStartAll] = useState<boolean | undefined>(undefined);
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
-  useEffect(() => { setMode("idle"); setAssign(false); setErr(null); }, [loopId]);
+  useEffect(() => { setMode("idle"); setAssign(false); setStartAll(undefined); setErr(null); }, [loopId]);
 
   const others = t?.assignees.filter((a) => a.name !== "you") ?? [];
   const effect = effectLine(t, others);
@@ -151,8 +156,14 @@ export function MissiveFoot({ loopId, t, draft, dock, kept, onKeep, canWrite, on
   const [asked, setAsked] = useState(0);
   const openIt = () => { dock?.onFold(false); setMode("reply"); setAsked((n) => n + 1); };
   if (mode === "comment" && t) return <CommentBox loopId={loopId} t={t} others={others.map((o) => o.name)} onCancel={() => setMode("idle")} onDone={onDone} />;
+  if (mode === "forward" && dock) {
+    return <MailComposer loopId={loopId} forward draft={null} canWrite={false} dock={{ ...dock, draft: false, folded: false, focus: 0, extra: undefined }}
+      onClose={() => { dock.onPop(false); setMode("idle"); }} onReply={(all) => { setStartAll(all); if (kept) onKeep?.({ ...kept, all }); openIt(); }}
+      onSent={(msg) => onDone(msg, false)} onFailed={onFailed} />;
+  }
   if (t?.reply && (dock?.draft ? !dock.folded : mode === "reply")) {
     return <ReplyBox loopId={loopId} t={t} draft={draft} kept={kept} onKeep={onKeep} canWrite={canWrite} onCancel={() => setMode("idle")} onDone={onDone} onFailed={onFailed}
+      start={startAll} onForward={dock && canForwardMissive(t) ? () => { dock.onPop(false); setMode("forward"); } : undefined}
       dock={dock ? { ...dock, focus: dock.focus + asked, extra: <><button type="button" onClick={() => { dock.onFold(true); setMode("comment"); }}>Comment</button>{children}</> } : undefined} />;
   }
 
@@ -243,17 +254,23 @@ function CommentBox({ loopId, t, others, onCancel, onDone }: { loopId: string; t
 export type MissiveKept = { to: string; all: boolean; text: string; close: boolean };
 export type QueuedMissive = { who: string; send: () => Promise<{ ok: boolean; error?: string }> };
 
-export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, dock, onCancel, onDone, onFailed }: {
+export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, dock, start: startAll, onForward, onCancel, onDone, onFailed }: {
   loopId: string; t: MThread; onCancel: () => void; onDone: (msg: string) => void; onFailed?: (error: string) => void;
   /** Pinned under the conversation (Paper Pa23). */
   dock?: Dock;
   /** Triage: start from the saved draft, keep what's typed, and let the page run the 10 seconds so the next card can show. */
   draft?: string | null; kept?: MissiveKept; onKeep?: (k: MissiveKept) => void; onQueue?: (q: QueuedMissive) => void; canWrite?: boolean;
+  /** Picked in the Reply menu: just them, or everyone. */
+  start?: boolean;
+  /** Offers Forward in the box's own menu, like the email composer's. */
+  onForward?: () => void;
 }) {
   const r = t.reply!;
   const show = (f: { name?: string | null; address?: string | null }) => (f.name ? `${f.name} <${f.address}>` : f.address ?? "");
   const [to, setTo] = useState(kept?.to ?? r.to.map(show).join(", "));
-  const [all, setAll] = useState(kept?.all ?? r.cc.length > 0);
+  const [all, setAll] = useState(kept?.all ?? startAll ?? r.cc.length > 0);
+  const [menu, setMenu] = useState(false);
+  const pickAll = (v: boolean) => { setMenu(false); if (v !== all) { dirty.current = true; setAll(v); } };
   const [text, setText] = useState(kept?.text ?? draft ?? (r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : ""));
   const [close, setClose] = useState(kept?.close ?? false);
   const [note, setNote] = useState<string | null>(null);
@@ -265,7 +282,8 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
   const noteOf = (v: string) => v.replace(/^\s*(hi|hey|hello)\b[^\n]{0,40},?\s*\n+/i, "").trim();
   const keep = useRef(onKeep);
   useEffect(() => { keep.current = onKeep; });
-  const dirty = useRef(!!kept);
+  // A choice made in the Reply menu is kept too, or coming back from a forward would quietly turn Reply into Reply all.
+  const dirty = useRef(!!kept || startAll !== undefined);
   useEffect(() => { if (dirty.current) keep.current?.({ to, all, text, close }); }, [to, all, text, close]);
   // Until you change it, a newer draft replaces the one showing.
   useEffect(() => { if (draft && !dirty.current) setText(draft); }, [draft]);
@@ -312,9 +330,20 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
     <DockFrame dock={dock}>
     <div className="mv-box" onKeyDown={(e) => {
       if (!dock || passKey(dock, e)) return;
-      if (e.key === "Escape") { e.stopPropagation(); if (d.left !== null) d.undo(); else dockEsc(dock, onCancel); }
+      if (e.key === "Escape") { e.stopPropagation(); if (menu) setMenu(false); else if (d.left !== null) d.undo(); else dockEsc(dock, onCancel); }
     }}>
-      <div className="mv-top"><b>Reply{r.cc.length ? (all ? " all" : "") : ""}</b>{r.from ? <span>from {r.from}</span> : null}{dock ? <><i className="sp" /><DockButtons dock={dock} busy={d.left !== null} onClose={onCancel} closeLabel="Cancel" /></> : <button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button>}</div>
+      <div className="mv-top">{onForward ? (
+        <span className="mc-pop">
+          <button type="button" className="mc-mode" aria-haspopup="menu" aria-expanded={menu} disabled={busy || writing || d.left !== null} onClick={() => setMenu(!menu)}>Reply{r.cc.length && all ? " all" : ""} <i>▾</i></button>
+          {menu ? (
+            <div className="tri-pop mc-menu" role="menu">
+              <button type="button" role="menuitem" onClick={() => pickAll(false)}><span>Reply</span><small>{r.to[0] ? first(show(r.to[0])) : ""}</small></button>
+              {r.cc.length ? <button type="button" role="menuitem" onClick={() => pickAll(true)}><span>Reply all</span><small>+{r.cc.length}</small></button> : null}
+              <button type="button" role="menuitem" onClick={() => { setMenu(false); onForward(); }}><span>Forward</span></button>
+            </div>
+          ) : null}
+        </span>
+      ) : <b>Reply{r.cc.length ? (all ? " all" : "") : ""}</b>}{r.from ? <span>from {r.from}</span> : null}{dock ? <><i className="sp" /><DockButtons dock={dock} busy={d.left !== null} onClose={onCancel} closeLabel="Cancel" /></> : <button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button>}</div>
       <DockPeek dock={dock} />
       <label className="mv-row"><span>To</span><input value={to} disabled={busy || d.left !== null} onChange={(e) => { dirty.current = true; setTo(e.target.value); }} aria-label="To" /></label>
       {r.cc.length ? (

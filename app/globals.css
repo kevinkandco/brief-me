@@ -1933,12 +1933,19 @@ html[data-theme=dark] .rl-i.on{background:rgba(255,255,255,.07)}
 .rl-sheet{width:min(290px,84vw);height:100%;background:var(--bg);padding:16px 12px calc(16px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:2px;box-shadow:8px 0 30px rgba(0,0,0,.2)}
 .rl-sheet .rl-i{height:44px;font-size:15px}
 .rl-x{align-self:flex-end;border:0;padding:8px;margin-bottom:6px}
+/* What the rail and a docked item panel take from the page's sides. Bars pinned to the bottom use the same
+   two values, so they stay centred under the page's column instead of the window. */
+body{--side-l:0px;--side-r:0px}
 @media (min-width:900px){
-  body.has-rail{padding-left:60px}
-  body.has-rail.rail-pinned{padding-left:224px}
+  body.has-rail{--side-l:60px;padding-left:var(--side-l)}
+  body.has-rail.rail-pinned{--side-l:224px}
 }
+.dock{left:var(--side-l);right:var(--side-r)}
+.ask.floating{left:calc(50% + (var(--side-l) - var(--side-r))/2);width:min(560px,calc(100% - var(--side-l) - var(--side-r) - 32px))}
+/* Triage and Focus/Away cover the whole window, so toasts over them centre on the window. */
+body:not(:has(.triage,.guard)) .toast{left:calc(50% + (var(--side-l) - var(--side-r))/2);width:max-content;max-width:calc(100vw - var(--side-l) - var(--side-r) - 32px)}
 @media (min-width:900px) and (max-width:1439px){
-  body.has-rail.rail-pinned.has-ipanel{padding-left:60px}
+  body.has-rail.rail-pinned.has-ipanel{--side-l:60px}
   body.has-ipanel .rail.pinned:not(:hover){width:60px}
   body.has-ipanel .rail.pinned:not(:hover) .rl-l,body.has-ipanel .rail.pinned:not(:hover) .rl-n,body.has-ipanel .rail.pinned:not(:hover) .rl-pin{opacity:0}
 }

@@ -45,14 +45,7 @@ body:has(.dock-box) .toast{bottom:calc(150px + env(safe-area-inset-bottom))}
 body:has(.np){padding-bottom:84px}
 
 /* Desktop: centre it in the space the page has, beside the rail and left of an open item panel. */
-@media (min-width:900px){
-  body.has-rail .np{left:60px}
-  body.has-rail.rail-pinned .np{left:224px}
-  body.has-rail.rail-pinned.has-ipanel .np{left:60px}
-}
-@media (min-width:901px){
-  body.has-ipanel .np{right:560px}
-}
+.np{left:var(--side-l);right:var(--side-r)}
 @media (prefers-reduced-motion:reduce){.np,.dock-box{animation:none}.np-bar i{transition:none}}
 /* The dock grows by one row while the brief plays: keep the page's last row clear of it. */
 body:has(.dock-box){padding-bottom:60px}

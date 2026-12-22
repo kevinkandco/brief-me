@@ -1,0 +1,22 @@
+/* Mark as read (Dec 22): a circle at the start of a newsletter row, on Reading and in the Focus and Away lists. */
+button.mr-c,html[data-theme=dark] button.mr-c{all:unset;box-sizing:border-box;position:relative;flex:none;display:grid;place-items:center;cursor:pointer;color:transparent}
+/* Easy to hit without making the row taller. */
+button.mr-c::before{content:"";position:absolute;inset:-12px -8px -12px -10px}
+.mr-c i{display:grid;place-items:center;box-sizing:border-box;width:20px;height:20px;border-radius:50%;border:1.5px solid var(--faint);transition:background .15s,border-color .15s}
+.mr-c:focus-visible i{outline:2px solid var(--ring);outline-offset:3px}
+.mr-c.on i{background:#206C6B;border-color:#206C6B;color:#fff}
+@media (hover:hover){.mr-c:not(.on):hover i{border-color:var(--green);color:var(--green)}}
+.rp-r.read .rp-t b{color:var(--mute);text-decoration:line-through;text-decoration-color:var(--faint);text-decoration-thickness:1px}
+.rp-r.read .rp-x,.rp-r.read .rp-add{visibility:hidden}
+
+.lpk-r .mr-c i{width:16px;height:16px;border-color:rgba(255,255,255,.34)}
+.lpk-r .mr-c svg{width:9px;height:9px}
+.lpk-r .mr-c.on i{border-color:#206C6B}
+@media (hover:hover){.lpk-r .mr-c:not(.on):hover i{border-color:var(--rk);color:var(--rk)}}
+.lpk-r .mr-c:focus-visible i{outline-color:rgba(255,255,255,.5)}
+.lpk-r.read .rdk-t b{color:rgba(255,255,255,.45);text-decoration:line-through;text-decoration-thickness:1px}
+@media (max-width:760px),(hover:none){.lpk-r .mr-c i{width:20px;height:20px}.lpk-r .mr-c svg{width:11px;height:11px}.rdk-r{gap:14px}}
+
+.toast.mr-toast{display:flex;align-items:center;gap:14px;width:max-content;max-width:calc(100vw - 32px);z-index:90}
+.toast.mr-toast button,html[data-theme=dark] .toast.mr-toast button{all:unset;cursor:pointer;font-weight:600;text-decoration:underline;text-underline-offset:3px}
+.toast.mr-toast button:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:3px}

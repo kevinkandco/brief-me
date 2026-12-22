@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { MarkRead, useMarkRead } from "./markread";
 import type { ModeReading, ReadItem } from "@/lib/reading";
 import "./listpeek.css";
 import "./readpeek.css";
@@ -52,16 +53,21 @@ export function ReadLine({ item, onMore }: { item: ReadItem; onMore: () => void 
 
 /** The rows, shared by Away's card and the Reading filter in Focus's list. */
 export function ReadRows({ reading }: { reading: ModeReading }) {
+  const mark = useMarkRead();
   const row = (i: ReadItem) => (
-    <Link key={i.thread} href={`/read/${i.thread}`} className="lpk-r rdk-r" title={i.title}>
-      <span className="rdk-t"><b>{i.title}</b><span>{i.from}</span></span>
-      <small className={started(i) ? "on" : ""}>{!i.minutes ? "" : started(i) ? `${leftOf(i)}m left` : `${i.minutes}m`}</small>
-    </Link>
+    <div key={i.thread} className={`lpk-r rdk-r${mark.read.has(i.thread) ? " read" : ""}`}>
+      <MarkRead item={i} mark={mark} />
+      <Link href={`/read/${i.thread}`} className="rdk-l" title={i.title}>
+        <span className="rdk-t"><b>{i.title}</b><span>{i.from}</span></span>
+        <small className={started(i) ? "on" : ""}>{!i.minutes ? "" : started(i) ? `${leftOf(i)}m left` : `${i.minutes}m`}</small>
+      </Link>
+    </div>
   );
   return (
     <>
       {reading.next.length ? <div className="lpk-g"><div className="lpk-h">Up next</div>{reading.next.map(row)}</div> : null}
       {reading.might.length ? <div className="lpk-g"><div className="lpk-h">You might like</div>{reading.might.map(row)}</div> : null}
+      {mark.toast}
     </>
   );
 }
@@ -76,7 +82,7 @@ export function ReadPeek({ reading, mode, open, setOpen }: { reading: ModeReadin
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } };
-    const tap = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
+    const tap = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".mr-toast")) setOpen(false); };
     window.addEventListener("keydown", key);
     window.addEventListener("pointerdown", tap);
     return () => { window.removeEventListener("keydown", key); window.removeEventListener("pointerdown", tap); };

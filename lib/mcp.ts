@@ -554,7 +554,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Replies to put in drafts",
       description:
-        "Run on every check-in. Lists items where the user wrote or edited a reply in the app (save: put draft_text into Gmail drafts in that thread, or a Slack draft in that thread, replacing any earlier Brief Me draft) and items where they asked for a reply to be written (write: draft one in their voice, save it the same way; when note is set it is what they want to say, so say exactly that). Never name what their other calendar events are. NEVER send. Call draft_done for each afterwards.",
+        "Run on every check-in. Lists items where the user wrote or edited a reply in the app (save: put draft_text into Gmail drafts in that thread, or a Slack draft in that thread, replacing any earlier Brief Me draft) and items where they asked for a reply to be written (write: draft one in their voice, save it the same way; when note is set it is what they want to say, so say exactly that; otherwise read the whole thread, not a preview, and answer every question in it, with a [bracketed blank] where only they know the answer). Never name what their other calendar events are. NEVER send. Call draft_done for each afterwards.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },

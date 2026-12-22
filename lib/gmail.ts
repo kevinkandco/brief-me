@@ -1,5 +1,6 @@
 import { sql, USER_ID } from "./db";
 import { getIntegration, saveIntegration, type Incoming } from "./realtime";
+import { messageText } from "./mailtext";
 import { assemble, buildMessage, partsOf, quoteBlock, stripActive, textToHtml, type GPart, type MailFile } from "./mime";
 
 /**
@@ -143,7 +144,7 @@ export async function startWatch(acct: Acct = PRIMARY) {
 }
 
 type Header = { name: string; value: string };
-type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: { headers?: Header[] } };
+type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: GPart };
 
 const SKIP_LABELS = ["SENT", "DRAFT", "SPAM", "TRASH", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
@@ -194,18 +195,21 @@ export async function newMessagesSince(acct: Acct, pushedHistoryId?: string): Pr
 
   const out: Incoming[] = [];
   for (const id of ids) {
-    const m = await gmail<Msg>(acct, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To`).catch(() => null);
+    const m = await gmail<Msg>(acct, `messages/${id}?format=full`).catch(() => null);
     if (!m || m.labelIds?.some((l) => SKIP_LABELS.includes(l))) continue;
     const head = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
     const from = head("From");
     if (g.email && from.toLowerCase().includes(g.email.toLowerCase())) continue; // Kevin's own mail
+    const p = partsOf(m.payload);
     out.push({
       provider: "gmail",
       msgId: m.id,
       dedupeKey: `gmail:${m.threadId}`,
       from,
       subject: head("Subject"),
+      // The snippet is Gmail's own preview, about 200 characters. Anything that judges or answers the email needs body.
       text: m.snippet ?? "",
+      body: messageText(p.plain, p.html) || undefined,
       receivedAt: m.internalDate ? Number(m.internalDate) : undefined,
       sourceUrl: threadUrl(m.threadId, acct === PRIMARY ? null : g.email),
       account: acct === PRIMARY ? undefined : g.email ?? undefined,

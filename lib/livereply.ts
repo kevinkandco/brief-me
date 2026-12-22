@@ -50,7 +50,7 @@ async function convoText(loopId: string, item: Incoming): Promise<string> {
   }
   const [row] = await sql()<{ draft_text: string | null; context: { sent_at?: string } | null }[]>`select draft_text, context from loops where id = ${loopId}`.catch(() => []);
   const mine = row?.context?.sent_at && row.draft_text ? `Kevin: ${row.draft_text}\n` : "";
-  return `${mine}${senderName(item.from)}: ${item.subject ? `[${item.subject}] ` : ""}${item.text}`;
+  return `${mine}${senderName(item.from)}: ${item.subject ? `[${item.subject}] ` : ""}${item.body ?? item.text}`;
 }
 
 /** Worth a look for a meeting move: a conversation Kevin is in, or anything the sorter called scheduling. */

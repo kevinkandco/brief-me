@@ -46,18 +46,7 @@
 .mv-sum{margin:0 0 10px;font-size:13.5px;line-height:1.5;color:var(--sub)}
 .mv-sec{padding-top:8px}
 .mv-effect{margin:2px 0 0;font-size:12px;color:var(--mute);opacity:.85;line-height:1.4}
-/* Reply to a Missive conversation from a triage card: same box as the side panel, in its own frame. */
-.tri-mv{border:1px solid var(--line2);border-radius:14px;background:var(--card);padding:14px 16px}
-.tri-card .tri-mv p{font-size:12.5px;line-height:18px;color:var(--faint)}
-.tri-card .tri-mv p.th-err{color:#C2410C}
-html[data-theme=dark] .tri-card .tri-mv p.th-err{color:#F87415}
-.tri-mv .mv-text{min-height:200px}
-.tri-mv .mv-row input,.tri-mv .mv-row em{min-width:0}
-.tri-mv .mv-send{flex-wrap:wrap}
-.tri-mv .mv-send>button{padding:8px 14px;font-size:13.5px;border-radius:999px}
 .tri-card .mv .mv-t{font-size:14px;line-height:1.5}
-.tri-mv .mv-row .link{all:unset;cursor:pointer;flex-shrink:0;font-size:12.5px;color:var(--green)}
-.tri-mv .mv-row .link:hover,.tri-mv .mv-row .link:focus-visible{text-decoration:underline}
 /* Write it in the Missive reply (Pb1W) */
 .mv-send button.mv-write{color:var(--green);font-weight:600}
 .mv-send button.mv-write kbd{font:inherit;font-weight:400;font-size:11px;color:var(--faint);margin-left:4px}

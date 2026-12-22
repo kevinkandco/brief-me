@@ -6,6 +6,7 @@ import { draftReply, postSlack, slackPeople, slackReact, slackThread } from "./a
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { PanelSection } from "./itempanel";
+import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
 import "./mailcomposer.css";
 
 /**
@@ -113,13 +114,34 @@ export function SlackConvo({ loopId, onDone, onInfo, since }: { loopId: string; 
 }
 
 /** Reply in Slack: mrkdwn as typed, B I code wrap the selection, @ picks a person, Post after 10s to undo. */
-export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false, onClose, onSent }: {
-  loopId: string; draft: string | null; channelName: string | null; dm: boolean;
+export function SlackComposer({ loopId, draft, kept, channelName: givenName, dm: givenDm, canWrite = false, dock, onClose, onSent, onKeep, onQueue, onFailed }: {
+  loopId: string; draft: string | null;
+  /** Where it posts. Left out (triage, which doesn't show the conversation), it looks. */
+  channelName?: string | null; dm?: boolean;
+  /** Pinned under the conversation (Paper Pa23). */
+  dock?: Dock;
+  /** What you changed here before moving on, and where to put it now. */
+  kept?: string; onKeep?: (text: string) => void;
+  /** Triage: the page runs the 10 seconds, so the next card can show. */
+  onQueue?: (q: { send: () => Promise<{ ok: boolean; error?: string }> }) => void;
+  onFailed?: (error: string) => void;
   /** Write it (⌘J) turns a rough note into the reply (Paper Pb1W). */
   canWrite?: boolean;
   onClose: () => void; onSent: (msg: string) => void;
 }) {
-  const [text, setText] = useState(draft ?? "");
+  const [text, setText] = useState(kept ?? draft ?? "");
+  const [found, setFound] = useState<{ dm: boolean; channelName: string | null } | null>(null);
+  const dm = givenDm ?? found?.dm ?? false, channelName = givenName ?? found?.channelName ?? null;
+  const look = givenDm === undefined;
+  useEffect(() => {
+    if (!look) return;
+    let on = true;
+    slackThread(loopId).then((r) => { if (on && r.ok) setFound({ dm: r.dm, channelName: r.channelName }); }).catch(() => null);
+    return () => { on = false; };
+  }, [look, loopId]);
+  // Until you change it, a newer draft replaces the one showing.
+  const dirty = useRef(kept !== undefined);
+  useEffect(() => { if (draft && !dirty.current) setText(draft); }, [draft]);
   const [broadcast, setBroadcast] = useState(false);
   const [at, setAt] = useState<{ q: string; list: { id: string; name: string }[] } | null>(null);
   const [mentions, setMentions] = useState<Record<string, string>>({});
@@ -140,15 +162,15 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
     setWriting(true); setErr(null); setAsIs(false);
     const r = await draftReply(loopId, note).catch(() => null);
     setWriting(false);
-    if (r && "text" in r && r.text) { setText(r.text); setWrote({ note, prev, used: ("used" in r && r.used) || [], blanks: ("blanks" in r && r.blanks) || [] }); }
+    if (r && "text" in r && r.text) { dirty.current = true; setText(r.text); setWrote({ note, prev, used: ("used" in r && r.used) || [], blanks: ("blanks" in r && r.blanks) || [] }); }
     else setErr(r && "queued" in r && r.queued ? "I'll write it at the next check-in." : "Couldn't write it right now.");
   };
-  useEffect(() => { const b = box.current; if (b) { b.focus(); b.setSelectionRange(b.value.length, b.value.length); } }, []);
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  const focusN = dock ? dock.focus : 1, popped = !!dock?.popped;
+  useEffect(() => { const b = box.current; if (b && (focusN || popped)) { b.focus({ preventScroll: true }); b.setSelectionRange(b.value.length, b.value.length); } }, [focusN, popped]);
   useEffect(() => {
     const b = box.current; if (!b) return;
     b.style.height = "auto"; b.style.height = `${Math.min(b.scrollHeight, 320)}px`;
-  }, [text]);
+  }, [text, dock?.folded, popped]);
   useEffect(() => {
     if (!at?.q) return;
     let on = true;
@@ -157,6 +179,7 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
   }, [at?.q]);
 
   const wrap = (mark: string) => {
+    dirty.current = true;
     const b = box.current; if (!b) return;
     const { selectionStart: s, selectionEnd: e } = b;
     const next = text.slice(0, s) + mark + text.slice(s, e) + mark + text.slice(e);
@@ -175,6 +198,7 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
     requestAnimationFrame(() => { b.focus(); b.setSelectionRange(from + ins.length, from + ins.length); });
   };
   const onChange = (v: string) => {
+    dirty.current = true;
     setText(v);
     const pos = box.current?.selectionStart ?? v.length;
     const m = /(?:^|\s)@([\w.\- ]{0,24})$/.exec(v.slice(0, pos));
@@ -188,15 +212,16 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
     fired.current = true; setBusy(true);
     const r = await postSlack(loopId, out(), broadcast && !dm).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string; later?: boolean });
     setBusy(false);
-    if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't post"); return; }
+    if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't post"); if (gone.current) onFailed?.(r.error ?? "Didn't post"); return; }
     onSent("later" in r && r.later ? "Posting it through your Slack connector. It shows as not posted yet until it's in Slack." : `Posted in Slack${broadcast && channelName ? ` and #${channelName}` : ""}`);
   };
   const post = (sure = false) => {
     if (!text.trim() || pend !== null || busy || writing) return;
     setErr(null);
-    if (!sure && canWrite && !wrote && looksLikeNote(text, "slack")) { setAsIs({ blank: null }); return; }
-    if (!sure && blankIn(text)) { setAsIs({ blank: blankIn(text) }); return; }
+    if (!sure && canWrite && !wrote && looksLikeNote(text, "slack")) { setAsIs({ blank: null }); dock?.onFold(false); return; }
+    if (!sure && blankIn(text)) { setAsIs({ blank: blankIn(text) }); dock?.onFold(false); return; }
     setAsIs(false);
+    if (onQueue) { const body = out(), too = broadcast && !dm; onKeep?.(text); onQueue({ send: () => postSlack(loopId, body, too) }); return; }
     let left = 10;
     setPend(left);
     timer.current = setInterval(() => {
@@ -208,17 +233,41 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
     }, 1000);
   };
   const undo = () => { if (timer.current) clearInterval(timer.current); timer.current = null; setPend(null); };
+  const gone = useRef(false);
+  const last = useRef({ go, text, onKeep, docked: !!dock });
+  last.current = { go, text, onKeep, docked: !!dock };
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      const l = last.current, waiting = !!timer.current;
+      if (timer.current) clearInterval(timer.current);
+      timer.current = null;
+      if (!l.docked) return;
+      if ((dirty.current || waiting) && !fired.current) l.onKeep?.(l.text);
+      if (waiting) void l.go(); // Post was already pressed: moving on posts it now rather than losing it
+    };
+  }, []);
+  const sendRef = dock?.sendRef;
+  useEffect(() => {
+    if (!sendRef) return;
+    sendRef.current = () => post();
+    return () => { sendRef.current = null; };
+  });
 
   return (
+    <DockFrame dock={dock}>
     <div className="mc sc" onKeyDown={(e) => {
+      if (passKey(dock, e)) return;
       const m = e.metaKey || e.ctrlKey;
-      if (e.key === "Escape") { e.stopPropagation(); if (at) setAt(null); else if (pend !== null) undo(); return; }
+      if (e.key === "Escape") { e.stopPropagation(); if (at) setAt(null); else if (pend !== null) undo(); else if (dock) dockEsc(dock, onClose); return; }
       if (m && e.key === "Enter") { e.preventDefault(); post(); return; }
       if (m && (e.key === "b" || e.key === "i")) { e.preventDefault(); wrap(e.key === "b" ? "*" : "_"); return; }
       if (m && (e.key === "j" || e.key === "J") && canWrite) { e.preventDefault(); e.stopPropagation(); void writeIt(); return; }
       e.stopPropagation();
     }}>
-      <div className="mc-top"><span className="mc-mode">{dm ? "Reply in DM" : "Reply in thread"}</span><span className="sp" /><button type="button" className="mc-x" aria-label="Close the reply" onClick={onClose}>✕</button></div>
+      <div className="mc-top"><span className="mc-mode">{dm ? "Reply in DM" : "Reply in thread"}</span>{dock ? <DockLine dock={dock} text={text} /> : null}<span className="sp" />{dock ? <DockButtons dock={dock} busy={pend !== null} onClose={onClose} closeLabel="Close the reply" /> : <button type="button" className="mc-x" aria-label="Close the reply" onClick={onClose}>✕</button>}</div>
+      <DockPeek dock={dock} />
       {wrote ? <NoteLine w={wrote} busy={writing} onAgain={(n) => void writeIt(n)} onUndo={() => { setText(wrote.prev); setWrote(null); }} /> : null}
       <textarea
         ref={box} className="sc-box" rows={2} value={text} disabled={pend !== null || busy || writing} aria-label="Your Slack reply" placeholder={writing ? "Writing…" : canWrite ? WRITE_PH : dm ? "Message" : "Reply…"}
@@ -245,11 +294,12 @@ export function SlackComposer({ loopId, draft, channelName, dm, canWrite = false
           <button type="button" aria-label="Mention someone" title="Mention" onClick={() => { const b = box.current; if (!b) return; const p = b.selectionStart; const v = `${text.slice(0, p)}${p && !/\s$/.test(text.slice(0, p)) ? " " : ""}@${text.slice(p)}`; setText(v); setAt({ q: "", list: [] }); requestAnimationFrame(() => { b.focus(); const n = v.length - text.slice(p).length; b.setSelectionRange(n, n); }); }}>@</button>
         </span>
         <span className="sp" />
-        {pend !== null ? <span className="mc-hint" role="status">Posting in {pend}s · <button type="button" className="link" onClick={undo}>Undo</button></span> : <span className="mc-hint">⌘↵ · 10s to undo</span>}
+        {pend !== null ? <span className="mc-hint" role="status">Posting in {pend}s · <button type="button" className="link" onClick={undo}>Undo</button></span> : dock?.extra ? <><span className="dk-extra">{dock.extra}</span><span className="mc-hint alt">⌘↵ · 10s to undo</span></> : <span className="mc-hint">⌘↵ · 10s to undo</span>}
       </div>
       {!dm && channelName ? (
         <label className="sc-also"><input type="checkbox" checked={broadcast} onChange={(e) => setBroadcast(e.target.checked)} /> Also send to #{channelName}</label>
       ) : null}
     </div>
+    </DockFrame>
   );
 }

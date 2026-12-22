@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composeInfo, draftReply, newMailInfo, peopleSearch, sendEmail, sendNewEmail, unschedule } from "./actions";
 import { PersonName } from "./person";
 import { laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
+import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
 import "./mailcomposer.css";
 
 /**
@@ -32,6 +33,15 @@ const toHtml = (t: string) => t.trim().split(/\n{2,}/).map((p) => `<div>${esc(p)
 const kb = (n: number) => (n > 900_000 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 // A server action carries the files; Vercel caps a request near 4.5 MB, and base64 adds a third.
 const MAX_UPLOAD = 3_200_000;
+
+/** The text of the box with its lines kept apart, for the folded line. */
+const words = (el: HTMLElement | null) => {
+  if (!el) return "";
+  const out: string[] = [];
+  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  while (w.nextNode()) out.push(w.currentNode.textContent ?? "");
+  return out.join(" ");
+};
 
 /** The one place a composed reply or forward goes out (or gets scheduled). */
 export async function deliverMail(loopId: string, m: MailSnap, at: string | null): Promise<{ ok: boolean; error?: string }> {
@@ -134,7 +144,7 @@ function People({ label, list, onChange, autoFocus }: { label: string; list: str
   );
 }
 
-export function MailComposer({ loopId = "", fresh, forward = false, restore, snapRef, draft, canWrite, later, onClose, onSent, onQueue, onHandoff }: {
+export function MailComposer({ loopId = "", fresh, forward = false, start, dock, restore, snapRef, draft, canWrite, later, onClose, onSent, onQueue, onKeep, onFailed, onHandoff }: {
   loopId?: string; draft: string | null; canWrite: boolean; later?: Partial<LaterDefaults> | null;
   /** A new email, not a reply ("Email Ivailo" from a person): who it starts addressed to. */
   fresh?: { to: string[] };
@@ -143,6 +153,14 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   onSent: (msg: string, undo?: () => Promise<void>) => void;
   /** Open as a forward: To is empty and focused, their files go along (triage, Paper Pb1V). */
   forward?: boolean;
+  /** Picked in triage's Reply menu: just them, or everyone. */
+  start?: "reply" | "all";
+  /** Pinned under a thread (Paper Pa23): folds, pops out, and leaves the keyboard alone until Reply is asked for. */
+  dock?: Dock;
+  /** Docked: what you changed, when the box goes away without sending, so it's there when you come back. */
+  onKeep?: (s: MailSnap) => void;
+  /** Docked: it went out as you moved on, and didn't make it. */
+  onFailed?: (error: string) => void;
   /** Put back what was here before (an undone forward, or one closed halfway). */
   restore?: MailSnap | null;
   /** Reads what's in the composer right now, so the page can keep it when it closes. */
@@ -179,6 +197,8 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   const sel = useRef<Range | null>(null);
   const fired = useRef(false);
   const defaults = laterDefaults(later);
+  // Changed by hand (or by Write it): a refresh that brings a newer draft must not replace it.
+  const dirty = useRef(!!restore);
 
   useEffect(() => {
     let on = true;
@@ -201,29 +221,39 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
       if (forward) return;
       setTo(r.to);
       // Reply all when others were on the email, like the one-tap send; one tap switches.
-      if (r.ccAll.length) { setMode("all"); setCc(r.ccAll); }
+      if (r.ccAll.length && start !== "reply") { setMode("all"); setCc(r.ccAll); }
     }).catch(() => { if (on) setErr("Couldn't get who this goes to."); });
     return () => { on = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loopId]);
   useEffect(() => {
-    if (body.current && restore) body.current.innerHTML = restore.html;
-    else if (body.current && draft) body.current.innerHTML = toHtml(draft);
-    if (forward && !restore?.to.length) return; // who it goes to comes first
-    body.current?.focus();
-    // Put the cursor at the end of the draft.
-    const r = document.createRange(); if (body.current) { r.selectNodeContents(body.current); r.collapse(false); const s = getSelection(); s?.removeAllRanges(); s?.addRange(r); }
+    if (body.current && restore && !body.current.innerHTML) body.current.innerHTML = restore.html;
+    else if (body.current && draft && !dirty.current) { body.current.innerHTML = toHtml(draft); setEmpty(false); }
+    if (dock || (forward && !restore?.to.length)) return; // docked: below; a forward: who it goes to comes first
+    toEnd();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft]);
-  useEffect(() => () => { if (timer.current) clearInterval(timer.current); }, []);
+  // Docked, the draft only shows until you ask to write, so D, L and the arrows keep working.
+  const focusN = dock?.focus ?? 0, popped = !!dock?.popped;
+  useEffect(() => { if (focusN || popped) toEnd(); }, [focusN, popped]);
+
+  /** The cursor at the end of what's there. */
+  function toEnd() {
+    const b = body.current;
+    if (!b) return;
+    b.focus({ preventScroll: true });
+    const r = document.createRange(); r.selectNodeContents(b); r.collapse(false);
+    const s = getSelection(); s?.removeAllRanges(); s?.addRange(r);
+  }
 
   const pickMode = (m: Mode) => {
+    dirty.current = true;
     setMode(m); setMenu(null);
     if (!ctx) return;
     if (m === "forward") { setTo([]); setCc([]); }
     else { setTo(ctx.to); setCc(m === "all" ? ctx.ccAll : []); }
   };
-  const fmt = (cmd: string, arg?: string) => { body.current?.focus(); document.execCommand(cmd, false, arg); setEmpty(!body.current?.textContent?.trim()); };
+  const fmt = (cmd: string, arg?: string) => { body.current?.focus(); document.execCommand(cmd, false, arg); dirty.current = true; setEmpty(!body.current?.textContent?.trim()); };
   const askLink = () => {
     const s = getSelection();
     sel.current = s && s.rangeCount ? s.getRangeAt(0).cloneRange() : null;
@@ -249,7 +279,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     const r = await draftReply(loopId, note).catch(() => null);
     setBusy(null);
     if (r && "text" in r && r.text && body.current) {
-      body.current.innerHTML = toHtml(r.text); setEmpty(false);
+      body.current.innerHTML = toHtml(r.text); setEmpty(false); dirty.current = true;
       setWrote({ note, prev, used: ("used" in r && r.used) || [], blanks: ("blanks" in r && r.blanks) || [] });
     } else setErr(r && "queued" in r && r.queued ? "I'll write it at the next check-in." : "Couldn't write it right now.");
   };
@@ -261,7 +291,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     if (!list) return;
     const next = [...files, ...Array.from(list)];
     if (next.reduce((n, f) => n + f.size, 0) > MAX_UPLOAD) { setErr("Files over 3 MB can't go from here yet. Attach them in Gmail."); return; }
-    setFiles(next); setErr(null);
+    setFiles(next); setErr(null); dirty.current = true;
   };
 
   const who = to.length ? `${to.map(first).join(", ")}${cc.length ? ` (cc ${cc.map(first).join(", ")})` : ""}` : "";
@@ -274,15 +304,15 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     return () => { snapRef.current = null; };
   });
 
-  const go = async (at: string | null) => {
+  const go = async (at: string | null, m: MailSnap) => {
     if (fired.current || !ctx) return;
     fired.current = true;
     setBusy("sending");
     const r = fresh
-      ? await encode(files).then((enc) => sendNewEmail({ to, cc, bcc, from, subject, html: body.current?.innerHTML ?? "", files: enc })).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string })
-      : await deliverMail(loopId, snap(), at);
+      ? await encode(files).then((enc) => sendNewEmail({ to, cc, bcc, from, subject, html: m.html, files: enc })).catch((e: Error) => ({ ok: false, error: e.message }) as { ok: boolean; error?: string })
+      : await deliverMail(loopId, m, at);
     setBusy(null);
-    if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't send"); return; }
+    if (!r.ok) { fired.current = false; setErr(r.error ?? "Didn't send"); if (gone.current) onFailed?.(r.error ?? "Didn't send"); return; }
     if (at) onSent(`Goes ${whenLabel(new Date(at))} to ${who}. It's in your Gmail drafts until then.`, async () => { await unschedule(loopId); });
     else onSent(`${fresh ? "Emailed" : mode === "forward" ? "Forwarded" : "Sent"} ${fresh ? who : `to ${who}`}`);
   };
@@ -293,27 +323,55 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
     setErr(null);
     // A rough note never goes out by accident: ask once (Kevin's pick, Dec 18).
     const typed = body.current?.innerText ?? "";
-    if (!sure && mode !== "forward" && !wrote && looksLikeNote(typed, "mail")) { setAsIs({ at, label, blank: null }); return; }
-    if (!sure && mode !== "forward" && blankIn(typed)) { setAsIs({ at, label, blank: blankIn(typed) }); return; }
+    if (!sure && mode !== "forward" && !wrote && looksLikeNote(typed, "mail")) { setAsIs({ at, label, blank: null }); dock?.onFold(false); return; }
+    if (!sure && mode !== "forward" && blankIn(typed)) { setAsIs({ at, label, blank: blankIn(typed) }); dock?.onFold(false); return; }
     setAsIs(null);
     if (onQueue) { onQueue({ snap: snap(), who, at, label }); return; }
     let left = 10;
+    const m = snap();
+    waiting.current = () => void go(at, m);
     setPend({ left, at, label });
     if (timer.current) clearInterval(timer.current);
     timer.current = setInterval(() => {
       left -= 1;
       if (left > 0) { setPend((p) => (p ? { ...p, left } : p)); return; }
       if (timer.current) clearInterval(timer.current);
-      timer.current = null;
+      timer.current = null; waiting.current = null;
       setPend(null);
-      void go(at);
+      void go(at, m);
     }, 1000);
   };
-  const undo = () => { if (timer.current) clearInterval(timer.current); timer.current = null; setPend(null); };
+  const undo = () => { if (timer.current) clearInterval(timer.current); timer.current = null; waiting.current = null; setPend(null); };
+  /** The send that's counting down, if any. */
+  const waiting = useRef<(() => void) | null>(null);
+  const gone = useRef(false);
+  const last = useRef({ snap, onKeep, docked: !!dock });
+  last.current = { snap, onKeep, docked: !!dock };
+  useLayoutEffect(() => {
+    const el = body.current;
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      if (timer.current) clearInterval(timer.current);
+      timer.current = null;
+      const l = last.current;
+      if (!l.docked) return;
+      if ((dirty.current || waiting.current) && !fired.current) l.onKeep?.({ ...l.snap(), html: el?.innerHTML ?? "" });
+      // Send was already pressed: moving on sends it now rather than losing it.
+      const w = waiting.current; waiting.current = null; w?.();
+    };
+  }, []);
+  const sendRef = dock?.sendRef;
+  useEffect(() => {
+    if (!sendRef) return;
+    sendRef.current = () => send(null, "now");
+    return () => { sendRef.current = null; };
+  });
 
   const onKey = (e: React.KeyboardEvent) => {
+    if (passKey(dock, e)) return;
     const m = e.metaKey || e.ctrlKey;
-    if (e.key === "Escape") { e.stopPropagation(); if (menu) setMenu(null); else if (link !== null) setLink(null); else if (pend) undo(); else if (onQueue) onClose(); return; }
+    if (e.key === "Escape") { e.stopPropagation(); if (menu) setMenu(null); else if (link !== null) setLink(null); else if (pend) undo(); else if (dock) dockEsc(dock, onClose); else if (onQueue) onClose(); return; }
     if (m && e.key === "Enter") { e.preventDefault(); send(null, "now"); return; }
     if (m && (e.key === "k" || e.key === "K")) { e.preventDefault(); e.stopPropagation(); askLink(); return; }
     if (m && (e.key === "j" || e.key === "J") && canWrite && mode !== "forward" && !fresh) { e.preventDefault(); e.stopPropagation(); void rewrite(); return; }
@@ -326,7 +384,10 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
   const kept = ctx?.files.filter((f) => keep.includes(f.id)) ?? [];
   const fileNames = [...(mode === "forward" ? kept.map((f) => f.name) : []), ...files.map((f) => f.name)];
 
+  const people = (set: (l: string[]) => void) => (l: string[]) => { dirty.current = true; set(l); };
+
   return (
+    <DockFrame dock={dock}>
     <div className="mc" onKeyDown={onKey}>
       <div className="mc-top">
         {fresh ? <span className="mc-mode">New email</span> : <span className="mc-pop">
@@ -341,8 +402,9 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
             </div>
           ) : null}
         </span>}
+        {dock ? <DockLine dock={dock} text={words(body.current) || draft || ""} /> : null}
         <span className="sp" />
-        <span className="mc-pop">
+        <span className="mc-pop mc-frompop">
           {fromList.length > 1 ? (
             <button type="button" className="mc-from" aria-haspopup="menu" onClick={() => setMenu(menu === "from" ? null : "from")}>from {from} <i>▾</i></button>
           ) : <span className="mc-from">{from ? `from ${from}` : ""}</span>}
@@ -352,18 +414,20 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
             </div>
           ) : null}
         </span>
-        <button type="button" className="mc-x" aria-label={mode === "forward" ? "Close the forward" : "Close the reply"} onClick={onClose}>✕</button>
+        {dock ? <DockButtons dock={dock} busy={!!pend} onClose={onClose} closeLabel="Close the reply" />
+          : <button type="button" className="mc-x" aria-label={mode === "forward" ? "Close the forward" : "Close the reply"} onClick={onClose}>✕</button>}
       </div>
+      <DockPeek dock={dock} />
 
       {!ctx && err ? <p className="mc-err" role="alert">{err}</p> : null}
       {ctx || forward ? (
         <>
-          <People label="To" list={to} onChange={setTo} autoFocus={mode === "forward" && !to.length} />
+          <People label="To" list={to} onChange={people(setTo)} autoFocus={mode === "forward" && !to.length} />
           <div className="mc-cc">
-            <People label="Cc" list={cc} onChange={setCc} />
+            <People label="Cc" list={cc} onChange={people(setCc)} />
             {!showBcc ? <button type="button" className="mc-bcc" onClick={() => setShowBcc(true)}>Bcc</button> : null}
           </div>
-          {showBcc ? <People label="Bcc" list={bcc} onChange={setBcc} autoFocus /> : null}
+          {showBcc ? <People label="Bcc" list={bcc} onChange={people(setBcc)} autoFocus /> : null}
           {fresh ? (
             <div className="mc-row mc-subj">
               <span className="mc-l">Subject</span>
@@ -373,11 +437,12 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
         </>
       ) : <p className="mc-note">{err ? "" : "Getting who this goes to…"}</p>}
 
+      <div className="mc-mid">
       {wrote ? <NoteLine w={wrote} busy={busy === "writing"} onAgain={(n) => void rewrite(n)} onUndo={undoWrite} /> : null}
       <div
         ref={body} className="mc-body" contentEditable={!pend && busy !== "sending"} suppressContentEditableWarning role="textbox" aria-multiline="true"
         aria-label={fresh ? "Your email" : mode === "forward" ? "Your note" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : canWrite ? WRITE_PH : "Write your reply"}
-        onInput={() => { const none = !body.current?.textContent?.trim(); setEmpty(none); if (none) setWrote(null); }}
+        onInput={() => { dirty.current = true; const none = !body.current?.textContent?.trim(); setEmpty(none); if (none) setWrote(null); }}
         onPaste={(e) => {
           // Pasted text comes in plain; formatting is yours to add (keeps odd pasted styles out of the email).
           const t = e.clipboardData.getData("text/plain");
@@ -421,6 +486,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
           ))}
         </div>
       ) : null}
+      </div>
       {err && ctx ? <p className="mc-err" role="alert">{err}</p> : null}
 
       {asIs ? <AsIsAsk blank={asIs.blank} onCancel={() => setAsIs(null)} onWrite={() => void rewrite()} onSend={() => send(asIs.at, asIs.label, true)} /> : null}
@@ -453,7 +519,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4.5h7M6 8h7M6 11.5h7" /><circle cx="3.2" cy="4.5" r=".9" /><circle cx="3.2" cy="8" r=".9" /><circle cx="3.2" cy="11.5" r=".9" /></svg>
           </button>
           <i className="mc-sep" />
-          <button type="button" aria-label="Attach a file" title="Attach" onClick={() => fileIn.current?.click()}>
+          <button type="button" aria-label="Attach a file" title="Attach" onMouseDown={(e) => e.preventDefault()} onClick={() => fileIn.current?.click()}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 5l-4.8 4.8a1.3 1.3 0 001.8 1.8l5-5a2.6 2.6 0 00-3.7-3.7l-5 5a3.9 3.9 0 005.5 5.5L13.5 9" /></svg>
           </button>
           <input ref={fileIn} type="file" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
@@ -462,9 +528,11 @@ export function MailComposer({ loopId = "", fresh, forward = false, restore, sna
         <span className="sp" />
         {pend ? (
           <span className="mc-hint" role="status">{pend.at ? `Scheduling for ${pend.label}` : `Sending to ${who}`} in {pend.left}s · <button type="button" className="link" onClick={undo}>Undo</button></span>
-        ) : <span className="mc-hint">⌘↵ · 10s to undo</span>}
+        ) : dock?.extra ? <><span className="dk-extra">{dock.extra}</span><span className="mc-hint alt">⌘↵ · 10s to undo</span></>
+          : <span className="mc-hint">⌘↵ · 10s to undo</span>}
       </div>
       {mode === "forward" && onHandoff ? <p className="mc-note mc-ho">Want them to handle it? <button type="button" className="link" onClick={onHandoff}>Hand off instead</button>, and I&apos;ll watch for it.</p> : null}
     </div>
+    </DockFrame>
   );
 }

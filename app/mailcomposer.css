@@ -1,7 +1,11 @@
 /* Email composer docked at the bottom of the item panel (Paper Pa1G v3). Every control visible but quiet:
    faint text, small icons, no chips for people, no boxes, no toolbar wall. */
-.ip-foot:has(>.mc){display:block;padding:0}
-.mc{display:flex;flex-direction:column;gap:6px;padding:14px 28px 14px;max-height:min(62vh,560px);overflow:auto;font-size:14px}
+.ip-foot:has(.mc){display:block;padding:0}
+.mc{display:flex;flex-direction:column;gap:6px;padding:14px 28px 14px;max-height:min(62vh,560px);box-sizing:border-box;font-size:14px}
+/* The email itself scrolls; who it goes to and the Send row stay put, and menus can open past the edge. */
+.mc-mid{display:flex;flex-direction:column;gap:6px;flex:0 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}
+.mc>:not(.mc-mid){flex-shrink:0}
+.mc-mid>*{flex-shrink:0}
 .mc .sp{flex:1}
 :where(.mc) button{all:unset;box-sizing:border-box;cursor:pointer}
 .mc button.link{color:var(--green);text-decoration:underline}

@@ -57,8 +57,9 @@ export default async function Learn() {
       ) : null}
 
       <p className="lq-how" id="how">
-        Triage teaches me too. Not important and Not mine become rules right away. Later tells me when you want things,
-        and once you push the same sender to later a few times, that becomes a rule. Dismiss just this one clears it and teaches nothing.
+        Triage teaches me too. Wrong call and Not mine become rules right away, and so does your answer when I say I&apos;m not sure.
+        Wrong call works on what I kept out too. Later tells me when you want things, and once you push the same sender to later a few times,
+        that becomes a rule. Dismiss just this one clears it and teaches nothing.
       </p>
       <p className="lq-back"><Link href="/brief">Back to your brief</Link></p>
     </main>

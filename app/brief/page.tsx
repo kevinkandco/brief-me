@@ -272,12 +272,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   }));
   const fyiSentence = (() => {
     if (!fyiData) return "";
-    const from = since ? `Since ${made}` : "In the last day";
+    const from = since ? `since ${made}` : "in the last day";
     const kept = fyiData.kept || keptEmails;
     const bits = [kept ? `kept ${plural(kept, "email")} out of your brief` : "", fyiData.archived ? `moved ${fyiData.archived} out of your inbox` : ""].filter(Boolean);
-    const first = bits.length ? `${from} I ${bits.join(" and ")}.` : wrapped.length ? `${from}, ${plural(wrapped.length, "thing")} wrapped up without you.` : "";
-    const cc = fyiData.close.length ? ` ${fyiData.close.length === 1 ? "1 was a close call" : `${fyiData.close.length} were close calls`} you might want to see.` : "";
-    return `${first}${cc} Nothing here needs you.`;
+    return bits.length ? `I ${bits.join(" and ")} ${from}.` : wrapped.length ? `${plural(wrapped.length, "thing")} wrapped up without you ${from}.` : "";
   })();
 
   return (

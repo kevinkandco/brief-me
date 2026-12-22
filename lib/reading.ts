@@ -44,23 +44,36 @@ export const readTask = (i: ReadItem): PickedTask => ({ key: READ + i.thread, ti
 // ---- Senders that always come here ----------------------------------------------------------------------
 
 export type Always = { sender: string; name: string; account: string | null; since: string };
-export async function alwaysList(): Promise<Always[]> {
-  const [r] = await sql()<{ p: { always?: Always[] } | null }[]>`select reading_prefs as p from profiles where user_id = ${USER_ID}`.catch(() => []);
-  return (r?.p?.always ?? []).filter((a) => a?.sender);
+/** Do you want to read this sender? `always` is yes, `never` is no thanks, and nobody else has been asked. Separate from whether they need you. */
+export async function readingPrefs(): Promise<{ always: Always[]; never: Always[] }> {
+  const [r] = await sql()<{ p: { always?: Always[]; never?: Always[] } | null }[]>`select reading_prefs as p from profiles where user_id = ${USER_ID}`.catch(() => []);
+  return { always: (r?.p?.always ?? []).filter((a) => a?.sender), never: (r?.p?.never ?? []).filter((a) => a?.sender) };
 }
+export const alwaysList = async (): Promise<Always[]> => (await readingPrefs()).always;
 
 /** "Always bring me The Generalist": every new issue goes to Reading and never to Needs you. */
 export async function setAlways(a: { sender: string; name: string; account: string | null }, on: boolean) {
   const sender = a.sender.trim().toLowerCase();
-  const rest = (await alwaysList()).filter((x) => x.sender !== sender);
+  const prefs = await readingPrefs();
+  const rest = prefs.always.filter((x) => x.sender !== sender);
   const always = on ? [...rest, { sender, name: a.name.slice(0, 80), account: a.account, since: new Date().toISOString() }] : rest;
   const db = sql();
-  await db`update profiles set reading_prefs = coalesce(reading_prefs, '{}'::jsonb) || ${db.json({ always })} where user_id = ${USER_ID}`;
+  await db`update profiles set reading_prefs = coalesce(reading_prefs, '{}'::jsonb) || ${db.json({ always, ...(on ? { never: prefs.never.filter((x) => x.sender !== sender) } : {}) })} where user_id = ${USER_ID}`;
   if (on) {
     // The newest issue that's already here comes along; older ones stay where they are.
     await db`update reading set state = 'next', added_by = 'always' where id = (
       select id from reading where user_id = ${USER_ID} and sender = ${sender} and state in ('new', 'next') and received_at > now() - interval '7 days' order by received_at desc limit 1) and state = 'new'`;
   }
+}
+
+/** "No thanks": Reading stops suggesting this sender. You can still add an issue yourself. */
+export async function setNever(a: { sender: string; name: string; account: string | null }, on: boolean) {
+  const sender = a.sender.trim().toLowerCase();
+  const prefs = await readingPrefs();
+  const rest = prefs.never.filter((x) => x.sender !== sender);
+  const never = on ? [...rest, { sender, name: a.name.slice(0, 80), account: a.account, since: new Date().toISOString() }] : rest;
+  const db = sql();
+  await db`update profiles set reading_prefs = coalesce(reading_prefs, '{}'::jsonb) || ${db.json({ never, ...(on ? { always: prefs.always.filter((x) => x.sender !== sender) } : {}) })} where user_id = ${USER_ID}`;
 }
 
 // ---- Which mail is a newsletter ---------------------------------------------------------------------------
@@ -217,10 +230,10 @@ export async function upNext(): Promise<ReadItem[]> {
 
 export async function readingPage() {
   const db = sql();
-  const [next, rest, always, profile, history, out] = await Promise.all([
+  const [next, rest, { always, never }, profile, history, out] = await Promise.all([
     upNext(),
     db<Row[]>`select ${db.unsafe(COLS)} from reading where user_id = ${USER_ID} and state = 'new' and received_at > now() - interval '7 days' order by received_at desc limit 80`.catch(() => []),
-    alwaysList(), getProfile(),
+    readingPrefs(), getProfile(),
     db<{ sender: string; read: number; added: number; off: number }[]>`
       select sender,
         -- Read means opened: ticking one off a list to clear it leaves progress where it was (markRead).
@@ -236,7 +249,8 @@ export async function readingPage() {
   const keptOut = new Set(out.map((o) => o.who.toLowerCase()));
   const keep = keepOf(profile);
   const past = new Map(history.map((h) => [h.sender, h]));
-  const scored = rest.map(toItem).map((i) => {
+  const no = new Set(never.map((n) => n.sender));
+  const scored = rest.map(toItem).filter((i) => !no.has(i.sender)).map((i) => {
     const h = past.get(i.sender);
     const kept = keep.has(i.sender) && !keptOut.has(i.sender);
     const read = h?.read ?? 0, added = h?.added ?? 0;

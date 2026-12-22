@@ -13,6 +13,7 @@ import { loadSlackThread, reactSlack, searchSlackPeople } from "@/lib/slackread"
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
 import * as fyi from "@/lib/fyi";
+import * as calls from "@/lib/calls";
 
 export async function triage(loopId: string, action: string, snooze?: string, lesson?: string) {
   if (!(ACTIONS as readonly string[]).includes(action)) return { ok: false };
@@ -946,25 +947,47 @@ export async function followUpAction(id: string, text: string) {
   try { const r = await followUp(id, text); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
-// ---------- Behind the scenes (FYI): kept-out mail, scored ----------
+// ---------- Behind the scenes (FYI): kept-out mail ----------
 
 const fyiSafe = async <T,>(f: () => Promise<T>) => {
   try { const r = await f(); revalidatePath("/brief"); return { ok: true as const, r }; }
   catch (e) { return { ok: false as const, error: plainError(e) }; }
 };
-/** The email itself plus what happens next time this sender writes. */
+/** The email itself, as it was sent. */
 export async function fyiMail(id: string) {
-  try {
-    const [mail, next] = await Promise.all([fyi.mailBody(id).catch(() => null), fyi.nextTimeFor(id).catch(() => "judgment" as const)]);
-    return { ok: true as const, mail, next };
-  } catch (e) { return { ok: false as const, error: plainError(e, "Couldn't load that email") }; }
+  try { return { ok: true as const, mail: await fyi.mailBody(id).catch(() => null) }; }
+  catch (e) { return { ok: false as const, error: plainError(e, "Couldn't load that email") }; }
 }
-export async function fyiNextTime(id: string, choice: fyi.NextTime) { return fyiSafe(() => fyi.setNextTime(id, choice)); }
-export async function fyiContext(id: string, note: string) { return fyiSafe(() => fyi.addContext(id, note)); }
-export async function fyiToBrief(id: string) { return fyiSafe(() => fyi.toBrief(id)); }
 export async function fyiArchive(id: string) { return fyiSafe(() => fyi.archiveOne(id)); }
-export async function fyiReview(id: string, call: "right" | "wanted") { return fyiSafe(() => fyi.review(id, call)); }
-export async function fyiLike(id: string, scope: "sender" | "kind") { return fyiSafe(() => fyi.likeThis(id, scope)); }
+
+// ---------- Why each call was made, and what a correction teaches (lib/calls.ts, Paper Pa1Z) ----------
+
+/** Dismiss › Wrong call: what to call emails like this one. */
+export async function likeAction(loopId: string) { try { return await calls.likeLoop(loopId); } catch { return null; } }
+
+/** None of these refresh the page: triage moves on by itself, and the panel stays open on what it says. */
+const askSafe = async <T,>(f: () => Promise<T>) => {
+  try { return { ok: true as const, r: await f() }; } catch (e) { return { ok: false as const, error: plainError(e) }; }
+};
+/** Wrong call on something kept out: it's in the brief, and emails like it will be too. The panel refreshes the page when it closes. */
+export async function wrongCallAction(id: string) { return askSafe(() => calls.wrongCall(id)); }
+export async function wrongScopeAction(id: string, w: calls.Wrong, from: calls.Scope, to: calls.Scope) { return askSafe(() => calls.wrongScope(id, w, from, to)); }
+export async function undoWrongAction(id: string, w: calls.Wrong, scope: calls.Scope) { return askSafe(() => calls.undoWrong(id, w, scope)); }
+export async function bringThisAction(id: string) {
+  return askSafe(async () => {
+    const { loopId } = await calls.bringThis(id);
+    const { loadRow } = await import("@/lib/today");
+    const row = await loadRow(loopId);
+    if (!row) throw new Error("That one is gone");
+    return row;
+  });
+}
+export async function bringMoreAction(id: string) { return askSafe(() => calls.bringMore(id)); }
+export async function keepTheseAction(id: string) { return askSafe(() => calls.keepThese(id)); }
+export async function skipAskAction(id: string) { return askSafe(() => calls.skipAsk(id)); }
+export async function undoAskAction(id: string, lesson: string | null) { return askSafe(() => calls.undoAsk(id, lesson)); }
+export async function answerReadingAction(id: string, yes: boolean) { return askSafe(() => calls.answerReading(id, yes)); }
+export async function undoReadingAction(id: string, yes: boolean) { return askSafe(() => calls.undoReading(id, yes)); }
 
 /** Settings > Sorting: which system sorts the day (the Phase 2 kill switch). */
 export async function savePipeline(formData: FormData) {

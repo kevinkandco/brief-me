@@ -25,6 +25,8 @@ export type ItemKeyDetail = { id: string | null; k: ItemKey };
 // ---- Undo: the last thing done from a list registers how to take it back; Z runs it once.
 let undoFn: (() => void) | null = null;
 export function setUndo(fn: (() => void) | null) { undoFn = fn; }
+/** Take back the last thing, once. */
+export function runUndo() { const f = undoFn; undoFn = null; f?.(); }
 
 // ---- Selection (Sunsama's hover-or-select model)
 let selId: string | null = null;
@@ -202,7 +204,7 @@ export function Keys() {
         return;
       }
       if (lower === "z") {
-        if (undoFn) { e.preventDefault(); const f = undoFn; undoFn = null; f(); }
+        if (undoFn) { e.preventDefault(); runUndo(); }
         else say("Nothing to undo");
         return;
       }

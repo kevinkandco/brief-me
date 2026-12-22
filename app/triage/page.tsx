@@ -9,6 +9,7 @@ import { fmtTime } from "@/lib/away";
 import { sql, USER_ID } from "@/lib/db";
 import { ago, loadToday, plural } from "@/lib/today";
 import { focusRank } from "@/lib/focus";
+import { sideMusic } from "@/lib/spotify";
 import { asks as loadAsks } from "@/lib/calls";
 import { nextFocusInfo, loadFocusPrefs } from "@/lib/nextfocus";
 
@@ -34,8 +35,8 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
   const live = away?.live ? away.session : null;
   const canSend = !!(await gmailConnected().catch(() => null));
   // A few emails I wasn't sure about, asked after everything that needs you.
-  const [nfi, fprefs, asks] = await Promise.all([
-    nextFocusInfo().catch(() => null), loadFocusPrefs().catch(() => null),
+  const [nfi, fprefs, music, asks] = await Promise.all([
+    nextFocusInfo().catch(() => null), loadFocusPrefs().catch(() => null), sideMusic("triage", live?.mode ?? null),
     queue.length && !urgentOnly ? loadAsks().catch((e) => { console.error("asks", (e as Error).message); return []; }) : [],
   ]);
   const nf = nfi ? { ...nfi, files: !!fprefs?.task_tool } : null;
@@ -51,7 +52,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
 
       <div style={{ marginTop: 18 }}>
         {/* Always mounted: the page refreshes itself during triage, and an empty queue must not wipe the end card. */}
-        {<Rows keepMounted items={queue} focus={item} asks={asks} triage={queue.length + asks.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} nf={nf} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />}
+        {<Rows keepMounted items={queue} focus={item} asks={asks} triage={queue.length + asks.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} nf={nf} music={music} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />}
         <Calls calls={rowCalls} />
       </div>
 

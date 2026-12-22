@@ -215,23 +215,32 @@ export async function upNext(): Promise<ReadItem[]> {
 
 export async function readingPage() {
   const db = sql();
-  const [next, rest, always, profile, history] = await Promise.all([
+  const [next, rest, always, profile, history, out] = await Promise.all([
     upNext(),
     db<Row[]>`select ${db.unsafe(COLS)} from reading where user_id = ${USER_ID} and state = 'new' and received_at > now() - interval '7 days' order by received_at desc limit 80`.catch(() => []),
     alwaysList(), getProfile(),
-    db<{ sender: string; read: number; off: number }[]>`
-      select sender, count(*) filter (where state = 'done' or added_by = 'you')::int as read,
+    db<{ sender: string; read: number; added: number; off: number }[]>`
+      select sender,
+        -- Read means opened: ticking one off a list to clear it leaves progress where it was (markRead).
+        count(*) filter (where state = 'done' and progress >= 0.5)::int as read,
+        count(*) filter (where added_by = 'you')::int as added,
         count(*) filter (where state = 'hidden' and coalesce(words, 1000) >= ${MIN_WORDS})::int as off
       from reading where user_id = ${USER_ID} group by sender`.catch(() => []),
+    // "Keep out" is about Needs you. It also leaves their mail in the inbox, which isn't the same as wanting to read it.
+    db<{ who: string }[]>`
+      select unnest(array_append(aliases, key)) as who from knowledge
+      where user_id = ${USER_ID} and status = 'confirmed' and priority = 'keep_out'`.catch(() => []),
   ]);
+  const keptOut = new Set(out.map((o) => o.who.toLowerCase()));
   const keep = keepOf(profile);
   const past = new Map(history.map((h) => [h.sender, h]));
   const scored = rest.map(toItem).map((i) => {
     const h = past.get(i.sender);
-    const kept = keep.has(i.sender), read = (h?.read ?? 0) > 0;
+    const kept = keep.has(i.sender) && !keptOut.has(i.sender);
+    const read = h?.read ?? 0, added = h?.added ?? 0;
     const age = (Date.now() - Date.parse(i.at)) / 86_400_000;
-    const score = (kept ? 4 : 0) + Math.min(4, (h?.read ?? 0) * 2) - (h?.off ?? 0) * 3 + (PLATFORM.test(i.sender) ? 1 : 0) + (i.minutes && i.minutes >= 3 ? 1 : 0) - age * 0.4;
-    return { ...i, score, why: kept ? "you keep this one in your inbox" : read ? "you've read this one before" : whenCame(i.at) };
+    const score = (kept ? 4 : 0) + Math.min(4, Math.max(read, added) * 2) - (h?.off ?? 0) * 3 + (PLATFORM.test(i.sender) ? 1 : 0) + (i.minutes && i.minutes >= 3 ? 1 : 0) - age * 0.4;
+    return { ...i, score, why: kept ? "you keep this one in your inbox" : read ? "you've read this one before" : added ? "you've added this one before" : whenCame(i.at) };
   });
   // One per sender, and only what has been measured, so a suggestion always opens to something worth reading.
   const might: Suggested[] = [];
@@ -338,12 +347,12 @@ export async function finishRead(thread: string, done: boolean) {
 
 /** What a newsletter was before it was marked read from a list, so Undo puts it back exactly there. */
 export type WasRead = { state: "new" | "next"; by: ReadItem["by"]; position: number | null; progress: number | null; unread: string[] };
-/** The circle on a row: read, without opening it. Gmail follows; when it can't, it's still read here. */
+/** The circle on a row: read, without opening it, so progress stays put and it doesn't count as liking the sender. Gmail follows; when it can't, it's still read here. */
 export async function markRead(thread: string): Promise<{ was: WasRead; gmail: boolean }> {
   const db = sql();
   const [r] = await db<Row[]>`select ${db.unsafe(COLS)} from reading where user_id = ${USER_ID} and thread_id = ${thread}`;
   if (!r) throw new Error("That one is gone");
-  await db`update reading set state = 'done', done_at = now(), progress = 1 where user_id = ${USER_ID} and thread_id = ${thread}`;
+  await db`update reading set state = 'done', done_at = now() where user_id = ${USER_ID} and thread_id = ${thread}`;
   const s = await sitting();
   if (s.tasks.some((t) => t.key === READ + thread)) await (await import("./modes")).workingAlsoDone(READ + thread, null);
   const unread = await markThreadRead(thread, r.account).catch((e) => { console.error("reading gmail", (e as Error).message); return null; });

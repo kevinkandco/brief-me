@@ -139,7 +139,7 @@ function Quote({ it }: { it: RowItem }) {
  * A decision a Claude thread put to Kevin, with Claude's own options. For a thread in this project Kevin can
  * pick one here: it goes to the thread, in his words, at the next check-in. Nothing is chosen for him.
  */
-function Card({ it }: { it: RowItem }) {
+function Card({ it, onChosen }: { it: RowItem; onChosen?: (label: string) => void }) {
   const c = it.context?.card;
   const opts = (c?.options ?? []).filter((o) => o.label);
   const canPick = it.context?.where === "project" && !!it.context?.thread_id && opts.length > 0;
@@ -152,7 +152,10 @@ function Card({ it }: { it: RowItem }) {
   const choose = () => start(async () => {
     setErr(null);
     const r = await chooseCard(it.id, pick);
-    if (r.ok) setSent(("label" in r && r.label) || opts[pick]?.label || ""); else setErr(r.error ?? "Couldn't send that");
+    if (!r.ok) { setErr(r.error ?? "Couldn't send that"); return; }
+    const label = ("label" in r && r.label) || opts[pick]?.label || "";
+    setSent(label);
+    onChosen?.(label);
   });
   return (
     <figure className="quote card-ask">
@@ -182,6 +185,8 @@ function Card({ it }: { it: RowItem }) {
     </figure>
   );
 }
+/** Kevin already answered this decision card (in Brief Me): it's handled, nothing left to send. */
+const cardChosen = (it: RowItem) => !!it.context?.card_choice && it.context.card_choice_q === it.context?.card?.question;
 const clipLabel = (s: string) => (s.length > 28 ? s.slice(0, 27).replace(/\s+\S*$/, "") + "…" : s);
 
 /** Claude Code on the Mac is holding for Kevin (he's away). Allow once / Deny / a short note, carried over in seconds. */
@@ -997,7 +1002,7 @@ export function PanelEmail({ it }: { it: RowItem }) {
 export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf, keepMounted = false }: { keepMounted?: boolean; items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
-  const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
+  const [order, setOrder] = useState<string[]>(() => items.filter((i) => !cardChosen(i)).map((i) => i.id));
   // Skipped items Kevin chose to leave: out of this triage run, even when a refresh brings them back.
   const [left, setLeft] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<string[]>([]);
@@ -1137,6 +1142,12 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const [slackInfo, setSlackInfo] = useState<Record<string, { dm: boolean; channelName: string | null }>>({});
   const [mThreads, setMThreads] = useState<Record<string, MThread | null>>({});
   const [target, setTarget] = useState<{ id: string; to?: string; toAll?: string; cc?: string[] } | null>(null);
+  // Kevin picked one of Claude's choices in triage: that answers it. Let him see "you chose this" for a beat, then move on.
+  const chosen = (it: RowItem, label: string) => {
+    setTimeout(() => foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true }), 900);
+    setToast(`"${short(label)}" is on its way to Claude`);
+    setTimeout(() => setToast(null), 2600);
+  };
   const fire = (it: RowItem, to: string, all: boolean) => {
     if (sentOnce.current.has(it.id)) return;
     sentOnce.current.add(it.id);
@@ -1264,7 +1275,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const live = items.filter((i) => !gone[i.id]);
   // Things that arrive while triage is open (the page refreshes itself) join the end of the queue. Before this,
   // they counted in the progress bar but never got a card, so triage said "That's everything." with dashes left.
-  const ids = [...order, ...live.filter((i) => !order.includes(i.id) && !left.includes(i.id)).map((i) => i.id)];
+  const ids = [...order, ...live.filter((i) => !order.includes(i.id) && !left.includes(i.id) && !cardChosen(i)).map((i) => i.id)];
   const all = ids.filter((id) => !left.includes(id)).map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
   // Skipped items don't loop back. They wait at the end, and Kevin decides whether to go through them.
   const queue = all.filter((i) => !skipped.includes(i.id));
@@ -1394,7 +1405,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             )}
             <PanelEmail it={cur} />
             {cur.source === "missive" ? <MissiveConvo loopId={cur.id} onThread={(t) => setMThreads((m) => ({ ...m, [cur.id]: t }))} /> : null}
-            <Card it={cur} />
+            <Card it={cur} onChosen={(label) => chosen(cur, label)} />
             <MacAsk it={cur} />
             <Linked it={cur} />
             {macOnly(cur) ? <p className="why">On your Mac{cur.context?.cwd ? ` · ${cur.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}

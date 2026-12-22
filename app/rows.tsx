@@ -24,6 +24,8 @@ import { Markdown } from "./mdview";
 import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
 import "./taskhand.css";
 import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, draftNudge, moveBackAction, saveDraft, sendNow, triage } from "./actions";
+import { TriageMusic } from "./readmusic";
+import type { Now } from "@/lib/spotify";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
 import { PersonName } from "./person";
@@ -1029,7 +1031,7 @@ export function PanelEmail({ it, plain = false }: { it: RowItem; /** Over a pinn
   );
 }
 
-export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf, keepMounted = false }: { keepMounted?: boolean; items: RowItem[]; asks?: Ask[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
+export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf, music, keepMounted = false }: { keepMounted?: boolean; /** Triage's music line. Left out: it asks when triage opens. */ music?: Now | null; items: RowItem[]; asks?: Ask[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
   const [oneByOne, setTriage] = useState(!!startTriage && given.length > 0);
   // The questions are picked once, so a refresh can't add a fourth. They only show one by one, after what needs you.
@@ -1425,6 +1427,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
       // The last card is gone, but its answer can still be taken back.
       if (!cur) { if (e.key === "z" && !e.metaKey && !e.ctrlKey && !e.altKey) runUndo(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector(".tri-top .rdm-pop")) return; // picking music
       if (handoff || delegate) return; // a hand-off panel is open over the card; it has its own keys
       if (fwding === cur.id) { if (e.key === "Escape") closeForward(); return; } // writing a forward: no one-key actions
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -1550,7 +1553,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         <div className="tri-head">
           <div className="tri-top">
             <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done${leftOver.length ? ` · ${leftOver.length} skipped` : ""}`}</span>
-            <button className="tri-x" onClick={() => setTriage(false)}>Exit</button>
+            <span className="tri-r"><TriageMusic first={music} /><button className="tri-x" onClick={() => setTriage(false)}>Exit</button></span>
           </div>
           <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? (doneKinds[i] === "handed" ? "ring" : doneKinds[i] === "marked" ? "nf" : "on") : ""} />)}</div>
           {nfLine && gone[nfLine.id] ? <MarkedLine title={nfLine.title} label={nfLine.label} open={nfMenu} onChange={() => setNfMenu((v) => !v)} onUndo={() => unmarkIt(nfLine.id)} /> : null}

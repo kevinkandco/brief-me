@@ -5,13 +5,13 @@ import { musicAuto, musicDisconnect, musicSet } from "../actions";
 import { MusicPicker } from "../musicpick";
 import type { Choice, MusicKey } from "@/lib/spotify";
 
-const LABEL: Record<MusicKey, string> = { focus: "Focus", away: "Away", reading: "Reading" };
-const NONE: Record<MusicKey, string> = { focus: "No music", away: "No music", reading: "Same as Focus or Away" };
+const LABEL: Record<MusicKey, string> = { focus: "Focus", away: "Away", reading: "Reading", triage: "Triage" };
+const NONE: Record<MusicKey, string> = { focus: "No music", away: "No music", reading: "Same as Focus or Away", triage: "Same as Focus" };
 
 /** Settings > Music in modes: one line per mode with the current pick; Change opens the picker in place. */
-export function MusicSettings({ focus, away, reading, recent, auto }: { focus: Choice | null; away: Choice | null; reading: Choice | null; recent: Choice[]; auto: boolean }) {
+export function MusicSettings({ focus, away, reading, triage, recent, auto }: { focus: Choice | null; away: Choice | null; reading: Choice | null; triage: Choice | null; recent: Choice[]; auto: boolean }) {
   const [on, setOn] = useState(auto);
-  const [cur, setCur] = useState({ focus, away, reading });
+  const [cur, setCur] = useState({ focus, away, reading, triage });
   const [open, setOpen] = useState<MusicKey | null>(null);
   const [, start] = useTransition();
   const save = (k: MusicKey, c: Choice | null) => {
@@ -22,7 +22,7 @@ export function MusicSettings({ focus, away, reading, recent, auto }: { focus: C
   return (
     <div className="ms">
       <p className="fine">One tap to play. Pauses when you stop. Needs Spotify Premium, with Spotify open on one of your devices.</p>
-      {(["focus", "away", "reading"] as const).map((k) => {
+      {(["focus", "away", "reading", "triage"] as const).map((k) => {
         const c = cur[k];
         return (
           <div className="ms-mode" key={k}>

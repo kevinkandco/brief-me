@@ -6,7 +6,7 @@ import { READ, threadOfKey } from "@/lib/readkey";
 import { activeMode, getProfile } from "@/lib/db";
 import { untilLabelOf } from "@/lib/away";
 import { getWorking } from "@/lib/modes";
-import { readingMusic } from "@/lib/spotify";
+import { sideMusic } from "@/lib/spotify";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Reading · Brief Me" };
@@ -49,6 +49,6 @@ export default async function ReadOne({ params }: { params: Promise<{ thread: st
     <Reader key={thread} thread={thread} title={item.title} from={item.from} sender={issue ? item.sender : ""} at={a?.at ?? item.at} url={item.url}
       article={a && !a.thin ? { html: a.html, minutes: a.minutes } : null} original={a?.original ?? null} webUrl={a?.webUrl ?? item.webUrl}
       progress={item.state === "done" ? 0 : item.progress ?? 0} tasks={tasks} more={more} always={page.always.some((x) => x.sender === item.sender)}
-      live={inSitting} until={s.until} inBlock={inSitting && !!s.block} others={inSitting ? s.others : 0} aside={aside} mac={mac} music={await readingMusic(mode)} />
+      live={inSitting} until={s.until} inBlock={inSitting && !!s.block} others={inSitting ? s.others : 0} aside={aside} mac={mac} music={await sideMusic("reading", mode)} />
   );
 }

@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { Reader } from "./reader";
 import { fromNewsletter, getRead, loadArticle, readingPage, readTask, sitting, validThread, type ReadItem } from "@/lib/reading";
@@ -20,6 +21,10 @@ export default async function ReadOne({ params }: { params: Promise<{ thread: st
     loadArticle(item.thread, item.account, item.msgId, { subject: item.title, from: item.from }).catch((e) => { console.error("reader", (e as Error).message); return null; }),
     sitting(), readingPage(), fromNewsletter(item).catch(() => false), getProfile(), getWorking().catch(() => null),
   ]);
+
+  // Older builds of the Mac app don't name themselves: a WebKit view on a Mac with no "Safari" in it.
+  const ua = (await headers()).get("user-agent") ?? "";
+  const mac = /BriefMeMac/.test(ua) || (/Macintosh/.test(ua) && /AppleWebKit/.test(ua) && !/Safari\//.test(ua));
 
   // Reading on the side (Dec 22): opened from Away, or as a break from a Focus task. The mode, its timer and its tasks
   // stay as they are, and closing it goes back there.
@@ -44,6 +49,6 @@ export default async function ReadOne({ params }: { params: Promise<{ thread: st
     <Reader key={thread} thread={thread} title={item.title} from={item.from} sender={issue ? item.sender : ""} at={a?.at ?? item.at} url={item.url}
       article={a && !a.thin ? { html: a.html, minutes: a.minutes } : null} original={a?.original ?? null} webUrl={a?.webUrl ?? item.webUrl}
       progress={item.state === "done" ? 0 : item.progress ?? 0} tasks={tasks} more={more} always={page.always.some((x) => x.sender === item.sender)}
-      live={inSitting} until={s.until} inBlock={inSitting && !!s.block} others={inSitting ? s.others : 0} aside={aside} music={await readingMusic(mode)} />
+      live={inSitting} until={s.until} inBlock={inSitting && !!s.block} others={inSitting ? s.others : 0} aside={aside} mac={mac} music={await readingMusic(mode)} />
   );
 }

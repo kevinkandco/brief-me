@@ -7,6 +7,9 @@ import { alwaysAction, readStateAction, startReadingAction } from "../actions/re
 import { BlockMenu, type ListTask } from "../blockmenu";
 import { MarkRead, useMarkRead } from "../markread";
 import { readLater } from "../readlater";
+import { ItemPanel } from "../itempanel";
+import { AddButton, IssueLink, SearchField, SearchResults, SenderIssues, Wait, byDay, dayOf, searching, useAdds, useMore, type Who } from "../readmore";
+import type { Issue } from "@/lib/readmore";
 import type { Always, ReadItem, Suggested } from "@/lib/reading";
 import "../reading.css";
 
@@ -23,6 +26,10 @@ export function ReadingList({ next, might, rest, always, minutes, slot, booked, 
   const [err, setErr] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const mark = useMarkRead();
+  const adds = useAdds();
+  const [q, setQ] = useState("");
+  const [who, setWho] = useState<Who | null>(null);
+  const [pace, setPace] = useState<string | null>(null);
   useEffect(() => { if (!gone) return; const t = setTimeout(() => setGone(null), 6000); return () => clearTimeout(t); }, [gone]);
   // Whatever the server now says wins over what was hidden here while it caught up.
   useEffect(() => setOff([]), [next, might, rest]);
@@ -37,10 +44,21 @@ export function ReadingList({ next, might, rest, always, minutes, slot, booked, 
   // Just marked read: the row stays a moment with its circle filled, but it no longer counts.
   const picks = listed.filter((i) => !mark.read.has(i.thread));
   const isAlways = (i: ReadItem) => always.some((a) => a.sender === i.sender);
+  const by = (i: ReadItem | Issue) => i.sender ? <button type="button" className="rm-by" title={`More from ${i.from}`} onClick={() => { setPace(null); setWho({ sender: i.sender, name: i.from }); }}>{i.from}</button> : i.from;
+  // From the week or a search: + stays put and turns to Added, so a few in a row are easy.
+  const pick = (i: ReadItem | Issue, date = false) => (
+    <li key={i.thread} className={`rp-r rm-w${mark.read.has(i.thread) ? " read" : ""}`}>
+      {date ? null : <MarkRead item={i} mark={mark} />}
+      <span className="rp-t"><IssueLink i={i} adds={adds} className="rm-l"><b>{i.title}</b></IssueLink><span>{by(i)}{date ? ` · ${dayOf(i.at)}` : ""}</span></span>
+      <AddButton i={i} adds={adds} pill />
+      <span className="rp-n">{i.minutes ? `${i.minutes}m` : ""}</span>
+    </li>
+  );
+  const group = (h: string, rows: React.ReactNode[]) => <section key={h}><h2 className="rp-l">{h}</h2><ul>{rows}</ul></section>;
   const row = (i: ReadItem, sub: string, act: "remove" | "add") => (
-    <li key={i.thread} className={`rp-r${mark.read.has(i.thread) ? " read" : ""}`}>
+    <li key={i.thread} className={`rp-r rm-w${mark.read.has(i.thread) ? " read" : ""}`}>
       <MarkRead item={i} mark={mark} />
-      <Link className="rp-t" href={`/read/${i.thread}`}><b>{i.title}</b><span>{i.from} · {sub}</span></Link>
+      <span className="rp-t"><Link className="rm-l" href={`/read/${i.thread}`}><b>{i.title}</b></Link><span>{by(i)} · {sub}</span></span>
       {act === "remove"
         ? <button type="button" className="rp-x" aria-label={`Take ${i.title} off`} title="Take it off" onClick={() => remove(i, "new")}>×</button>
         : <button type="button" className="rp-add" aria-label={`Add ${i.title}`} onClick={() => add(i)}>+<span> Add</span></button>}
@@ -63,24 +81,37 @@ export function ReadingList({ next, might, rest, always, minutes, slot, booked, 
         ) : null}
       </header>
       {err ? <p className="bm-err">{err}</p> : null}
+      <SearchField value={q} onChange={setQ} />
+      {searching(q) ? <div className="rp-found"><SearchResults q={q} row={(i) => pick(i, true)} group={group} /></div> : <>
 
       {listed.length ? <><h2 className="rp-l">Up next</h2><ul>{listed.map((i) => row(i, i.progress && i.progress > 0.05 ? "you started it" : i.by === "always" || isAlways(i) ? "every issue comes here" : "you added it", "remove"))}</ul></> : null}
       {sugg.length ? <><h2 className="rp-l">You might like</h2><ul>{sugg.map((i) => row(i, i.why, "add"))}</ul></> : null}
       {!listed.length && !sugg.length && !others.length ? <p className="rp-none">No newsletters this week yet. When one comes in, it shows up here. You can also tap Read later on any email.</p> : null}
 
       <div className="rp-more">
-        {others.length ? <button type="button" aria-expanded={open === "rest"} onClick={() => setOpen(open === "rest" ? null : "rest")}>Everything else this week {open === "rest" ? "▴" : "›"}</button> : null}
+        {listed.length || sugg.length || others.length ? <button type="button" aria-expanded={open === "rest"} onClick={() => setOpen(open === "rest" ? null : "rest")}>Everything from this week {open === "rest" ? "▴" : "›"}</button> : null}
         {always.length ? <button type="button" aria-expanded={open === "always"} onClick={() => setOpen(open === "always" ? null : "always")}>Newsletters that always come here · {always.length} {open === "always" ? "▴" : "›"}</button> : null}
       </div>
-      {open === "rest" ? <><ul>{others.map((i) => row(i, i.why, "add"))}</ul><p className="rp-foot">What you don&apos;t pick drops off after 7 days.</p></> : null}
+      {open === "rest" ? <><Week row={(i) => pick(i)} group={group} /><p className="rp-foot">What you don&apos;t pick drops off after 7 days. What you add stays until you read it.</p></> : null}
       {open === "always" ? (
         <><ul>{always.map((a) => (
           <li key={a.sender} className="rp-r"><span className="rp-t"><b>{a.name}</b><span>{a.sender}</span></span>
             <button type="button" className="rp-add" disabled={pending} onClick={() => start(async () => { const r = await alwaysAction(a.sender, a.name, a.account, false); if (!r.ok) setErr(r.error); router.refresh(); })}>Stop</button></li>
         ))}</ul><p className="rp-foot">Every new issue comes here and never to Needs you.</p></>
       ) : null}
-      {mark.toast}
+      </>}
+      {who ? (
+        <ItemPanel onClose={() => setWho(null)} eyebrow="Newsletter" title={who.name} lede={pace} label={`Issues from ${who.name}`}>
+          <SenderIssues key={who.sender} who={who} adds={adds} look="panel" onPace={setPace} onAlways={() => router.refresh()} />
+        </ItemPanel>
+      ) : null}
+      {mark.toast ?? adds.toast}
       {gone && !mark.toast ? <div className="toast" role="status">Taken off<button type="button" className="toast-a rp-undo" onClick={undo}>Undo</button></div> : null}
     </div>
   );
+}
+
+function Week({ row, group }: { row: (i: ReadItem) => React.ReactNode; group: (h: string, rows: React.ReactNode[]) => React.ReactNode }) {
+  const { data, error, retry } = useMore<{ items: ReadItem[] }>("week");
+  return data ? <>{byDay(data.items).map((g) => group(g.day, g.items.map(row)))}</> : <Wait error={error} retry={retry} say="One moment…" />;
 }

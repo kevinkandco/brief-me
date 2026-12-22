@@ -1,3 +1,4 @@
+import { replyTarget } from "./noreply";
 import { sql, USER_ID } from "./db";
 import { getIntegration, saveIntegration, type Incoming } from "./realtime";
 import { messageText } from "./mailtext";
@@ -262,7 +263,15 @@ async function replyHeaders(acct: Acct, threadId: string) {
   const last = theirs[theirs.length - 1] ?? real[real.length - 1];
   if (!last) throw new Error("no message to reply to");
   const wroteTo = mine(last) ? addrs(head(last, "To")).filter((a) => bare(a) && bare(a) !== me) : [];
-  const toList = wroteTo.length ? wroteTo : addrs(head(last, "Reply-To") || head(last, "From"));
+  // A no-reply address is swapped for the real one the email gives, or left empty for Kevin to fill (lib/noreply.ts).
+  const person = (a: string) => ({ name: short(a) === bare(a) ? null : short(a), address: bare(a), as: a });
+  const target = wroteTo.length || mine(last) ? null : await replyTarget({
+    from: addrs(head(last, "From")).map(person), replyTo: addrs(head(last, "Reply-To")).map(person),
+    body: async () => (await fullMessage(acct, last.id)).html, own: [me],
+  });
+  const toList = target
+    ? target.to.map((p) => (p as { as?: string }).as ?? (p.name ? `${p.name.replace(/[<>",]/g, "")} <${p.address}>` : p.address!))
+    : wroteTo.length ? wroteTo : addrs(head(last, "Reply-To") || head(last, "From"));
   const seen = new Set([me, ...toList.map(bare)]);
   const ccList = [...addrs(head(last, "To")), ...addrs(head(last, "Cc"))].filter((a) => {
     const b = bare(a); if (!b || seen.has(b)) return false; seen.add(b); return true;
@@ -273,7 +282,7 @@ async function replyHeaders(acct: Acct, threadId: string) {
   // What the confirm step shows, and what the send checks against.
   const replyOnly = toList.join(", ");
   const replyAll = `${replyOnly}${ccList.length ? ` (cc ${ccList.map(short).join(", ")})` : ""}`;
-  return { g, toList, ccList, subject, msgId, refs, replyOnly, replyAll, ccNames: ccList.map(short), lastId: last.id, me };
+  return { g, toList, ccList, subject, msgId, refs, replyOnly, replyAll, ccNames: ccList.map(short), lastId: last.id, me, noReply: target?.noReply ?? null };
 }
 
 export { replyHeaders, addrs, bare, short };
@@ -363,7 +372,7 @@ export async function upsertReplyDraft(threadId: string, body: string, existingD
 /** Who a reply in this thread would go to, so the app can show it before Kevin confirms. */
 export async function replyRecipient(threadId: string, account?: string | null) {
   const h = await replyHeaders(await acctFor(account), threadId);
-  return { to: h.replyOnly, toAll: h.replyAll, cc: h.ccNames };
+  return { to: h.replyOnly, toAll: h.replyAll, cc: h.ccNames, noReply: h.noReply };
 }
 
 /** Send a Brief Me draft. Only ever called from Kevin's explicit, confirmed tap in the app. */

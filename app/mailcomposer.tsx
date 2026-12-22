@@ -6,6 +6,7 @@ import { PersonName } from "./person";
 import { laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
+import { noReplyLine } from "@/lib/noreply";
 import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
 import "./mailcomposer.css";
 
@@ -65,7 +66,7 @@ const ago = (iso: string | null) => {
   return d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(days > 300 ? { year: "numeric" } : {}) });
 };
 
-function People({ label, list, onChange, autoFocus }: { label: string; list: string[]; onChange: (l: string[]) => void; autoFocus?: boolean }) {
+function People({ label, list, onChange, autoFocus, spell }: { /** Show this address beside its name: it isn't the one the email came from. */ spell?: string | null; label: string; list: string[]; onChange: (l: string[]) => void; autoFocus?: boolean }) {
   const [v, setV] = useState("");
   const [bad, setBad] = useState(false);
   // People you've emailed, as you type (Paper Pa1H C).
@@ -109,7 +110,7 @@ function People({ label, list, onChange, autoFocus }: { label: string; list: str
       <span className="mc-l">{label}</span>
       <div className="mc-ppl">
         {list.map((p) => (
-          <span key={p} className="mc-p" title={bare(p)}><PersonName name={nameOf(p)} email={bare(p)} back="Back to email" /><button type="button" className="mc-px" aria-label={`Remove ${nameOf(p)}`} onClick={() => onChange(list.filter((x) => x !== p))}>×</button></span>
+          <span key={p} className="mc-p" title={bare(p)}><PersonName name={nameOf(p)} email={bare(p)} back="Back to email" />{spell && bare(p).toLowerCase() === spell && nameOf(p) !== bare(p) ? <small>{bare(p)}</small> : null}<button type="button" className="mc-px" aria-label={`Remove ${nameOf(p)}`} onClick={() => onChange(list.filter((x) => x !== p))}>×</button></span>
         ))}
         <span className="mc-ac">
           <input
@@ -389,6 +390,9 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
   const kept = ctx?.files.filter((f) => keep.includes(f.id)) ?? [];
   const fileNames = [...(mode === "forward" ? kept.map((f) => f.name) : []), ...files.map((f) => f.name)];
 
+  // A no-reply address, and what To holds instead (Paper Pa28).
+  const deadLine = mode === "forward" ? null : noReplyLine(ctx?.noReply, to);
+
   const people = (set: (l: string[]) => void) => (l: string[]) => { dirty.current = true; set(l); };
 
   return (
@@ -427,7 +431,8 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
       {!ctx && err ? <p className="mc-err" role="alert">{err}</p> : null}
       {ctx || forward ? (
         <>
-          <People label="To" list={to} onChange={people(setTo)} autoFocus={mode === "forward" && !to.length} />
+          <People label="To" list={to} onChange={people(setTo)} autoFocus={mode === "forward" && !to.length} spell={deadLine ? ctx?.noReply?.to : null} />
+          {deadLine ? <p className="mc-dead">{deadLine}</p> : null}
           <div className="mc-cc">
             <People label="Cc" list={cc} onChange={people(setCc)} />
             {!showBcc ? <button type="button" className="mc-bcc" onClick={() => setShowBcc(true)}>Bcc</button> : null}

@@ -100,7 +100,7 @@ export function buildMessage(m: {
   const alt = boundary("alt");
   const head = [
     ...(m.from ? [`From: ${fmtAddr(m.from)}`] : []),
-    `To: ${m.to.map(fmtAddr).join(", ")}`,
+    ...(m.to.length ? [`To: ${m.to.map(fmtAddr).join(", ")}`] : []),
     ...(m.cc?.length ? [`Cc: ${m.cc.map(fmtAddr).join(", ")}`] : []),
     ...(m.bcc?.length ? [`Bcc: ${m.bcc.map(fmtAddr).join(", ")}`] : []),
     `Subject: ${encWord(m.subject)}`,

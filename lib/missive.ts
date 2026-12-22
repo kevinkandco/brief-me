@@ -2,6 +2,7 @@ import { sql, USER_ID } from "./db";
 import { gmailAccounts } from "./gmail";
 import { getIntegration, saveIntegration, type Incoming } from "./realtime";
 import { htmlToText, safeHtml, tidy } from "./original";
+import { replyTarget, type NoReply } from "./noreply";
 import { effectFor, type MissiveEffect } from "./missiveeffect";
 export { effectFor, type MissiveEffect };
 
@@ -51,7 +52,7 @@ export type MConv = {
 };
 type MMsg = {
   id: string; subject?: string | null; preview?: string | null; body?: string | null; delivered_at?: number; created_at?: number;
-  from_field?: Field | null; to_fields?: Field[]; cc_fields?: Field[]; email_message_id?: string | null; author?: { id?: string } | null;
+  from_field?: Field | null; to_fields?: Field[]; cc_fields?: Field[]; reply_to_fields?: Field[] | null; email_message_id?: string | null; author?: { id?: string } | null;
   attachments?: MFile[];
 };
 export type MFile = { id: string; filename?: string | null; extension?: string | null; media_type?: string | null; sub_type?: string | null; size?: number | null; url?: string | null };
@@ -202,8 +203,11 @@ export type MEntry = {
 export type MThread = {
   ok: true; id: string; subject: string; where: string | null; url: string | null; assignees: { id: string; name: string }[];
   assignedToMe: boolean; closed: boolean; entries: MEntry[]; more: number;
-  /** Who a reply goes to by default: the latest email someone else sent. */
-  reply: { messageId: string; ref: string | null; to: Field[]; cc: Field[]; from: string | null; subject: string } | null;
+  /**
+   * Who a reply goes to by default: the latest email someone else sent. sender is who wrote it; to is empty when they
+   * wrote from an address that doesn't take replies and the email gives no other (lib/noreply.ts).
+   */
+  reply: { messageId: string; ref: string | null; sender: Field | null; noReply: NoReply | null; to: Field[]; cc: Field[]; from: string | null; subject: string } | null;
   /** The teammate who asked something last in a comment, when that's the newest thing. */
   askedBy: string | null;
   people: { id: string; name: string }[]; me: string | null;
@@ -250,9 +254,16 @@ export async function missiveThread(convId: string): Promise<MThread | { ok: fal
     cameTo = rcpt.find((f) => mineAddr.has(low(f.address)))?.address ?? null;
     // Missive only sends from one of your own addresses. Mail that came to a teammate's goes from your main one.
     const from = cameTo ?? (await myAddresses()).first;
-    const cc = rcpt.filter((f) => f.address && !mineAddr.has(low(f.address)) && low(f.address) !== low(lastIn.from_field?.address));
+    // The list may leave out Reply-To and the body; the message read in full has them.
+    const whole = body.get(lastIn.id) ?? await mapi<{ messages?: MMsg | MMsg[] }>(`messages/${lastIn.id}`).then((r) => (Array.isArray(r.messages) ? r.messages[0] : r.messages) ?? lastIn).catch(() => lastIn);
+    const { to, noReply } = await replyTarget({
+      from: lastIn.from_field ? [lastIn.from_field] : [], replyTo: whole.reply_to_fields ?? lastIn.reply_to_fields ?? [],
+      body: async () => whole.body, own: [...mineAddr],
+    });
+    const skip = new Set([low(lastIn.from_field?.address), ...to.map((f) => low(f.address))]);
+    const cc = rcpt.filter((f) => f.address && !mineAddr.has(low(f.address)) && !skip.has(low(f.address)));
     reply = {
-      messageId: lastIn.id, ref: lastIn.email_message_id ?? null, to: lastIn.from_field ? [lastIn.from_field] : [], cc, from,
+      messageId: lastIn.id, ref: lastIn.email_message_id ?? null, sender: lastIn.from_field ?? null, noReply, to, cc, from,
       subject: /^re:/i.test(subject) ? subject : `Re: ${subject}`,
     };
   }
@@ -306,6 +317,7 @@ export async function replyOn(loopId: string, input: { text: string; to: string[
   const t = await missiveThread(convId);
   if (!t.ok) throw new Error(t.error);
   if (!t.reply) throw new Error("There's no email here to reply to. Leave a comment instead.");
+  if (!input.to.length) throw new Error("Add who this goes to.");
   const { org } = await whoAmI();
   const field = (a: string) => ({ address: a.match(/<([^>]+)>/)?.[1] ?? a.trim() });
   await mapi("drafts", {

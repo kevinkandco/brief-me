@@ -13,7 +13,7 @@ import { MissiveConvo, MissiveFoot, ReplyBox as MissiveReply, type MissiveKept }
 import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
 import { foldAway, isLeaving } from "./motion";
-import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
+import { runUndo, selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { handoffHintsAction, setItemGoal, markNextFocusAction, retargetMarkAction, unmarkAction, reorderMarksAction, startFocusWithMarks } from "./actions";
 import { MarkedLine, NextFocusMenu, MarkedEnd, type MarkRow } from "./nextfocus";
 import type { NextFocusInfo } from "@/lib/nextfocus";
@@ -29,8 +29,14 @@ import { NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { resultWhere as resultPlace } from "@/lib/resultplace";
 import type { AgentResult } from "@/lib/result";
+import { isUnsorted, reasonLine } from "@/lib/callline";
+import type { Ask } from "@/lib/calls";
+import { AskCard, CallLine } from "./askcard";
+import { answerReadingAction, bringMoreAction, bringThisAction, keepTheseAction, likeAction, skipAskAction, undoAskAction, undoReadingAction } from "./actions";
 
 export type RowItem = {
+  /** A question in triage, not something that needs you: an email I wasn't sure about (lib/calls.ts). */
+  ask?: Ask;
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
   source_url: string | null; why: string | null; summary: string | null; draft_text: string | null; due: string | null; age: string;
   first?: string; last?: string;
@@ -238,6 +244,13 @@ export type RowCall = { id: string; type: string; summary: string; reason: strin
 const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", missive: "Missive", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex" };
 const TOOLS = ["notion", "linear", "asana", "github"];
 const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
+/** A question as a triage row, so it takes its turn like everything else. */
+const askRow = (a: Ask): RowItem => ({
+  id: `ask:${a.mail}`, ask: a, title: a.title, kind: "fyi", urgency: "later", counterparty: a.from, source: a.provider, source_url: a.url, why: null, summary: a.summary,
+  draft_text: null, due: null, age: agoShort(a.at), first: a.at, last: a.at, context: null,
+});
+const agoShort = (iso: string) => { const h = (Date.now() - new Date(iso).getTime()) / 3600_000; return h < 1 ? "just now" : h < 24 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`; };
+
 const prov = (it: RowItem) => {
   const base = [it.counterparty?.replace(/^(Claude|Codex): /, ""), SRC[it.source ?? ""] ?? it.source, it.note ?? it.age].filter(Boolean).join(" · ");
   if (!it.linked?.length) return base;
@@ -808,20 +821,27 @@ function HandOffMenu({ it, hint, onClaude, onPerson, onWaiting, onClose }: {
   );
 }
 
-/** Dismiss: clear just this one, teach a rule, or say it belongs to someone else. Only the rule ones teach. */
+/** Dismiss: clear just this one, say it was the wrong call (and what to follow instead), or say it belongs to someone else. */
 function DismissMenu({ it, onPick, onClose }: { it: RowItem; onPick: (action: "dismiss" | "not_important" | "not_mine", lesson?: string) => void; onClose: () => void }) {
   const from = it.counterparty?.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
-  const [rule, setRule] = useState(from ? `Skip ones like this from ${from}` : `Skip ones like "${it.title}"`);
+  const [rule, setRule] = useState(from ? `Keep out ones like this from ${from}` : `Keep out ones like "${it.title}"`);
+  // A better rule arrives a moment later ("Keep out full-time roles"), unless you've already started typing your own.
+  const typed = useRef(false);
+  useEffect(() => {
+    let on = true;
+    likeAction(it.id).then((l) => { if (on && l?.sure && !typed.current) setRule(`Keep out ${l.text}`); }).catch(() => null);
+    return () => { on = false; };
+  }, [it.id]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector("button")?.focus({ preventScroll: true }); ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, []);
   return (
     <div className="tri-pop tri-dismiss" ref={ref} role="menu" aria-label="Dismiss" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
-      <button role="menuitem" onClick={() => onPick("dismiss")}><span><b>Just this one</b><small>Clears it. Nothing changes about what I show you.</small></span></button>
+      <button role="menuitem" onClick={() => onPick("dismiss")}><span><b>Just this one</b><small>Clears it. The call was fine.</small></span></button>
       <div className="tri-rule">
-        <button role="menuitem" onClick={() => onPick("not_important", rule)}><span><b>Don&apos;t show me things like this</b><small>Clears it and saves this rule. Edit it if I got it wrong.</small></span></button>
-        <input value={rule} onChange={(e) => setRule(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") onPick("not_important", rule); }} aria-label="Rule" />
+        <button role="menuitem" onClick={() => onPick("not_important", rule)}><span><b>Wrong call</b><small>Clears it, and from now on I&apos;ll follow this:</small></span></button>
+        <input value={rule} onChange={(e) => { typed.current = true; setRule(e.target.value); }} onKeyDown={(e) => { if (e.key === "Enter") onPick("not_important", rule); }} aria-label="Rule" />
       </div>
-      <button role="menuitem" onClick={() => onPick("not_mine")}><span><b>Not mine</b><small>Someone else owns this. Clears it, and I&apos;ll learn who handles these.</small></span></button>
+      <button role="menuitem" onClick={() => onPick("not_mine")}><span><b>Not mine</b><small>Someone else owns this.</small></span></button>
     </div>
   );
 }
@@ -999,10 +1019,15 @@ export function PanelEmail({ it }: { it: RowItem }) {
   );
 }
 
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf, keepMounted = false }: { keepMounted?: boolean; items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
+export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf, keepMounted = false }: { keepMounted?: boolean; items: RowItem[]; asks?: Ask[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
-  const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
-  const [order, setOrder] = useState<string[]>(() => items.filter((i) => !cardChosen(i)).map((i) => i.id));
+  const [oneByOne, setTriage] = useState(!!startTriage && given.length > 0);
+  // The questions are picked once, so a refresh can't add a fourth. They only show one by one, after what needs you.
+  const [asked] = useState<RowItem[]>(() => (givenAsks ?? []).map(askRow));
+  // "Bring me these" turns a question into an item right away, before the page knows about it.
+  const [brought, setBrought] = useState<RowItem[]>([]);
+  const items = [...given, ...brought.filter((b) => !given.some((i) => i.id === b.id)), ...(oneByOne ? asked : [])];
+  const [order, setOrder] = useState<string[]>(() => given.filter((i) => !cardChosen(i)).map((i) => i.id));
   // Skipped items Kevin chose to leave: out of this triage run, even when a refresh brings them back.
   const [left, setLeft] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<string[]>([]);
@@ -1040,7 +1065,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       return (rest.find((i) => items.indexOf(i) > at) ?? null)?.id ?? null;
     });
     setMenu(null); setReplying(null);
-    const msg = action === "not_important" ? "Saved. I'll show you fewer like this."
+    const msg = action === "not_important" ? "Got it. I'll follow that from now on."
       : action === "not_mine" ? "Got it. Not yours."
       : action === "dismiss" ? "Cleared"
       : action === "snooze" ? `Back ${label ?? "later"}`
@@ -1054,6 +1079,38 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     });
     setToast(msg); setTimeout(() => setToast(null), teaches ? 4000 : 1600);
     start(async () => { await triage(it.id, action, snooze, lesson); });
+  };
+  /** Your answer to a question. The email stays out unless you wanted it; then its card carries on with the usual buttons. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const answer = (it: RowItem, how: "yes" | "no" | "skip") => {
+    const a = it.ask;
+    if (!a || asking || isLeaving(it.id)) return;
+    const back = () => setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+    const oops = (error: string) => { setToast(error); setTimeout(() => setToast(null), 3000); };
+    if (a.kind === "needs" && how === "yes") {
+      setUndo(null);
+      setAsking(it.id);
+      start(async () => {
+        const r = await bringThisAction(a.mail).catch(() => null);
+        setAsking(null);
+        if (!r?.ok) { oops(r?.error ?? "Couldn't do that. Try again in a minute."); return; }
+        setBrought((b) => [...b.filter((x) => x.id !== r.r.id), r.r]);
+        setOrder((o) => [r.r.id, ...o.filter((x) => x !== r.r.id)]);
+        setGone((g) => { const n: Record<string, string> = { ...g, [it.id]: "brought" }; delete n[r.r.id]; return n; });
+        setToast("Got it. I'll bring you emails like this one."); setTimeout(() => setToast(null), 4000);
+        await bringMoreAction(a.mail).catch(() => null);
+      });
+      return;
+    }
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: how === "skip" ? "skipped" : "answered" })));
+    if (how === "skip") { setUndo(null); start(async () => { await skipAskAction(a.mail); }); return; }
+    const yes = how === "yes";
+    const sent = a.kind === "read" ? answerReadingAction(a.mail, yes).then((r) => ({ ok: r.ok, lesson: null as string | null })) : keepTheseAction(a.mail).then((r) => ({ ok: r.ok, lesson: r.ok ? r.r.lesson : null }));
+    const res = sent.catch(() => ({ ok: false, lesson: null as string | null }));
+    res.then((r) => { if (!r.ok) { back(); oops("Couldn't save that. Try again in a minute."); } });
+    setUndo(() => { back(); setToast("Back in triage"); setTimeout(() => setToast(null), 1600); res.then((r) => (a.kind === "read" ? undoReadingAction(a.mail, yes) : undoAskAction(a.mail, r.lesson))).catch(() => null); });
+    setToast(a.kind === "read" ? (yes ? `Every issue of ${a.from} goes to Reading now.` : `Got it. ${a.from} stays out of Reading.`) : "Got it. I'll keep out emails like this one.");
+    setTimeout(() => setToast(null), 4000);
   };
   /** Done with an agent's result, or a reply sent to it: the row folds away and the panel moves on to the next item.
    *  Same as Focus results (Kevin, Dec 11): no grading, reply until it's right, then Done. Z undoes a Done. */
@@ -1282,9 +1339,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const leftOver = all.filter((i) => skipped.includes(i.id));
   const cur = queue[0];
   useEffect(() => { curId.current = cur?.id ?? null; });
-  const skip = () => { if (cur) { setSkipped((s) => [...s, cur.id]); setMenu(null); setReplying(null); } };
+  const skip = () => { if (cur?.ask) { answer(cur, "skip"); return; } if (cur) { setSkipped((s) => [...s, cur.id]); setMenu(null); setReplying(null); } };
 
-  const hintKey = oneByOne ? items.map((i) => i.id).join(",") : "";
+  const hintKey = oneByOne ? items.filter((i) => !i.ask).map((i) => i.id).join(",") : "";
   useEffect(() => {
     if (!hintKey) return;
     let on = true;
@@ -1295,14 +1352,24 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const toPerson = (it: RowItem, p?: HandoffHint["person"] | null) => { if (canPerson(it)) { setMenu(null); setDelegateTo(p ?? null); setDelegate(it.id); } };
 
   useEffect(() => {
-    if (!oneByOne || !cur) return;
+    if (!oneByOne) return;
     const onKey = (e: KeyboardEvent) => {
+      // The last card is gone, but its answer can still be taken back.
+      if (!cur) { if (e.key === "z" && !e.metaKey && !e.ctrlKey && !e.altKey) runUndo(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (handoff || delegate) return; // a hand-off panel is open over the card; it has its own keys
       if (fwding === cur.id) { if (e.key === "Escape") closeForward(); return; } // writing a forward: no one-key actions
       if (cur.source === "missive" && replying === cur.id) { if (e.key === "Escape") setReplying(null); return; } // same for a Missive reply
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT") { if (e.key === "Escape") { setReplying(null); setMenu(null); } return; }
+      if (e.key === "z" && !menu) { e.preventDefault(); runUndo(); return; }
+      if (cur.ask) {
+        if (e.key === "Escape") setTriage(false);
+        else if (e.key === "y") { e.preventDefault(); answer(cur, "yes"); }
+        else if (e.key === "n") { e.preventDefault(); answer(cur, "no"); }
+        else if (e.key === "s" || e.key === "ArrowRight" || e.key === "j") answer(cur, "skip");
+        return;
+      }
       if (e.key === "Escape") { if (menu) setMenu(null); else setTriage(false); }
       else if (e.key === "h") { e.preventDefault(); toggle(cur.id, "handoff"); }
       else if (e.key === "a" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toClaude(cur); }
@@ -1358,10 +1425,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   }, [oneByOne, panelIt, target?.id]);
 
   if (oneByOne) {
-    const doneN = Object.keys(gone).length;
+    const doneN = Object.values(gone).filter((g) => g !== "brought").length;
     // Count only what triage will actually show: what's decided plus what's still queued or skipped.
     const total = doneN + all.length;
-    const doneKinds = Object.values(gone);
+    const doneKinds = Object.values(gone).filter((g) => g !== "brought");
     const hint = cur ? hints[cur.id] : undefined;
     const fwd = !!cur && fwding === cur.id;
     const mailable = !!cur && canForward(cur, canSend);
@@ -1385,7 +1452,8 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               onPick={(target) => { setNfMenu(false); start(async () => { const r = await retargetMarkAction(nfLine.id, target); setNfLine((l) => (l ? { ...l, label: r.label } : l)); }); }} />
           ) : null}
         </div>
-        {cur ? (
+        {cur?.ask ? <AskCard key={cur.id} a={cur.ask} prov={prov(cur)} busy={asking === cur.id} onAnswer={(how) => answer(cur, how)} />
+        : cur ? (
           <div className="tri-card" key={cur.id}>
             <div className="prov">{prov(cur)}</div>
             <h2>{cur.title}</h2>
@@ -1400,7 +1468,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             ) : (
               <>
                 <Quote it={cur} />{cur.summary ? <p>{cur.summary}</p> : null}
-                {cur.why ? <p className="why">{cur.why}</p> : null}
+                <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />
               </>
             )}
             <PanelEmail it={cur} />
@@ -1500,7 +1568,9 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         {delegate ? createPortal(<DelegatePanel loopId={delegate} person={delegateTo} from={pos(delegate)} backLabel="Back to triage" onClose={() => { setDelegate(null); setDelegateTo(null); }}
           onSent={(to) => { const it = items.find((i) => i.id === delegate); if (it) handOff(it, fname(to), `sent ${clock(new Date().toISOString())}`, `Sent to ${fname(to)}. It's in Waiting on others.`); }} />, document.body) : null}
       {outToast}
-      {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
+      {toast ? <div className="toast" role="status">{toast}
+        {/follow that|Not yours|keep out emails|Reading/.test(toast) ? <button type="button" className="toast-a" onClick={() => runUndo()}>Undo</button> : null}
+        {/like this one/.test(toast) && !/keep out/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
       </div>
     );
   }
@@ -1715,7 +1785,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         );
       })}
       {outToast}
-      {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
+      {toast ? <div className="toast" role="status">{toast}{/follow that|Not yours|like this one/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
     </ul>
     {panelIt && !delegate ? renderPanel(panelIt) : null}
     {handoff ? createPortal(<HandoffPanel loopId={handoff} onClose={() => setHandoff(null)} onStarted={(m) => { setToast(m); setTimeout(() => setToast(null), 3200); router.refresh(); }} />, document.body) : null}

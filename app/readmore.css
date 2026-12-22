@@ -1,0 +1,136 @@
+/* More to read (Dec 22, Paper Pa20). --rm* are the page's colors by default; the Focus and Away card is always dark. */
+.rm-s,.rm-find,.rm-say,.rm-add,.rm-pill,.rm-p,.rm-by{--rmi:var(--ink);--rmm:var(--mute);--rml:var(--line);--rml2:var(--line2);--rmg:var(--green)}
+.lpk-card .rm-s,.lpk-card .rm-find,.lpk-card .rm-say,.lpk-card .rm-add,.lpk-card .rm-by{--rmi:rgba(255,255,255,.9);--rmm:rgba(255,255,255,.56);--rml:rgba(255,255,255,.1);--rml2:rgba(255,255,255,.22);--rmg:#7FD6AD}
+
+/* The whole row opens the issue; the sender's name and the buttons sit on top of it. */
+.rm-r,.rm-p,.rp-r.rm-w{position:relative}
+.rm-l{display:block;min-width:0;color:inherit;text-decoration:none}
+.rm-l::after{content:"";position:absolute;inset:0;border-radius:8px}
+.rm-l:focus-visible{outline:none}
+.rm-l:focus-visible::after{outline:2px solid var(--ring);outline-offset:-1px}
+.lpk-card .rm-l:focus-visible::after{outline-color:rgba(255,255,255,.5)}
+.rm-l[aria-busy=true]{opacity:.55}
+.rm-r .mr-c,.rm-r .rm-add,.rm-r .rm-x,.rm-w .mr-c,.rm-w button,.rm-p button,.rm-r .rm-by{z-index:1}
+button.rm-by,html[data-theme=dark] button.rm-by{all:unset;position:relative;box-sizing:border-box;display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;cursor:pointer;color:var(--rmm);text-decoration-thickness:1px;text-underline-offset:3px}
+button.rm-by::after{content:" ›";opacity:0}
+.rm-by:focus-visible{color:var(--rmi)!important;text-decoration:underline}
+@media (hover:hover){.rm-by:hover{color:var(--rmi)!important;text-decoration:underline}.rm-r:hover .rm-by::after,.rm-w:hover .rm-by::after,.rm-by:hover::after{opacity:1}}
+@media (hover:none){button.rm-by::after{opacity:.7}}
+
+/* + and Added */
+button.rm-add,html[data-theme=dark] button.rm-add{all:unset;box-sizing:border-box;position:relative;flex:none;display:flex;align-items:center;gap:10px;cursor:pointer;color:var(--rmi);font-size:12px;line-height:16px}
+button.rm-add::before{content:"";position:absolute;inset:-10px -8px}
+.rm-add i{display:grid;place-items:center;box-sizing:border-box;width:22px;height:22px;border-radius:50%;border:1px solid var(--rml2);transition:background .15s,border-color .15s}
+.rm-add.on{color:var(--rmg)!important}
+.rm-add.on i{border-color:transparent}
+.rm-add:focus-visible i{outline:2px solid rgba(255,255,255,.5);outline-offset:2px}
+@media (hover:hover){.rm-add:not(.on):hover i{background:#206C6B;border-color:#3FA89A;color:#fff}}
+.rm-r:has(.rm-add.on span) small{display:none}
+.rm-r.read .rm-add,.rm-r.read .rm-x{visibility:hidden}
+button.rm-x,html[data-theme=dark] button.rm-x{all:unset;position:relative;flex:none;width:22px;height:22px;display:grid;place-items:center;cursor:pointer;font-size:14px;line-height:1;color:rgba(255,255,255,.45)}
+button.rm-x::before{content:"";position:absolute;inset:-10px -8px}
+.rm-x:hover,.rm-x:focus-visible{color:#fff}
+button.rm-pill,html[data-theme=dark] button.rm-pill{all:unset;box-sizing:border-box;position:relative;flex:none;min-width:60px;height:26px;padding:0 11px;border-radius:99px;border:1px solid var(--rml2);font-size:12.5px;line-height:24px;font-weight:500;text-align:center;cursor:pointer;color:var(--rmi)}
+button.rm-pill::before{content:"";position:absolute;inset:-9px -6px}
+button.rm-pill.on,html[data-theme=dark] button.rm-pill.on{border-color:transparent;color:var(--rmg)}
+button.rm-pill:disabled{cursor:default}
+.rm-pill:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+@media (hover:hover){button.rm-pill:not(.on):hover{border-color:var(--rmm)!important}}
+
+/* The field */
+.rm-find{display:flex;align-items:center;gap:14px}
+.rm-field{flex:1;min-width:0;display:flex;align-items:center;gap:10px;box-sizing:border-box;height:42px;padding:0 14px;border-radius:12px;border:1px solid var(--rml2);color:var(--rmm);cursor:text}
+.rm-field:focus-within{border-color:#3FA89A}
+.rm-field svg{flex:none}
+.rm-field input[type=text]{all:unset;flex:1;min-width:0;font-size:14px;line-height:20px;color:var(--rmi)}
+.rm-field input::placeholder{color:var(--rmm);opacity:1}
+button.rm-clear,button.rm-cancel,html[data-theme=dark] button.rm-clear,html[data-theme=dark] button.rm-cancel{all:unset;flex:none;cursor:pointer;color:var(--rmm);font-size:16px;line-height:20px;padding:4px}
+button.rm-cancel,html[data-theme=dark] button.rm-cancel{display:none;font-size:14px;padding:8px 0}
+.rm-clear:hover{color:var(--rmi)!important}
+.lpk-card .rm-field{height:34px;padding:0 12px;border-radius:10px;border-color:rgba(255,255,255,.12);background:rgba(255,255,255,.03)}
+.lpk-card .rm-field:focus-within{border-color:#3FA89A}
+.lpk-card .rm-field input[type=text]{font-size:13px;line-height:18px}
+
+/* One sender */
+.rm-say{margin:0;font-size:13px;line-height:19px;color:var(--rmm)}
+.rm-say button,html[data-theme=dark] .rm-say button{all:unset;cursor:pointer;color:var(--rmi);text-decoration:underline;text-underline-offset:3px}
+.rm-s{display:flex;flex-direction:column}
+.rm-s.in-card{gap:14px}
+.rm-s.in-panel{gap:24px}
+.rm-always{display:flex;align-items:center;justify-content:space-between;gap:16px;font-size:14px;line-height:20px;color:var(--rmi)}
+.rm-s.in-card .rm-always{font-size:13px;line-height:18px}
+.rm-s.in-panel .rm-always{padding:14px 0;border-top:1px solid var(--rml);border-bottom:1px solid var(--rml)}
+button.rm-sw,html[data-theme=dark] button.rm-sw{all:unset;box-sizing:border-box;position:relative;flex:none;width:36px;height:20px;border-radius:99px;background:var(--rml2);cursor:pointer;transition:background .18s}
+button.rm-sw::before{content:"";position:absolute;inset:-12px}
+.rm-sw i{position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform .18s}
+button.rm-sw[aria-checked=true],html[data-theme=dark] button.rm-sw[aria-checked=true]{background:#206C6B}
+.rm-sw[aria-checked=true] i{transform:translateX(16px)}
+.rm-sw:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.rm-g ul{list-style:none;margin:0;padding:0}
+.rm-h{margin:0 0 4px;font:400 11px/16px var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--rmm)}
+.rm-p{display:flex;align-items:center;gap:16px;padding:10px 0;border-bottom:1px solid var(--rml)}
+.rm-pt{flex:1;min-width:0}
+.rm-pt b,.rm-pt>span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rm-pt b{font-size:14px;line-height:19px;font-weight:500;color:var(--rmi)}
+.rm-pt>span{font-size:12.5px;line-height:17px;color:var(--rmm)}
+@media (hover:hover){.rm-p .rm-l:hover b,.rm-w .rm-l:hover b{text-decoration:underline;text-decoration-color:var(--faint);text-decoration-thickness:1px;text-underline-offset:3px}}
+button.rm-older,html[data-theme=dark] button.rm-older{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:6px;cursor:pointer;font-size:14px;line-height:20px;color:var(--rmi)}
+.rm-s.in-panel .rm-older{align-self:flex-start}
+.rm-s.in-card .rm-older{justify-content:space-between;padding-top:14px;border-top:1px solid var(--rml);font-size:13px;line-height:18px}
+.rm-older:disabled{opacity:.55;cursor:default}
+.rm-older:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:4px}
+
+/* The card in Focus and Away. Anchored at its top, so moving between lists never shifts what you're about to tap. */
+.lpk-card.rdc{width:372px;top:calc(50% - min(39vh,306px));max-height:min(78vh,612px);gap:14px}
+.lpk-card.rdc.deep{height:min(78vh,612px)}
+.lpk-card.rdc .lpk-body{flex:0 1 auto;gap:14px}
+.lpk-card.rdc.deep .lpk-body{flex:1;margin-bottom:-4px;padding-bottom:14px;mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
+.rdc .rm-r{padding-top:6px;padding-bottom:6px}
+.rdc .rdk-t span:has(.rm-by){font-size:11.5px;line-height:16px}
+button.rm-back,html[data-theme=dark] button.rm-back{all:unset;cursor:pointer;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:18px;font-weight:600;color:#fff}
+.rm-back:focus-visible,.rm-wk:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:3px;border-radius:4px}
+button.rm-wk,html[data-theme=dark] button.rm-wk{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;cursor:pointer;padding-top:14px;border-top:1px solid rgba(255,255,255,.1);font-size:13px;line-height:18px;color:rgba(255,255,255,.9)}
+.rm-wk:hover{color:#fff!important}
+.rdc .lpk-note{padding-top:0;border:0}
+.rdc .rm-only{font-size:11.5px;line-height:16px;padding-top:4px}
+
+@media (max-width:760px),(hover:none){
+  .lpk-card.rdc{width:100%;top:auto;max-height:82vh;max-height:82dvh;padding:18px 22px calc(18px + env(safe-area-inset-bottom))}
+  .lpk-card.rdc.deep{height:82vh;height:82dvh}
+  button.rm-cancel,html[data-theme=dark] button.rm-cancel{display:block}
+  .rm-clear{display:none!important}
+  .rm-field,.lpk-card .rm-field{height:42px;border-radius:12px}
+  /* 16px, or the phone zooms in when you tap the field. */
+  .rm-field input[type=text],.lpk-card .rm-field input[type=text]{font-size:16px;line-height:22px}
+  .rdc .rm-r{padding-top:9px;padding-bottom:9px}
+  .rdc .rdk-t span:has(.rm-by){font-size:12.5px;line-height:18px}
+  .rm-add i{width:32px;height:32px}
+  .rm-add.on i{width:18px}
+  button.rm-add{font-size:13px}
+  button.rm-x,html[data-theme=dark] button.rm-x{width:32px;height:32px;font-size:17px}
+  .rm-s.in-card .rm-always,.rm-s.in-card .rm-older,button.rm-wk,html[data-theme=dark] button.rm-wk{font-size:15px;line-height:21px}
+  button.rm-back,html[data-theme=dark] button.rm-back{font-size:16px;line-height:22px}
+}
+
+/* The end of a newsletter: more from whoever wrote it. */
+.rd-more{border-top:1px solid var(--line);padding:30px 0 40px}
+.rd-mh{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-bottom:8px}
+.rd-mh h2{margin:0;font-size:21px;line-height:28px;font-weight:700;letter-spacing:-.02em;min-width:0;overflow-wrap:break-word}
+.rd-more ul{list-style:none;margin:0;padding:0}
+.rd-more .rm-p{padding:11px 0}
+.rd-more .rm-pt{display:flex;align-items:baseline;gap:18px}
+.rd-more .rm-l{flex:1}
+.rd-more .rm-pt b{font-size:15px;line-height:22px}
+.rd-more .rm-pt>span{flex:none;font-size:13px}
+.rd-more .rd-mb,html[data-theme=dark] .rd-more .rd-mb{all:unset;flex:none;cursor:pointer;font-size:13px;line-height:19px;color:var(--mute)}
+.rd-more .rd-mb:hover{color:var(--ink)}
+.rd-more .rd-mb:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:4px}
+.rd-more .rd-mb.a{display:inline-block;margin-top:16px;text-decoration:underline;text-decoration-color:var(--faint);text-underline-offset:4px}
+@media (max-width:760px){.rd-more .rm-pt{display:block}}
+
+/* The Reading page */
+.rp .rm-find{margin-top:24px}
+.rp-found{display:flow-root}
+.rp-found>.rm-say{margin-top:26px}
+.rm-w .rp-t>span{line-height:19px}
+@media (hover:hover){.rm-w .rm-by::after{content:none!important}}

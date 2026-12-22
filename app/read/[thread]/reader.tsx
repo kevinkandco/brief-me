@@ -7,6 +7,8 @@ import { alwaysAction, forwardReadAction, moveOnAction, progressAction, readingO
 import { EmailFrame, ItemPanel } from "../../itempanel";
 import { MailComposer } from "../../mailcomposer";
 import { useNow } from "../../live";
+import { AddButton, IssueLink, SenderIssues, dayOf, useAdds, useMore, type Adds, type Who } from "../../readmore";
+import type { Issue } from "@/lib/readmore";
 import "../../reading.css";
 
 /**
@@ -42,6 +44,10 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   const [note, setNote] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isAlways, setAlways] = useState(always);
+  const [all, setAll] = useState(false);
+  const [pace, setPace] = useState<string | null>(null);
+  // In a sitting, what you add joins it, so it comes up next.
+  const adds = useAdds(live ? (t) => readingOnAction(t, true) : undefined);
   const bar = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLElement>(null);
   const at01 = useRef(progress);
@@ -104,7 +110,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   const open = (t: string, add = false) => start(async () => { if (add && live) await readingOnAction(t, true); if (!add || over) router.push(`/read/${t}`); else { if (!live) await readStateAction(t, "next"); router.refresh(); say(live ? "Added to this sitting" : "Added to Up next"); } });
   const end = () => { if (!live) { start(async () => { await progressAction(thread, at01.current).catch(() => null); router.push(out); }); return; } start(async () => { await progressAction(thread, at01.current).catch(() => null); const f = new FormData(); f.set("mode", ""); await setMode(f); }); };
 
-  const busy = fwd !== null || note !== null;
+  const busy = fwd !== null || note !== null || all;
   // Before the app's own keys, so E and L mean this newsletter here.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -198,13 +204,16 @@ export function Reader({ thread, title, from, sender, at, url, article, original
               {webUrl ? <a href={webUrl} target="_blank" rel="noreferrer">Open on the web</a> : url ? <a href={url} target="_blank" rel="noreferrer">Open in Gmail</a> : null}
               <button type="button" onClick={() => start(async () => { const r = await forwardReadAction(thread); if (r.ok) setFwd(r.loop); else say(r.error); })}>Forward</button>
               <button type="button" onClick={() => setNote("")}>Save a note</button>
-              {isAlways || !sender ? null : <button type="button" onClick={() => start(async () => { const r = await alwaysAction(sender, from, null, true); if (r.ok) { setAlways(true); say(`Every issue from ${from} comes here now`); } else say(r.error); })}>Always bring me {from}</button>}
             </div>
             {note !== null ? (
               <form className="rd-note" onSubmit={(e) => { e.preventDefault(); const v = note.trim(); if (!v) return setNote(null); start(async () => { const r = await noteAction({ text: `${v} (from “${title}”, ${from})`, via: aside && !pause ? "away" : "focus", at: null, line: null }); setNote(null); say(r.ok ? "Saved. It'll be on home when you're back." : "Couldn't save that. Try again."); }); }}>
                 <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setNote(null); } }} placeholder="What do you want to remember?" aria-label="Note" />
                 <button type="submit" className="rd-pill s" disabled={pending}>Save</button>
               </form>
+            ) : null}
+            {sender ? (
+              <MoreFrom who={{ sender, name: from }} thread={thread} adds={adds} fixed={live} onAll={() => setAll(true)}
+                always={isAlways ? null : () => start(async () => { const r = await alwaysAction(sender, from, null, true); if (r.ok) { setAlways(true); say(`Every issue from ${from} comes here now`); } else say(r.error); })} />
             ) : null}
             {pause ? (
               <div className="rd-next">
@@ -226,7 +235,39 @@ export function Reader({ thread, title, from, sender, at, url, article, original
         </>
       )}
       {fwd ? <ItemPanel onClose={() => setFwd(null)} eyebrow="Forward" title={title} footer={<MailComposer loopId={fwd} forward draft={null} canWrite={false} onClose={() => setFwd(null)} onSent={(m) => { setFwd(null); say(m); }} />} /> : null}
+      {all ? (
+        <ItemPanel onClose={() => setAll(false)} eyebrow="Newsletter" title={from} lede={pace} label={`Issues from ${from}`}>
+          <SenderIssues who={{ sender, name: from }} adds={adds} look="panel" fixed={live} onPace={setPace} onAlways={setAlways} />
+        </ItemPanel>
+      ) : null}
+      {adds.toast}
       {toast ? <div className="toast rd-toast" role="status">{toast}</div> : null}
     </main>
+  );
+}
+
+/** A few more from whoever wrote this one. Looked up as you get near the end, so it never slows down opening one. */
+function MoreFrom({ who, thread, adds, fixed, onAll, always }: { who: Who; thread: string; adds: Adds; fixed: boolean; onAll: () => void; always: (() => void) | null }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    if (!box.current || near) return;
+    const o = new IntersectionObserver((e) => { if (e.some((x) => x.isIntersecting)) setNear(true); }, { rootMargin: "900px 0px" });
+    o.observe(box.current);
+    return () => o.disconnect();
+  }, [near]);
+  const { data } = useMore<{ items: Issue[] }>(near ? `from=${encodeURIComponent(who.sender)}&n=4` : null);
+  const items = (data?.items ?? []).filter((i) => i.thread !== thread).slice(0, 3);
+  return (
+    <div className="rd-more" ref={box}>
+      <div className="rd-mh"><h2>More from {who.name}</h2><button type="button" className="rd-mb" onClick={onAll}>All issues ›</button></div>
+      <ul>{items.map((i) => (
+        <li key={i.thread} className="rm-p">
+          <span className="rm-pt"><IssueLink i={i} adds={adds} className="rm-l"><b>{i.title}</b></IssueLink><span>{[dayOf(i.at), i.minutes ? `${i.minutes} min` : null, i.state === "done" ? "Read" : null].filter(Boolean).join(" · ")}</span></span>
+          <AddButton i={i} adds={adds} pill fixed={fixed} />
+        </li>
+      ))}</ul>
+      {always ? <button type="button" className="rd-mb a" onClick={always}>Always add new issues from {who.name}</button> : null}
+    </div>
   );
 }

@@ -8,7 +8,7 @@ import { HandLink, claudeState, type BlockRow } from "./focusblock";
 import type { PickT } from "./focuspick";
 import type { TaskHand } from "@/lib/taskhand";
 import type { ClaudeNow } from "@/lib/claudeline";
-import { ReadRows, hasReading } from "./readpeek";
+import { ReadBack, ReadRows, hasReading, useReadNav } from "./readpeek";
 import type { ModeReading } from "@/lib/reading";
 import "./listpeek.css";
 
@@ -119,6 +119,9 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
   useEffect(() => { if (readAsk) setFilter("reading"); }, [readAsk]);
   useEffect(() => { if (on) return; const t = setTimeout(() => setFilter((f) => (f === "reading" ? "all" : f)), 300); return () => clearTimeout(t); }, [on]);
 
+  const books = filter === "reading" && !!reading;
+  const nav = useReadNav(on && books, () => setOpen(true));
+
   // L opens and closes the list; Esc closes it. Not while typing.
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -160,7 +163,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
       <button type="button" className="lpk-trig" aria-label="Your list (L)" aria-expanded={on} onClick={() => { setOpen(!open); setHover(false); }}>
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d={on ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
-      <div className="lpk-card" role="dialog" aria-label="Your list">
+      <div className={`lpk-card${books ? ` rdc${nav.deep ? " deep" : ""}` : ""}`} role="dialog" aria-label="Your list">
         <div className="lpk-head">
           <span className="lpk-eb">{filter === "reading" ? "Reading" : filter === "claude" ? "Claude · today" : `Today · ${count}`}</span>
           <span className="lpk-f">
@@ -172,8 +175,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
             <button type="button" className="lpk-x" aria-label="Close (Esc)" onClick={() => { setOpen(false); setHover(false); }}>×</button>
           </span>
         </div>
-        <div className="lpk-body">
-          {filter === "reading" && reading ? <ReadRows reading={reading} /> : null}
+        {books ? <>{nav.title ? <ReadBack nav={nav} /> : null}<ReadRows reading={reading} nav={nav} /></> : <div className="lpk-body">
           {show("yours") && rows.length > 1 && mineOpen.length ? [mineOpen.filter((r) => r.task.marked), mineOpen.filter((r) => !r.task.marked)].map((grp, gi) => grp.length ? (
             <div className="lpk-g" key={gi}>
               <div className={`lpk-h set${gi === 0 ? " nf" : ""}`}>{gi === 0 ? "From triage" : block ? "In this block" : "You picked"} · {grp.length}</div>
@@ -246,8 +248,8 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
               ) : null}
             </div>
           ) : null}
-        </div>
-        {filter === "reading" ? <p className="lpk-note">Your task and the timer stay where they are.</p> : null}
+        </div>}
+        {books && nav.view.at === "home" && !nav.deep ? <p className="lpk-note">Your task and the timer stay where they are.</p> : null}
         {filter !== "claude" && filter !== "reading" ? (
           <div className="lpk-foot">
             {/* Always here, outside the scroll: type a task and it joins what you're working on now. */}

@@ -14,7 +14,7 @@ import "../../reading.css";
 /**
  * The reader (Dec 21): one newsletter, one column, nothing to click away to. In a reading block or after Start
  * reading it runs inside Focus, so pings are held the same way. E is done, L keeps it for later; the end of one
- * leads to the next. The list of this sitting sits behind the left edge.
+ * leads to the next. What's next floats in from the right edge, like the calendar in Focus.
  */
 
 type T = { thread: string; title: string; from: string; minutes: number | null };
@@ -56,6 +56,9 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   const i = tasks.findIndex((t) => t.thread === thread);
   const left = [...tasks.slice(i + 1), ...tasks.slice(0, Math.max(0, i))].filter((t) => !t.done && t.thread !== thread);
   const next = left[0] ?? null;
+  // What floats on the right: the next one, then everything else you picked.
+  const rest = tasks.filter((t) => t.thread !== thread && t.thread !== next?.thread);
+  const hasSide = !over && (!!next || rest.length > 0 || more.length > 0);
 
   useEffect(() => {
     setMounted(true);
@@ -172,14 +175,29 @@ export function Reader({ thread, title, from, sender, at, url, article, original
         </div>
       </header>
 
-      <div className={`rd-side${list ? " open" : ""}`}>
-        <button type="button" className="rd-edge" aria-label="This sitting" onClick={() => setList(!list)}>›</button>
-        <div className="rd-peek">
-          <div className="rd-ph"><span className="rd-eye">{live ? "This sitting" : "Up next"} · {tasks.length}</span><button type="button" aria-label="Close" onClick={() => setList(false)}>×</button></div>
-          {tasks.map((t) => row(t))}
-          {more.length ? <><div className="rd-eye rd-ph2">If you want more</div>{more.map((t) => row(t, true))}</> : null}
+      {hasSide ? (
+        <div className={`rd-side${list ? " open" : ""}`}>
+          <div className="rd-cards">
+            {next ? (
+              <div className="rd-card">
+                <div className="rd-ct"><span>Next</span>{next.minutes ? <b>{next.minutes} min</b> : null}</div>
+                <p className="rd-cn">{next.title}</p>
+                {next.from ? <p className="rd-cf">{next.from}</p> : null}
+                <button type="button" className="rd-cgo" disabled={pending} onClick={() => open(next.thread)}>Read now</button>
+              </div>
+            ) : null}
+            {rest.length || more.length ? (
+              <div className="rd-card">
+                {rest.length ? <><div className="rd-ct"><span>{live ? "Also in this sitting" : next ? "After that" : "Up next"}</span></div>{rest.map((t) => row(t))}</> : null}
+                {more.length ? <><div className="rd-ct"><span>If you want more</span></div>{more.map((t) => row(t, true))}</> : null}
+              </div>
+            ) : null}
+          </div>
+          <button type="button" className="rd-edge" aria-label="What's next" aria-expanded={list} onClick={() => setList(!list)}>
+            <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
         </div>
-      </div>
+      ) : null}
       {list ? <div className="rd-scrim" onClick={() => setList(false)} aria-hidden /> : null}
 
       {over ? (

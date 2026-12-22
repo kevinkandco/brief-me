@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { setMode } from "./actions";
-import { BackButton } from "./back";
+import { BackButton, CATCH_UP } from "./back";
 import { useNow } from "./live";
 
 const LABEL: Record<string, string> = { focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" };
 const BACK: Record<string, string> = { focus: "Back to focus", away: "Back to away", offline: "Back to offline", vacation: "Back to vacation" };
-const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online", vacation: "End vacation" };
+const END: Record<string, string> = { focus: "End focus", away: CATCH_UP, offline: CATCH_UP, vacation: CATCH_UP };
 const STILL: Record<string, string> = { focus: "Still focusing?", away: "Still away?", offline: "Still offline?", vacation: "Still on vacation?" };
 const NUDGE_AFTER = 120_000;
 
@@ -45,7 +45,7 @@ export function ModeBar({ mode, until, untilLabel, nudge }: { mode: string; unti
             <p className="pk-sub">You&apos;ve been in the app for a couple of minutes. Head back, or end {mode === "focus" ? "focus" : "it"} so I know you&apos;re around.</p>
             <div className="pk-btns">
               <Link className="pk-back" href="/">{BACK[mode] ?? "Back"}</Link>
-              <form action={setMode}><input type="hidden" name="mode" value="" /><input type="hidden" name="then" value="brief" /><span className="pk-leave"><BackButton label={END[mode] ?? "I'm back"} /></span></form>
+              <form action={setMode}><input type="hidden" name="mode" value="" /><input type="hidden" name="then" value="brief" /><span className="pk-leave"><BackButton label={END[mode] ?? CATCH_UP} /></span></form>
             </div>
           </div>
         </div>

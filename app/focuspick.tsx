@@ -9,11 +9,12 @@ import { ListPeek, PickedChips } from "./listpeek";
 import { ClaudeInPlace } from "./claudenow";
 import { FocusContext } from "./focusctx";
 import type { ClaudeNow } from "@/lib/claudeline";
+import type { ModeReading } from "@/lib/reading";
 
 export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean; /** Marked for this focus in triage (Paper Pb1U): it leads, and isn't one of your picks. */ marked?: boolean };
 export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string } | null;
 
-const Hidden = ({ p }: { p: PickT }) => (
+export const Hidden = ({ p }: { p: PickT }) => (
   <>
     <input type="hidden" name="title" value={p.title} />
     <input type="hidden" name="key" value={p.key} />
@@ -41,7 +42,7 @@ const Check = () => (
  * today's list. No start button: whatever is showing is what you're on. "Your list" (or L) opens the whole list on
  * the left (Paper Pa1Q); the chips under the title are the set you picked for this stretch, + Add brings in more.
  */
-export function FocusTask({ picks, rest, working, owns = [], checked = null, hands = {}, block = null, cnow = null, until = null }: { picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null; hands?: Record<string, TaskHand>; block?: BlockT | null; cnow?: ClaudeNow | null; until?: string | null }) {
+export function FocusTask({ picks, rest, working, owns = [], checked = null, hands = {}, block = null, cnow = null, until = null, reading = null, readAsk = 0 }: { reading?: ModeReading | null; /** Goes up each time "Read something" is asked for. */ readAsk?: number; picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null; hands?: Record<string, TaskHand>; block?: BlockT | null; cnow?: ClaudeNow | null; until?: string | null }) {
   // Tasks you typed come first and stay until you mark them done.
   const mine: PickT[] = owns.map((t) => ({ key: `own:${t}`, title: t, why: null, source: null, url: null, own: true }));
   // A focus block with several tasks (Paper Pa1D): its tasks are what this focus is about. The ones Claude (or a person)
@@ -61,6 +62,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const kept = working?.title && !gone ? list.findIndex((p) => (working.key && p.key === working.key) || p.title === working.title) : -1;
   const [local, setLocal] = useState(0);
   const [lp, setLp] = useState(false);
+  useEffect(() => { if (readAsk) setLp(true); }, [readAsk]);
   const [own, setOwn] = useState(false);
   const [peek, setPeek] = useState<string | null>(null);
   const saved = !!working?.title && !gone; // you chose it (from the list, an arrow or your own words)
@@ -122,11 +124,11 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   // Just the one you're on: a chip and + Add, so adding more is one tap.
   const setList = chipRows.length > 1;
   const chips = title && !working?.none && !own && !setList ? <PickedChips rows={chipRows} curKey={cur?.key ?? null} block={block?.id ?? null} until={until} onAdd={() => setLp(true)} onPeek={setPeek} /> : null;
-  const setListEl = setList ? <BlockList rows={chipRows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} checked={checked && recent ? checked : null} setId={block?.id ?? null} onAdd={() => setLp(true)} /> : null;
+  const setListEl = setList ? <BlockList rows={chipRows} curKey={cur?.key ?? null} peek={peekRow ? peek : null} onPeek={setPeek} checked={checked && recent ? checked : null} setId={block?.id ?? null} until={until} /> : null;
   const tail = (
     <>
       {outside && outside.needs.length + outside.moving.length > 0 ? <ClaudeInPlace now={outside} where="focus" outside /> : null}
-      <ListPeek open={lp} setOpen={setLp} rows={chipRows} list={list} more={rest.more} source={rest.source} hands={hands} cnow={cnow} block={block?.id ?? null} curKey={cur?.key ?? null} onOwn={() => setOwn(true)} />
+      <ListPeek reading={reading} readAsk={readAsk} open={lp} setOpen={setLp} rows={chipRows} list={list} more={rest.more} source={rest.source} hands={hands} cnow={cnow} block={block?.id ?? null} curKey={cur?.key ?? null} onOwn={() => setOwn(true)} />
     </>
   );
 

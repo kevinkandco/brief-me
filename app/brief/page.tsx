@@ -26,6 +26,7 @@ import { activeGoals, goalMatcher, listGoals } from "@/lib/goals";
 import { loadFyi } from "@/lib/fyi";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
+import { sinceWords } from "@/lib/catchup";
 import { batchLine, macWhileAwayLine } from "@/lib/awaybatch";
 import { renderMarkdown } from "@/lib/md";
 import { sql, USER_ID } from "@/lib/db";
@@ -54,7 +55,7 @@ const changeOf = (first: string | undefined, last: string | undefined, since: Da
  * carried over since the last saved version. Saved versions open from the Live pill, read-only.
  */
 export default async function BriefPage({ searchParams }: { searchParams: Promise<{ v?: string; back?: string; log?: string; checks?: string }> }) {
-  const { v, log, checks } = await searchParams;
+  const { v, log, checks, back } = await searchParams;
   const t = await loadToday();
   const { profile, brief, beat, items, waitingRows, newer, filtered, keptEmails, sent, closedAll, versions, agentMoving, ahead, slipping, focus, time, name, away } = t;
   const onLog = log !== undefined || !!v;
@@ -168,8 +169,19 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const moment = momentNow();
   const light = waitsForMonday(moment);
   const urgentNow = (i: (typeof marked)[number]) => i.urgency === "now" || i.urgency === "today";
-  const firstUp = light ? marked.filter(urgentNow) : marked;
-  const canWait = light ? marked.filter((i) => !urgentNow(i)) : [];
+  // "Catch me up" (Paper Pa21): opened by coming back from Away or Vacation, the brief starts with what came in
+  // since you left, and everything it already had follows under "The rest of your brief".
+  const catching = back !== undefined && !!away && !away.live && away.session.mode !== "focus" && Date.now() - new Date(away.end).getTime() < 3 * 3600_000;
+  const leftAt = catching ? new Date(away.session.started_at).getTime() : Infinity;
+  const cameIn = new Set(catching ? away.cameIds : []);
+  const isIn = (i: { id: string; first?: string }) => cameIn.has(i.id) || (!!i.first && new Date(i.first).getTime() >= leftAt);
+  const caught = catching ? [...marked, ...withPeople(decorate([...ahead, ...slipping]))].filter((i) => isIn(i) || (i.linked ?? []).some(isIn))
+    // The heading already says these came in while you were away, so no New or Rolled over tag on each row.
+    .map((i) => ({ ...i, badge: undefined })) : [];
+  const inCatchUp = new Set(caught.map((i) => i.id));
+  const older = catching ? marked.filter((i) => !inCatchUp.has(i.id)) : marked;
+  const firstUp = light ? older.filter(urgentNow) : older;
+  const canWait = light ? older.filter((i) => !urgentNow(i)) : [];
   const firstLabel = moment.key === "friday_wrap" ? "Before the weekend" : light ? "Only if it can\u2019t wait" : "Where to focus";
   // Where to focus: the check-in's picks (each with its reason), else the top three. The rest follows.
   // A focus pick carries the check-in's reason for it in place of the item summary.
@@ -208,7 +220,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const nowRows = (light ? firstUp : firstUp.filter(leadsNow)).map(withWhy);
   const restRows = light ? [] : firstUp.filter((i) => !leadsNow(i));
   const endOfDay = new Date(`${new Date().toLocaleDateString("en-CA", { timeZone: TZ })}T23:59:00-08:00`).getTime();
-  const decoratedAhead = withPeople(decorate(ahead));
+  const decoratedAhead = withPeople(decorate(ahead.filter((i) => !inCatchUp.has(i.id))));
   const meetingAt = (i: (typeof decoratedAhead)[number]) => (i.context?.ahead === "meeting" && i.context.meeting?.start ? new Date(i.context.meeting.start).getTime() : null);
   const prepRows = decoratedAhead.filter((i) => { const m = meetingAt(i); return m !== null && m > Date.now() && m < endOfDay; });
   const aheadRows = decoratedAhead.filter((i) => !prepRows.includes(i));
@@ -224,6 +236,15 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const rowsProps = { brief: true, triageable: false, canWrite: canWriteNow(), canSend, later: profile.later_defaults, goals: goalOpts } as const;
   const [lead, ...nowRest] = nowRows;
 
+  // The catch-up itself. A row can carry connected items that also came in, so those count too: the numbers
+  // match what Away said it held.
+  const cuNeeds = caught.filter((i) => i.kind !== "fyi" && (urgentNow(i) || focusRank(i.context) !== null)).map(withWhy);
+  const cuWait = caught.filter((i) => !cuNeeds.some((x) => x.id === i.id));
+  const countIn = (rows: typeof caught) => rows.reduce((n, i) => n + Math.max(1, (isIn(i) ? 1 : 0) + (i.linked ?? []).filter(isIn).length), 0);
+  const cuN = countIn(cuNeeds), cuW = countIn(cuWait);
+  const cuSince = catching ? sinceWords(away.session.started_at) : "";
+  const doneLine = catching ? claudeLine || (t.agentDone.length ? `${t.agentDone.length === 1 ? "An agent finished" : `Agents finished ${t.agentDone.length} things`}: ${t.agentDone.slice(0, 2).map((x) => x.replace(/\.$/, "")).join("; ")}.` : "") : "";
+
   // Triage from the dock: just the ones that can't wait, or everything.
   const triageOffer = items.length ? { total: items.length } : null;
 
@@ -231,11 +252,13 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : 0);
   const waitRows: WaitRow[] = [
     ...agents.map((a) => ({ id: a.id, who: (a.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "Claude · "), what: a.title, age: a.age, url: a.source_url, days: daysSince(a.first), badge: a.ch === "new" ? "New" : undefined, person: false })),
-    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), handoff: "handoff" in w ? w.handoff ?? undefined : undefined })),
+    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), wait: "wait" in w ? w.wait : undefined, handoff: "handoff" in w ? w.handoff ?? undefined : undefined })),
   ];
-  const slipItems = withPeople(decorate(slipping));
-  const staleN = waitRows.filter((w) => w.person && w.days >= 3).length;
-  const slipRows: SlipRow[] = slipping.map((i) => {
+  const slipNow = slipping.filter((i) => !inCatchUp.has(i.id));
+  const slipItems = withPeople(decorate(slipNow));
+  const nextBack = waitRows.map((w) => w.wait).filter((w) => !!w).sort((a, b) => a!.at.localeCompare(b!.at))[0]?.day ?? null;
+  const nextBackWords = nextBack ? `next one back ${nextBack === "Today" || nextBack === "Tomorrow" ? nextBack.toLowerCase() : nextBack}` : "";
+  const slipRows: SlipRow[] = slipNow.map((i) => {
     const sl = typeof i.context?.slipping === "object" ? i.context.slipping as { why?: string; rolled_days?: number } : null;
     const days = sl?.rolled_days ?? i.context?.inferred?.rolled_days ?? (i.first ? daysSince(i.first) || null : null);
     return { id: i.id, title: i.title, why: sl?.why ?? i.context?.inferred?.evidence ?? null, days, tool: i.source };
@@ -250,12 +273,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   }));
   const fyiSentence = (() => {
     if (!fyiData) return "";
-    const from = since ? `Since ${made}` : "In the last day";
+    const from = since ? `since ${made}` : "in the last day";
     const kept = fyiData.kept || keptEmails;
     const bits = [kept ? `kept ${plural(kept, "email")} out of your brief` : "", fyiData.archived ? `moved ${fyiData.archived} out of your inbox` : ""].filter(Boolean);
-    const first = bits.length ? `${from} I ${bits.join(" and ")}.` : wrapped.length ? `${from}, ${plural(wrapped.length, "thing")} wrapped up without you.` : "";
-    const cc = fyiData.close.length ? ` ${fyiData.close.length === 1 ? "1 was a close call" : `${fyiData.close.length} were close calls`} you might want to see.` : "";
-    return `${first}${cc} Nothing here needs you.`;
+    return bits.length ? `I ${bits.join(" and ")} ${from}.` : wrapped.length ? `${plural(wrapped.length, "thing")} wrapped up without you ${from}.` : "";
   })();
 
   return (
@@ -264,8 +285,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
       {/* Paper "Brief, decluttered top (Dec 9)": greeting, focus line, one Listen + time row, one faint away line.
           "Up to date" and earlier briefs live in the Live pill. */}
       <header className="b-hero calm-top">
-        <h1>Good {partOfDay()}, {name}</h1>
-        {focus ? <p className="b-focus">{focus.line}</p> : <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>}
+        <h1>{catching ? "Welcome back" : `Good ${partOfDay()}`}, {name}</h1>
+        {catching ? (
+          <p className="b-focus cu-line">Since {cuSince}, {cuN ? <><b>{plural(cuN, "thing needs", "things need")} you</b>{cuW ? ` and ${cuW} can wait` : ""}.</> : cuW ? <>nothing urgent came in. {cuW === 1 ? "1 thing" : `${cuW} things`} can wait.</> : "nothing new needs you."}{doneLine ? ` ${doneLine}` : ""}</p>
+        ) : focus ? <p className="b-focus">{focus.line}</p> : <p className="sub">{items.length ? `${plural(items.length, "thing needs", "things need")} you.` : "Nothing needs you right now."}</p>}
         <div className="b-listen row1">
           {brief && (brief.has_audio || process.env.ELEVENLABS_API_KEY) ? (
             <Player madeAt={made} src={brief.has_audio || (brief.spoken_text && process.env.ELEVENLABS_API_KEY) ? `/audio/${brief.id}` : null} lazy={!brief.has_audio} chapters={chapters} pill />
@@ -277,9 +300,9 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         {away && !away.live ? (
           // Open on its own when something happened while away (needs you, an interruption, Claude finished
           // something), and only in the first few hours back. "Nothing came in" stays one line.
-          <details className="awayline b-awayline" open={awayWorthOpening || undefined}>
-            <summary>{awayWhere}: {[...awayBits(away), ...(claudeLine ? [claudeLine.split(".")[0]] : [])].join(", ")}<span className="more"> · Details</span></summary>
-            <AwayBlock r={away} agentDone={claudeLine ? [] : t.agentDone} extra={[claudeLine, calLine, since ? movedLine : ""].filter(Boolean)} />
+          <details className="awayline b-awayline" open={(!catching && awayWorthOpening) || undefined}>
+            <summary>{awayWhere}: {[...awayBits(away), ...(claudeLine && !catching ? [claudeLine.split(".")[0]] : [])].join(", ")}<span className="more"> · Details</span></summary>
+            <AwayBlock r={away} agentDone={claudeLine || catching ? [] : t.agentDone} extra={[catching ? "" : claudeLine, calLine, since ? movedLine : ""].filter(Boolean)} />
           </details>
         ) : (summary && since) || calLine ? (
           <details className="awayline b-awayline">
@@ -292,6 +315,25 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         ) : null}
       </header>
 
+      {catching && caught.length ? (
+        <section className="lb needs cu" id="ch-catchup">
+          <div className="b-label">Came in while you were away{cuN ? <span className="n">{cuN} {cuN === 1 ? "needs" : "need"} you</span> : null}</div>
+          {cuNeeds.length ? <Rows {...rowsProps} items={cuNeeds} /> : null}
+          {cuWait.length ? (
+            <details className="grp fold" open={!cuNeeds.length || undefined}>
+              <summary><span>{cuW} that can wait</span><span className="m">Show ›</span></summary>
+              <Rows {...rowsProps} items={cuWait} />
+            </details>
+          ) : null}
+        </section>
+      ) : null}
+      {catching ? (
+        <div className="cu-rest">
+          <div className="b-label">The rest of your brief</div>
+          {focus ? <p className="b-focus">{focus.line}</p> : null}
+        </div>
+      ) : null}
+
       {/* Paper Pa16 A: Brief Me proposes goals from your tools; one tap each. Gone once answered. */}
       <GoalsProposal />
 
@@ -299,8 +341,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {dayList ? <DayList day={dayList} /> : null}
 
-      <section className="lb needs" id="ch-needs">
-        <div className="b-label">Needs you <span className="n">{needsN}</span>{needsN > 3 && !light ? <span className="hint-r">sorted by when you can get to it</span> : null}</div>
+      {catching && caught.length && needsN === 0 ? null : <section className="lb needs" id="ch-needs">
+        <div className="b-label">{catching && caught.length ? "From before, still needs you" : "Needs you"} <span className="n">{needsN}</span>{needsN > 3 && !light ? <span className="hint-r">sorted by when you can get to it</span> : null}</div>
         {needsN === 0 ? <p className="hint">{light && canWait.length ? "Nothing that can’t wait. The rest is below, for Monday." : "You’re clear."}</p> : null}
         {nowRows.length ? (
           <div className="grp">
@@ -327,7 +369,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
             <Rows {...rowsProps} items={laterRows} />
           </details>
         ) : null}
-      </section>
+      </section>}
 
       {week ? (
         <section className="lb" id="ch-week">
@@ -356,8 +398,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {waitRows.length ? (
         <details className="lb grp fold mob-only" open>
-          <summary><span>Waiting on others · {waitRows.length}{staleN ? ` · ${staleN} quiet 3+ days` : ""}</span><span className="m">Show ›</span></summary>
-          <WaitingList rows={waitRows} show={waitRows.length} />
+          <summary><span>Waiting on others · {waitRows.length}{nextBackWords ? `, ${nextBackWords}` : ""}</span><span className="m">Show ›</span></summary>
+          <WaitingList rows={waitRows} show={waitRows.length} items={t.waitingItems} rowsProps={rowsProps} />
         </details>
       ) : null}
       {slipRows.length ? (
@@ -369,8 +411,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {waitRows.length ? (
         <section className="lb dsk-only" id="ch-waiting">
-          <div className="b-label">Waiting on others <span className="n">{waitRows.length}</span><span className="hint-r">I&apos;ll tell you when they reply</span></div>
-          <WaitingList rows={waitRows} />
+          <div className="b-label">Waiting on others <span className="n">{waitRows.length}</span><span className="hint-r">{nextBackWords || "I\u2019ll tell you when they reply"}</span></div>
+          <WaitingList rows={waitRows} items={t.waitingItems} rowsProps={rowsProps} />
         </section>
       ) : null}
 

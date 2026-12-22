@@ -20,6 +20,13 @@ function ptParts(d: Date) {
 }
 
 export const fmtTime = (d: Date | string) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+/** When a mode ends, in as few words as it takes: "8:00 AM", "Monday 8:00 AM", or the day for a vacation. */
+export function untilLabelOf(mode: string, until: Date | string | null): string | null {
+  if (!until) return null;
+  const d = new Date(until);
+  if (mode === "vacation") return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: TZ });
+  return d.getTime() - Date.now() > 20 * 3600_000 ? `${d.toLocaleDateString("en-US", { weekday: "long", timeZone: TZ })} ${fmtTime(d)}` : fmtTime(d);
+}
 
 /** Last check, next scheduled check, and whether a check is overdue. */
 export function heartbeat(p: Profile) {
@@ -39,23 +46,23 @@ export function heartbeat(p: Profile) {
 
 type Session = { id: string; mode: string; started_at: Date; planned_until: Date | null; ended_at: Date | null };
 
-export async function startAway(mode: string, until: Date | null) {
+export async function startAway(mode: string, until: Date | null, reading = false) {
   try {
     const db = sql();
     await db`update away_sessions set ended_at = now() where user_id = ${USER_ID} and ended_at is null`;
     await db`insert into away_sessions (user_id, mode, planned_until) values (${USER_ID}, ${mode}, ${until})`;
   } catch { /* migration not applied yet */ }
-  // Optional music for the mode (only if Spotify is connected and a default is set).
-  await import("./spotify").then((m) => m.musicStart(mode)).catch(() => null);
+  // Optional music for the mode (only if Spotify is connected and a default is set). A reading block has its own.
+  await import("./spotify").then((m) => m.musicStart(mode, reading)).catch(() => null);
 }
 
-export async function endAway() {
+export async function endAway(expired = false) {
   try {
     await sql()`update away_sessions set ended_at = least(now(), coalesce(planned_until, now())) where user_id = ${USER_ID} and ended_at is null`;
   } catch { /* migration not applied yet */ }
   // A held block that was running ends with the mode, so its row stops saying "on now".
   await import("./blocks").then((m) => m.endRunningBlocks()).catch(() => null);
-  await import("./spotify").then((m) => m.musicStop()).catch(() => null);
+  await import("./spotify").then((m) => m.musicStop(expired)).catch(() => null);
 }
 
 async function windowCounts(from: Date, to: Date) {
@@ -72,21 +79,28 @@ async function windowCounts(from: Date, to: Date) {
     from events where user_id = ${USER_ID} and created_at between ${from} and ${to}`;
   const notified = await db<{ summary: string; created_at: Date }[]>`
     select summary, created_at from events where user_id = ${USER_ID} and type = 'notified' and created_at between ${from} and ${to} order by created_at limit 3`;
-  const [held] = await db<{ n: number }[]>`
-    select count(*)::int as n from loops where user_id = ${USER_ID} and kind <> 'they_owe' and status = 'open' and first_seen_at between ${from} and ${to}`;
   // What was kept out of the brief, in the check-in's own words ("Kept 2 automated notices out (...)").
   const kept = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled' and summary ~* '^Kept ' and created_at between ${from} and ${to} order by created_at`;
   // Items that came in or moved while away. Kevin's own closes don't count as "came in".
-  const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean; source: string | null; why: string | null; at: Date }[]>`
-    select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh, source, why, coalesce(last_seen_at, first_seen_at) as at from loops
+  const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean; source: string | null; why: string | null; at: Date; change_at: string | null; messaged: boolean }[]>`
+    select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh, source, why, coalesce(last_seen_at, first_seen_at) as at,
+           context->>'change_at' as change_at,
+           exists (select 1 from seen_messages m where m.user_id = ${USER_ID} and m.loop_id = loops.id and m.created_at between ${from} and ${to}) as messaged
+    from loops
     where user_id = ${USER_ID} and coalesce(last_seen_at, first_seen_at) between ${from} and ${to} and status <> 'dropped'
-    order by first_seen_at desc limit 40`;
+    order by first_seen_at desc limit 100`;
   // Same count as the brief and the audio (lib/kept.ts). The old digit sum read "6:38 AM" as 44 emails.
   const keptN = kept.reduce((a, k) => a + keptIn(k.summary), 0);
+  // What really came in: a new item, a new message on one you had, or a noted change. A check-in re-reading an old
+  // item also moves last_seen_at, and that isn't news.
+  const inWindow = (iso: string | null) => { const at = iso ? new Date(iso).getTime() : NaN; return at >= from.getTime() && at <= to.getTime(); };
+  const came = moved.filter((m) => m.fresh || m.messaged || inWindow(m.change_at));
+  // Held for you: open, yours, and not Claude simply reporting that it's working.
+  const held = came.filter((m) => m.status === "open" && m.kind !== "they_owe" && !(m.kind === "fyi" && (m.source === "claude" || m.source === "codex")));
   const needs = moved.filter((m) => m.fresh && m.status === "open" && m.kind !== "fyi" && m.kind !== "they_owe");
   return {
-    ...r, held: held.n, notified,
+    ...r, held: held.length, cameIds: came.map((m) => m.id), notified,
     kept: kept.map((k) => k.summary), keptN,
     needs, fyis: moved.filter((m) => m.fresh && m.kind === "fyi"),
     waits: moved.filter((m) => m.fresh && m.kind === "they_owe"),
@@ -110,6 +124,9 @@ export async function awayState() {
     return null;
   }
 }
+
+/** Whether a catch-up would tell you anything: something held, a reply you were waiting on, or work that finished. */
+export const catchUpWorth = (r: { held: number; interrupts: number; cameIds: string[] }) => r.held > 0 || r.interrupts > 0 || r.cameIds.length > 0;
 
 /** Hours offline in 30 days, interrupt accuracy and reported misses. */
 export async function trustRecord() {

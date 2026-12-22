@@ -146,9 +146,12 @@ export async function pollMissive(): Promise<Incoming[]> {
       const rcpt = [...(m.to_fields ?? []), ...(m.cc_fields ?? [])].map((f) => low(f.address));
       if (rcpt.some((a) => gmail.has(a))) continue; // Brief Me already reads this inbox through Gmail
       const to = rcpt.find((a) => mine.has(a)) ?? rcpt[0] ?? null;
+      // The list only carries a preview; the words come with the message itself.
+      const whole = m.body ? m : await mapi<{ messages?: MMsg | MMsg[] }>(`messages/${m.id}`).then((r) => (Array.isArray(r.messages) ? r.messages[0] : r.messages) ?? m).catch(() => m);
+      const came = where ? `\n\n(Came in to the ${where}${to ? `, ${to}` : ""}${assignedToMe ? ", assigned to Kevin" : ""}.)` : "";
       out.push({
         provider: "missive", msgId: `m:${m.id}`, dedupeKey: `missive:${c.id}`, from: fmt(m.from_field), subject: m.subject ?? subject,
-        text: `${m.preview ?? ""}${where ? `\n\n(Came in to the ${where}${to ? `, ${to}` : ""}${assignedToMe ? ", assigned to Kevin" : ""}.)` : ""}`,
+        text: `${m.preview ?? ""}${came}`, body: whole.body ? `${plain(whole.body)}${came}` : undefined,
         receivedAt: m.delivered_at ? m.delivered_at * 1000 : undefined, sourceUrl: c.web_url ?? null, account: to ?? undefined,
       });
       made++;

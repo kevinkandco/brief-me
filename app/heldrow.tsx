@@ -8,6 +8,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { markEvent, startNow, unblock } from "./actions/blocks";
 import { BlockMenu, FRESH_KEY, type ListFrom, type ListTask } from "./blockmenu";
 import { Icon } from "./icons";
+import { allReading } from "@/lib/readkey";
 
 export type HeldT = { id: string; mode: "focus" | "away"; start: number; end: number; tasks: { key: string; title: string; minutes: number | null }[]; title: string | null };
 
@@ -62,16 +63,17 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false, m
   const future = h.start > Date.now();
   const many = h.mode === "focus" && h.tasks.length > 1;
   const one = h.mode === "focus" && h.tasks.length === 1 ? h.tasks[0].title : h.mode === "focus" && !h.tasks.length ? h.title : null;
+  const reading = h.mode === "focus" && allReading(h.tasks);
   const when = future ? "starts by itself" : on ? "on now" : "not on right now";
 
   return (
     <li className={`h2-r k-block m-${h.mode}${many ? " has-tasks" : ""}`} data-blk={h.id}>
       <span className="tm">{time}</span>
-      <span className="ty"><Icon name={h.mode === "focus" ? "focus" : "away"} size={14} /></span>
+      <span className="ty"><Icon name={reading ? "book" : h.mode === "focus" ? "focus" : "away"} size={14} /></span>
       {/* The row opens the block in the right panel (Pa18 E–G): tasks, what it holds, Start now, Change time. */}
       <Link className="tx bp-open" href={`/?blk=${encodeURIComponent(h.id)}`} scroll={false}>
         {marked?.length ? <b>Focus · {marked.length} you marked{h.tasks.length ? `, ${picks === "after" ? "after" : "then"} ${h.tasks.length} ${h.tasks.length === 1 ? "pick" : "picks"}` : ""}</b>
-          : many ? <b>Focus, {h.tasks.length} tasks</b> : h.mode === "focus" ? <b>{one ? `Focus: ${one}` : "Focus, no task"}</b> : <b>Away</b>}
+          : reading ? <b>{many ? `Reading, ${h.tasks.length} newsletters` : `Reading: ${one}`}</b> : many ? <b>Focus, {h.tasks.length} tasks</b> : h.mode === "focus" ? <b>{one ? `Focus: ${one}` : "Focus, no task"}</b> : <b>Away</b>}
         <span className="n"> · {h.mode === "away" ? (future ? "only what can't wait reaches you" : when) : one || many || marked?.length ? when : "I'll hold what can wait"}</span>
         {marked?.length ? <span className="nf-under">{marked.map((x) => <span key={x.id}><i className="nf-mark" />{x.title}<small> · {x.minutes} min</small></span>)}</span> : null}
       </Link>

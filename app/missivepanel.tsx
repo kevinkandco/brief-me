@@ -9,7 +9,10 @@ import {
 } from "./actions";
 import type { AssignedView, MEntry, MThread } from "@/lib/missive";
 import { effectFor } from "@/lib/missiveeffect";
+import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
 import "./mailcomposer.css";
+import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
+import { blankIn, looksLikeNote } from "@/lib/notelike";
 import "./missive.css";
 
 /**
@@ -79,11 +82,19 @@ export function MissiveConvo({ loopId, onThread }: { loopId: string; onThread: (
 }
 
 /** Wait 10 seconds before it goes, so Undo is real. */
-function useDelayedSend() {
+function useDelayedSend(flush = false) {
   const [left, setLeft] = useState<number | null>(null);
   const timer = useRef<number | null>(null);
   const job = useRef<(() => void) | null>(null);
-  useEffect(() => () => { if (timer.current) window.clearInterval(timer.current); }, []);
+  const f2 = useRef(flush);
+  f2.current = flush;
+  useEffect(() => () => {
+    if (timer.current) window.clearInterval(timer.current);
+    timer.current = null;
+    // The docked reply: Send was already pressed, so moving on sends it now rather than losing it.
+    const f = job.current; job.current = null;
+    if (f2.current) f?.();
+  }, []);
   const go = (fn: () => void) => {
     job.current = fn;
     let n = UNDO_S;
@@ -108,7 +119,9 @@ function useDelayedSend() {
 type Mode = "idle" | "comment" | "reply";
 
 /** The panel's footer for a Missive item. children = the shared Later and ··· menus. */
-export function MissiveFoot({ loopId, t, onDone, children }: { loopId: string; t: MThread | null; onDone: (msg: string) => void; children?: ReactNode }) {
+export function MissiveFoot({ loopId, t, draft, dock, kept, onKeep, canWrite, onDone, onFailed, children }: { loopId: string; t: MThread | null; onDone: (msg: string) => void; children?: ReactNode;
+  /** A reply that's ready sits open here (Paper Pa23); folded, it's one line over the usual buttons. */
+  draft?: string | null; dock?: Dock; kept?: MissiveKept; onKeep?: (k: MissiveKept) => void; canWrite?: boolean; onFailed?: (error: string) => void }) {
   const [mode, setMode] = useState<Mode>("idle");
   const [assign, setAssign] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -132,17 +145,26 @@ export function MissiveFoot({ loopId, t, onDone, children }: { loopId: string; t
     });
   };
 
+  const askReply = dock?.focus ?? 0;
+  useEffect(() => { if (askReply) setMode("reply"); }, [askReply]);
+  // Opened by hand: put the cursor in it.
+  const [asked, setAsked] = useState(0);
+  const openIt = () => { dock?.onFold(false); setMode("reply"); setAsked((n) => n + 1); };
   if (mode === "comment" && t) return <CommentBox loopId={loopId} t={t} others={others.map((o) => o.name)} onCancel={() => setMode("idle")} onDone={onDone} />;
-  if (mode === "reply" && t?.reply) return <ReplyBox loopId={loopId} t={t} onCancel={() => setMode("idle")} onDone={onDone} />;
+  if (t?.reply && (dock?.draft ? !dock.folded : mode === "reply")) {
+    return <ReplyBox loopId={loopId} t={t} draft={draft} kept={kept} onKeep={onKeep} canWrite={canWrite} onCancel={() => setMode("idle")} onDone={onDone} onFailed={onFailed}
+      dock={dock ? { ...dock, focus: dock.focus + asked, extra: <><button type="button" onClick={() => { dock.onFold(true); setMode("comment"); }}>Comment</button>{children}</> } : undefined} />;
+  }
 
   return (
     <div className="mv-foot">
+      {dock?.draft && t?.reply ? <div className="dk folded"><div className="mc-top"><span className="mc-mode">Reply</span><DockLine dock={{ ...dock, onFold: openIt }} text={kept?.text ?? draft ?? ""} /><DockButtons dock={{ ...dock, onFold: openIt }} onClose={() => {}} closeLabel="" /></div></div> : null}
       {hint ? <p className="mv-hint">{hint}</p> : null}
       <div className="mv-btns">
         {commentFirst
           ? <button type="button" className="primary" disabled={!t || busy} onClick={() => setMode("comment")}>Comment</button>
-          : <button type="button" className="primary" disabled={!t || busy} onClick={() => setMode("reply")}>Reply{replyTo ? ` to ${replyTo}` : ""}</button>}
-        {commentFirst && t?.reply ? <button type="button" disabled={busy} onClick={() => setMode("reply")}>Reply{replyTo ? ` to ${replyTo}` : ""}</button>
+          : <button type="button" className="primary" disabled={!t || busy} onClick={openIt}>Reply{replyTo ? ` to ${replyTo}` : ""}</button>}
+        {commentFirst && t?.reply ? <button type="button" disabled={busy} onClick={openIt}>Reply{replyTo ? ` to ${replyTo}` : ""}</button>
           : !commentFirst ? <button type="button" disabled={busy} onClick={() => setMode("comment")}>Comment</button> : null}
         <span className="sp" />
         <button type="button" className="ghost" disabled={!t || busy} onClick={() => run(() => missiveCloseAction(loopId), "Closed in Missive.")}>Close</button>
@@ -221,8 +243,10 @@ function CommentBox({ loopId, t, others, onCancel, onDone }: { loopId: string; t
 export type MissiveKept = { to: string; all: boolean; text: string; close: boolean };
 export type QueuedMissive = { who: string; send: () => Promise<{ ok: boolean; error?: string }> };
 
-export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, onCancel, onDone }: {
-  loopId: string; t: MThread; onCancel: () => void; onDone: (msg: string) => void;
+export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, dock, onCancel, onDone, onFailed }: {
+  loopId: string; t: MThread; onCancel: () => void; onDone: (msg: string) => void; onFailed?: (error: string) => void;
+  /** Pinned under the conversation (Paper Pa23). */
+  dock?: Dock;
   /** Triage: start from the saved draft, keep what's typed, and let the page run the 10 seconds so the next card can show. */
   draft?: string | null; kept?: MissiveKept; onKeep?: (k: MissiveKept) => void; onQueue?: (q: QueuedMissive) => void; canWrite?: boolean;
 }) {
@@ -233,54 +257,92 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, on
   const [text, setText] = useState(kept?.text ?? draft ?? (r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : ""));
   const [close, setClose] = useState(kept?.close ?? false);
   const [note, setNote] = useState<string | null>(null);
+  // Draft from a note (Pb1W): what the last Write it wrote from, and a pending "Send this as is?".
+  const [wrote, setWrote] = useState<Written | null>(null);
+  const [asIs, setAsIs] = useState<false | { blank: string | null }>(false);
+  const [writing, setWriting] = useState(false);
+  /** The note is what's typed, minus the "Hi X," the box starts with. */
+  const noteOf = (v: string) => v.replace(/^\s*(hi|hey|hello)\b[^\n]{0,40},?\s*\n+/i, "").trim();
   const keep = useRef(onKeep);
   useEffect(() => { keep.current = onKeep; });
-  useEffect(() => { keep.current?.({ to, all, text, close }); }, [to, all, text, close]);
+  const dirty = useRef(!!kept);
+  useEffect(() => { if (dirty.current) keep.current?.({ to, all, text, close }); }, [to, all, text, close]);
+  // Until you change it, a newer draft replaces the one showing.
+  useEffect(() => { if (draft && !dirty.current) setText(draft); }, [draft]);
   const [err, setErr] = useState<string | null>(null);
   const [busy, start] = useTransition();
-  const d = useDelayedSend();
+  const d = useDelayedSend(!!dock);
   const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
-  const send = () => {
-    if (!text.trim() || busy || d.left !== null) return;
+  const focusN = dock ? dock.focus : 1, popped = !!dock?.popped;
+  useEffect(() => { const el = ref.current; if (el && (focusN || popped)) { el.focus({ preventScroll: true }); el.setSelectionRange(el.value.length, el.value.length); } }, [focusN, popped]);
+  const gone = useRef(false);
+  useEffect(() => { gone.current = false; return () => { gone.current = true; }; }, []);
+  const writeIt = async (again?: string) => {
+    if (writing || d.left !== null) return;
+    const prev = again !== undefined && wrote ? wrote.prev : text;
+    const n = again ?? noteOf(text);
+    setWriting(true); setNote(null); setAsIs(false);
+    const x = await draftReply(loopId, n).catch(() => null);
+    setWriting(false);
+    if (x && "text" in x && x.text) { dirty.current = true; setText(x.text); setWrote({ note: n, prev, used: ("used" in x && x.used) || [], blanks: ("blanks" in x && x.blanks) || [] }); }
+    else setNote(x && "queued" in x && x.queued ? "Claude will write it at the next check-in." : "Couldn't write it right now.");
+  };
+  const send = (sure = false) => {
+    if (!text.trim() || busy || writing || d.left !== null) return;
     setErr(null);
+    if (!sure && !wrote && looksLikeNote(noteOf(text), "mail")) { setAsIs({ blank: null }); return; }
+    if (!sure && blankIn(text)) { setAsIs({ blank: blankIn(text) }); return; }
+    setAsIs(false);
     const toList = to.split(/,(?![^<]*>)/).map((s) => s.trim()).filter(Boolean);
     const input = { text, to: toList, cc: r.cc.map(show), all, close };
     if (onQueue) { onQueue({ who: toList.map((x) => first(x) || x).join(", "), send: () => missiveReplyAction(loopId, input) }); return; }
     d.go(() => start(async () => {
       const x = await missiveReplyAction(loopId, input);
-      if (!x.ok) { setErr(x.error); return; }
+      if (!x.ok) { setErr(x.error); if (gone.current) onFailed?.(x.error); return; }
       onDone(`Sent from ${r.from ?? "Missive"}${close ? " and closed" : ""}.`);
     }));
   };
+  const sendRef = dock?.sendRef;
+  useEffect(() => {
+    if (!sendRef) return;
+    sendRef.current = () => send();
+    return () => { sendRef.current = null; };
+  });
   return (
-    <div className="mv-box">
-      <div className="mv-top"><b>Reply{r.cc.length ? (all ? " all" : "") : ""}</b>{r.from ? <span>from {r.from}</span> : null}<button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button></div>
-      <label className="mv-row"><span>To</span><input value={to} disabled={busy || d.left !== null} onChange={(e) => setTo(e.target.value)} aria-label="To" /></label>
+    <DockFrame dock={dock}>
+    <div className="mv-box" onKeyDown={(e) => {
+      if (!dock || passKey(dock, e)) return;
+      if (e.key === "Escape") { e.stopPropagation(); if (d.left !== null) d.undo(); else dockEsc(dock, onCancel); }
+    }}>
+      <div className="mv-top"><b>Reply{r.cc.length ? (all ? " all" : "") : ""}</b>{r.from ? <span>from {r.from}</span> : null}{dock ? <><i className="sp" /><DockButtons dock={dock} busy={d.left !== null} onClose={onCancel} closeLabel="Cancel" /></> : <button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button>}</div>
+      <DockPeek dock={dock} />
+      <label className="mv-row"><span>To</span><input value={to} disabled={busy || d.left !== null} onChange={(e) => { dirty.current = true; setTo(e.target.value); }} aria-label="To" /></label>
       {r.cc.length ? (
         <label className="mv-row"><span>Cc</span><em className={all ? "" : "off"}>{r.cc.map((c) => c.name || c.address).join(", ")}</em>
-          <button type="button" className="link" onClick={() => setAll(!all)}>{all ? "Just them" : "Reply all"}</button></label>
+          <button type="button" className="link" onClick={() => { dirty.current = true; setAll(!all); }}>{all ? "Just them" : "Reply all"}</button></label>
       ) : null}
-      <textarea ref={ref} className="mv-text" rows={5} value={text} disabled={busy || d.left !== null} aria-label="Reply"
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if (e.key === "Escape") onCancel(); }} />
+      {wrote ? <NoteLine w={wrote} busy={writing} onAgain={(n) => void writeIt(n)} onUndo={() => { setText(wrote.prev); setWrote(null); }} /> : null}
+      <textarea ref={ref} className="mv-text" rows={5} value={text} disabled={busy || writing || d.left !== null} aria-label="Reply" placeholder={WRITE_PH}
+        onChange={(e) => { dirty.current = true; setText(e.target.value); if (!noteOf(e.target.value)) setWrote(null); }}
+        onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if ((e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "J")) { e.preventDefault(); void writeIt(); } if (e.key === "Escape") { if (d.left !== null) d.undo(); else if (dock) dockEsc(dock, onCancel); else onCancel(); } }} />
+      {wrote ? <UsedLine w={wrote} /> : null}
       <p className="mv-sig">Your Missive signature for this address is added when it sends.</p>
-      <div className="mv-then"><label><input type="checkbox" checked={close} onChange={(e) => setClose(e.target.checked)} /> Close the conversation after it sends</label></div>
+      <div className="mv-then"><label><input type="checkbox" checked={close} onChange={(e) => { dirty.current = true; setClose(e.target.checked); }} /> Close the conversation after it sends</label></div>
+      {asIs ? <AsIsAsk blank={asIs.blank} onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => send(true)} /> : null}
       <div className="mv-send">
         {d.left !== null
           ? <span className="hint" role="status">Sending in {d.left}s · <button type="button" className="link" onClick={d.undo}>Undo</button></span>
-          : <button type="button" className="primary" disabled={busy || !text.trim() || !to.trim()} onClick={send}>{busy ? "Sending…" : "Send"}</button>}
+          : <button type="button" className="primary" disabled={busy || writing || !text.trim() || !to.trim()} onClick={() => send()}>{busy ? "Sending…" : "Send"}</button>}
         {onQueue ? <button type="button" disabled={busy || !text.trim()} onClick={() => start(async () => { const x = await saveDraft(loopId, text).catch(() => null); setNote(x ? "Saved here. It hasn't been sent." : "Couldn't save it."); })}>Save draft</button> : null}
-        {onQueue ? <button type="button" disabled={busy} onClick={() => start(async () => {
-          const x = await draftReply(loopId).catch(() => null);
-          if (x && "text" in x && x.text) { setText(x.text); setNote(null); } else setNote(x && "queued" in x && x.queued ? "Claude will write it at the next check-in." : "Couldn't write it right now.");
-        })}>{canWrite ? "Rewrite" : "Have Claude rewrite it"}</button> : null}
+        <button type="button" className="mv-write" disabled={busy || writing || d.left !== null} title="Turns what you typed into the reply, from the conversation, your past emails with them and your calendar" onClick={() => void writeIt()}>{writing ? "Writing…" : wrote ? "Write again" : canWrite === false ? "Have Claude write it" : "Write it"} <kbd>⌘J</kbd></button>
         <span className="sp" />
-        <span className="hint">⌘↵ · {UNDO_S}s to undo</span>
+        {dock?.extra && d.left === null ? <span className="dk-extra">{dock.extra}</span> : null}
+        <span className={dock?.extra ? "hint mc-hint alt" : "hint"}>⌘↵ · {UNDO_S}s to undo</span>
       </div>
       {note ? <p className="ip-note" role="status">{note}</p> : null}
       {err ? <p className="ip-note th-err">{err}</p> : null}
     </div>
+    </DockFrame>
   );
 }
 

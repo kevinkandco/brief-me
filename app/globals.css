@@ -503,7 +503,7 @@ html[data-theme=dark] .ent{background:rgba(255,255,255,.05);border-color:rgba(25
 .ent.agent i{background:rgba(217,119,87,.15);color:#d97757}
 .ent.topic i{background:transparent;color:var(--faint);font-size:11px}
 .ent.src{padding-left:8px;font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);background:transparent;border-color:transparent}
-.ents .mv{font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.ents .mv{font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:inline;padding:0;border:0;border-radius:0;background:none}
 .ents .badge{margin:0}
 .badge{border:1px solid transparent}
 .badge.new{border-color:rgba(16,185,129,.2)}
@@ -1459,15 +1459,6 @@ a.cl-row:hover .t,.cl a.t:hover{color:var(--green)}
 .cl .m.warn{color:var(--away)}
 .cl li.more button{all:unset;cursor:pointer;display:flex;justify-content:space-between;width:100%;padding:10px 0;font-size:13px;color:var(--mute)}
 .cl .badge{margin-right:6px}
-.nudge-btn{all:unset;cursor:pointer;color:var(--green);font-weight:600}
-.nudge-btn:disabled{color:var(--faint)}
-.nudge-box{display:flex;flex-direction:column;gap:6px;padding:0 0 12px;white-space:normal}
-.nudge-box textarea{width:100%;font:inherit;font-size:13.5px;line-height:20px;padding:10px 12px;border:1px solid var(--line2);background:var(--mint2);color:var(--ink);border-radius:0;resize:vertical}
-.nudge-acts{display:flex;gap:16px;font-size:13px}
-.nudge-acts .link{all:unset;cursor:pointer;color:var(--green);font-weight:600}
-.nudge-acts .link.quiet{color:var(--mute);font-weight:400}
-.cl li:has(.nudge-box) .cl-row{flex-wrap:wrap}
-.cl li:has(.nudge-box) .m{flex:1 1 100%;white-space:normal}
 
 .quietfoot{display:flex;flex-direction:column;gap:6px;padding-bottom:110px}
 .quietfoot .handled>summary{list-style:none;cursor:pointer;font-size:12.5px;line-height:18px;color:var(--faint);padding:4px 0}
@@ -1542,6 +1533,7 @@ html[data-theme=dark] .tr-scrim{background:rgba(0,0,0,.55)}
 .lq-back{margin:18px 0 0;font-size:13.5px}
 .lq-back a{color:var(--sub)}
 .toast .toast-a{color:var(--bg);opacity:.75;margin-left:12px;text-decoration:underline}
+.toast button.toast-a{all:unset;cursor:pointer;color:var(--bg);opacity:.9;margin-left:12px;font-weight:600;text-decoration:underline}
 @media (max-width:520px){.lq .qc-foot{flex-direction:column;align-items:flex-start}}
 .sub .teach{color:var(--green);text-decoration:none;white-space:nowrap}
 /* ---- Track record chip in the header opens the panel on every page (Dec 8) ---------------------------- */
@@ -1588,7 +1580,7 @@ nav .qcue.tr-chip{border:0;margin:0 0 0 6px;min-height:0;height:auto;font-family
 .ms { display: flex; flex-direction: column; gap: 4px; }
 .ms-mode { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .ms-line { display: flex; align-items: center; gap: 10px; }
-.ms-l { width: 52px; flex-shrink: 0; color: var(--mute); font-size: 14px; }
+.ms-l { width: 60px; flex-shrink: 0; color: var(--mute); font-size: 14px; }
 .ms-v { flex: 1; min-width: 0; font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ms-off { margin-top: 12px; font-size: 13px; color: var(--mute); }
 .mp-row.on { border: 0; box-shadow: none; background: var(--mint2); }
@@ -1987,7 +1979,7 @@ html[data-theme=dark] .rl-i.on{background:rgba(255,255,255,.07)}
 .lr-nudge-acts{display:flex;gap:14px;margin-top:6px}
 .lr-nudge-s{color:var(--mute);font-size:13px;margin:4px 0}
 .lr.sugg .lr-acts{width:56px;justify-content:flex-end}
-.panelhost > ul{display:none}
+.panelhost > ul,.panelhost > .tri-go{display:none}
 @media (max-width:640px){
   .lr-time{width:40px}.lr-pill{width:64px}.lr.wide .lr-pill{width:72px}
   .lr-acts .lr-btn:nth-child(2){display:none}
@@ -2168,3 +2160,15 @@ html[data-theme=dark] .tri-fwd .mc p.mc-err{color:#F87415}
   .tri-fwd .mc-send button.primary:first-child{flex:1;text-align:center;padding:12px 16px}
 }
 @media (prefers-reduced-motion:reduce){.tri-fwd{animation:none}}
+
+/* "Catch me up" (Paper Pa21): the one filled button on Away and Vacation, and the brief it opens. */
+.guard .g-pair form button.catchup,html[data-theme=dark] .guard .g-pair form button.catchup{background:#fff;border-color:#fff;color:#0E1214;font-weight:600}
+.guard .g-pair form button.catchup:hover,html[data-theme=dark] .guard .g-pair form button.catchup:hover{background:rgba(255,255,255,.88)}
+.guard:not(.m-focus) .g-foot{color:rgba(255,255,255,.7);text-wrap:balance}
+.brief-page .b-focus.cu-line{font-size:18px;line-height:27px;text-wrap:pretty}
+.brief-page .cu-line b{font-weight:600;color:var(--ink)}
+.cu .grp.fold{margin-bottom:0}
+.cu-rest{margin-top:34px;border-top:1px solid var(--line)}
+.cu-rest .b-focus{margin-bottom:0}
+.cu-rest:not(:has(.b-focus))+*{border-top:0;margin-top:0;padding-top:4px}
+@media (max-width:640px){.guard:not(.m-focus) .g-pair{gap:10px;flex-wrap:nowrap}.guard:not(.m-focus) .g-pair .g-hold,.guard:not(.m-focus) .g-pair form button{min-width:0;width:164px;padding:0 10px}}

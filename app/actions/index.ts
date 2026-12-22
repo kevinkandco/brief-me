@@ -12,7 +12,9 @@ import { cancelScheduled, composeContext, sendMail, type SendMailInput } from "@
 import { loadSlackThread, reactSlack, searchSlackPeople } from "@/lib/slackread";
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
+import type { Said, Wait } from "@/lib/comesback";
 import * as fyi from "@/lib/fyi";
+import * as calls from "@/lib/calls";
 
 export async function triage(loopId: string, action: string, snooze?: string, lesson?: string) {
   if (!(ACTIONS as readonly string[]).includes(action)) return { ok: false };
@@ -72,16 +74,20 @@ export async function draftNudge(loopId: string) {
   try { return await writeNudge(loopId); } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
-/** Draft a reply now when an API key is set; otherwise ask the next check-in to write one. */
-export async function draftReply(loopId: string) {
+/**
+ * Draft a reply now when an API key is set; otherwise ask the next check-in to write one.
+ * note = what Kevin typed (a rough note of what to say, or a draft to improve). The reply reads the
+ * whole conversation, past emails with the person, Who matters and the calendar (Paper Pb1W).
+ */
+export async function draftReply(loopId: string, note?: string) {
   try {
-    const r = await writeReply(loopId);
+    const r = await writeReply(loopId, { note });
     if (r.ok || r.error === "Claude wouldn't draft this one") return r;
     console.error("writeReply", r.error);
   } catch (e) {
     console.error("writeReply", e);
   }
-  await queueReply(loopId);
+  await queueReply(loopId, note);
   revalidatePath("/");
   return { ok: false, queued: true };
 }
@@ -146,32 +152,45 @@ export async function saveSchedule(formData: FormData) {
   revalidatePath("/");
 }
 
-/** The original message behind an item, read-only, with action links pulled out. */
-/** What the Waiting panel shows (Paper PaZ B): what Kevin sent, when, to whom, and when it comes back. Read-only. */
-export async function waitInfo(loopId: string) {
+/** The plan for something Kevin is waiting on. read = also look for a deadline in the message, once. */
+export async function backPlanAction(loopId: string, read: boolean) {
   try {
-    const [r] = await sql()<{ source: string | null; summary: string | null; why: string | null; draft_text: string | null; snooze_until: string | null; first_seen_at: string; context: Record<string, unknown> | null }[]>`
-      select source, summary, why, draft_text, snooze_until, first_seen_at, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
-    if (!r) return null;
-    const c = r.context ?? {};
-    const sentByApp = c.draft_save === "sent";
-    const mail = r.source === "gmail" ? await loadOriginal(loopId, true).catch(() => null) : null;
-    const own = mail?.mine ? mail : null;
-    return {
-      source: r.source, summary: r.summary, why: r.why,
-      sentAt: (c.sent_at as string | undefined) ?? own?.date ?? null,
-      sentTo: (c.sent_to as string | undefined) ?? null,
-      sent: sentByApp ? r.draft_text : null,
-      yourPart: (c.your_part as string | undefined) ?? null,
-      back: r.snooze_until,
-      since: r.first_seen_at,
-      mail: own,
-    };
-  } catch (e) { console.error("waitInfo", (e as Error).message); return null; }
+    const { planFor, readOnce } = await import("@/lib/checkback");
+    return read ? await readOnce(loopId) : await planFor(loopId);
+  } catch (e) { console.error("backPlan", (e as Error).message); return null; }
+}
+
+/** Change when it comes back: a rhythm, a day, a deadline, or his own words. "when" = no date in what he said. */
+export async function moveBackAction(loopId: string, m: { said: string } | { every: number } | { day: string } | { deadline: string | null } | { never: true } | { undo: true }): Promise<{ ok: true; closed: boolean; wait: Wait | null; day: string | null } | { ok: false; error: string }> {
+  const { dayLabel, deadlineAt, parseSaid, pickedAt } = await import("@/lib/comesback");
+  const done = () => { for (const p of ["/", "/brief", "/waiting", "/needs"]) revalidatePath(p); };
+  try {
+    if ("undo" in m) { await applyAction(loopId, "reopen", "app"); done(); return { ok: true, closed: false, wait: null, day: null }; }
+    let said: Said | null;
+    if ("said" in m) said = parseSaid(String(m.said).slice(0, 200));
+    else if ("every" in m) said = Number.isInteger(m.every) && m.every >= 1 && m.every <= 60 ? { every: m.every } : null;
+    else if ("day" in m) said = /^\d{4}-\d{2}-\d{2}$/.test(m.day) ? { at: pickedAt(m.day) } : null;
+    else if ("deadline" in m) {
+      const t = m.deadline?.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+      said = m.deadline === null ? { deadline: null } : t ? { deadline: deadlineAt(t[1], Number(t[2]), Number(t[3])) } : null;
+      if (t && said && "deadline" in said && Date.parse(said.deadline!) <= Date.now()) return { ok: false, error: "That time has already passed" };
+    } else said = { never: true };
+    if (!said) return { ok: false, error: "when" };
+    if ("never" in said) { await applyAction(loopId, "done", "app"); done(); return { ok: true, closed: true, wait: null, day: null }; }
+    const { moveBack } = await import("@/lib/triage");
+    const r = await moveBack(loopId, said);
+    if (!r.ok) return r;
+    done();
+    return { ok: true, closed: false, wait: r.wait, day: r.wait?.day ?? ("at" in said ? dayLabel(said.at) : null) };
+  } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
 export async function original(loopId: string) {
-  try { return await loadOriginal(loopId); } catch (e) { console.error("original", (e as Error).message); return null; }
+  try {
+    // On something he's waiting on, the message that matters is the last one, usually his own.
+    const [l] = await sql()<{ kind: string }[]>`select kind from loops where id = ${loopId} and user_id = ${USER_ID}`;
+    return await loadOriginal(loopId, l?.kind === "they_owe" ? "last" : false);
+  } catch (e) { console.error("original", (e as Error).message); return null; }
 }
 
 /** The email composer: who it goes to, from which address, signatures, the original's files. */
@@ -377,6 +396,10 @@ export async function setMode(formData: FormData) {
     await slackGoQuiet(mode, until).catch(() => null);
   } else {
     const db = sql();
+    // "I'm back" (nothing worth catching up on) goes home. Checked again here, in case something just landed.
+    const { awayState, catchUpWorth } = await import("@/lib/away");
+    const was = formData.get("then") === "brief" ? null : await awayState();
+    const home = !!was?.live && was.session.mode !== "focus" && !catchUpWorth(was);
     await db`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
     await endAway();
     const { slackBack } = await import("@/lib/slackstatus");
@@ -392,7 +415,12 @@ export async function setMode(formData: FormData) {
     const { redirect } = await import("next/navigation");
     // Left mid-Focus with time left: home shows "Where you were" first (lib/leave.ts). Otherwise the latest brief.
     const resume = await (await import("@/lib/leave")).resumeOffer().catch(() => null);
-    redirect(resume ? "/" : "/brief?back");
+    if (home && !resume) {
+      // Nothing to catch up on counts as caught up, so home doesn't send you to the brief anyway.
+      const { cookies } = await import("next/headers");
+      (await cookies()).set("bm_seen_at", String(Date.now() + 5000), { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
+    }
+    redirect(resume || home ? "/" : "/brief?back");
   }
   revalidatePath("/away");
   revalidatePath("/");
@@ -711,7 +739,9 @@ export async function chooseWork(formData: FormData) {
     const key = String(formData.get("key") ?? "") || null;
     const title = String(formData.get("title") ?? "").trim() || null;
     await workingDone(key);
-    if (!key?.startsWith("own:")) {
+    const { isReadKey, threadOfKey } = await import("@/lib/readkey");
+    if (isReadKey(key)) await (await import("@/lib/reading")).finishRead(threadOfKey(key!), true).catch(() => null);
+    else if (!key?.startsWith("own:")) {
       const { markDone } = await import("@/lib/taskdone");
       const r = await markDone(key, title).catch(() => null);
       if (r?.queued) await fireNow().catch(() => false);
@@ -802,26 +832,19 @@ export async function musicAction(formData: FormData) {
   revalidatePath("/");
 }
 
-const cleanChoice = (c: unknown) => {
-  const x = c as Record<string, unknown> | null;
-  if (!x || typeof x.uri !== "string" || !x.uri.startsWith("spotify:")) return null;
-  const img = typeof x.img === "string" && x.img.startsWith("https://") ? x.img : null;
-  return { uri: x.uri, name: String(x.name ?? "").slice(0, 120), sub: x.sub ? String(x.sub).slice(0, 120) : null, img, count: typeof x.count === "number" ? x.count : null };
-};
-
 /** Pick from the Focus screen: plays now and becomes this mode's default. */
 export async function musicPick(mode: string, choice: unknown) {
+  const { cleanChoice, musicPlay } = await import("@/lib/spotify");
   const c = cleanChoice(choice);
   if (!c) return;
-  const { musicPlay } = await import("@/lib/spotify");
   await musicPlay(String(mode), c);
   revalidatePath("/");
 }
 
 /** Pick from Settings: just saves the default (null = no music). */
 export async function musicSet(which: string, choice: unknown) {
-  if (which !== "focus" && which !== "away") return;
-  const { setDefault } = await import("@/lib/spotify");
+  if (which !== "focus" && which !== "away" && which !== "reading" && which !== "triage") return;
+  const { cleanChoice, setDefault } = await import("@/lib/spotify");
   await setDefault(which, choice ? cleanChoice(choice) : null);
   revalidatePath("/settings");
 }
@@ -938,25 +961,47 @@ export async function followUpAction(id: string, text: string) {
   try { const r = await followUp(id, text); delegateDone(); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
 }
 
-// ---------- Behind the scenes (FYI): kept-out mail, scored ----------
+// ---------- Behind the scenes (FYI): kept-out mail ----------
 
 const fyiSafe = async <T,>(f: () => Promise<T>) => {
   try { const r = await f(); revalidatePath("/brief"); return { ok: true as const, r }; }
   catch (e) { return { ok: false as const, error: plainError(e) }; }
 };
-/** The email itself plus what happens next time this sender writes. */
+/** The email itself, as it was sent. */
 export async function fyiMail(id: string) {
-  try {
-    const [mail, next] = await Promise.all([fyi.mailBody(id).catch(() => null), fyi.nextTimeFor(id).catch(() => "judgment" as const)]);
-    return { ok: true as const, mail, next };
-  } catch (e) { return { ok: false as const, error: plainError(e, "Couldn't load that email") }; }
+  try { return { ok: true as const, mail: await fyi.mailBody(id).catch(() => null) }; }
+  catch (e) { return { ok: false as const, error: plainError(e, "Couldn't load that email") }; }
 }
-export async function fyiNextTime(id: string, choice: fyi.NextTime) { return fyiSafe(() => fyi.setNextTime(id, choice)); }
-export async function fyiContext(id: string, note: string) { return fyiSafe(() => fyi.addContext(id, note)); }
-export async function fyiToBrief(id: string) { return fyiSafe(() => fyi.toBrief(id)); }
 export async function fyiArchive(id: string) { return fyiSafe(() => fyi.archiveOne(id)); }
-export async function fyiReview(id: string, call: "right" | "wanted") { return fyiSafe(() => fyi.review(id, call)); }
-export async function fyiLike(id: string, scope: "sender" | "kind") { return fyiSafe(() => fyi.likeThis(id, scope)); }
+
+// ---------- Why each call was made, and what a correction teaches (lib/calls.ts, Paper Pa1Z) ----------
+
+/** Dismiss › Wrong call: what to call emails like this one. */
+export async function likeAction(loopId: string) { try { return await calls.likeLoop(loopId); } catch { return null; } }
+
+/** None of these refresh the page: triage moves on by itself, and the panel stays open on what it says. */
+const askSafe = async <T,>(f: () => Promise<T>) => {
+  try { return { ok: true as const, r: await f() }; } catch (e) { return { ok: false as const, error: plainError(e) }; }
+};
+/** Wrong call on something kept out: it's in the brief, and emails like it will be too. The panel refreshes the page when it closes. */
+export async function wrongCallAction(id: string) { return askSafe(() => calls.wrongCall(id)); }
+export async function wrongScopeAction(id: string, w: calls.Wrong, from: calls.Scope, to: calls.Scope) { return askSafe(() => calls.wrongScope(id, w, from, to)); }
+export async function undoWrongAction(id: string, w: calls.Wrong, scope: calls.Scope) { return askSafe(() => calls.undoWrong(id, w, scope)); }
+export async function bringThisAction(id: string) {
+  return askSafe(async () => {
+    const { loopId } = await calls.bringThis(id);
+    const { loadRow } = await import("@/lib/today");
+    const row = await loadRow(loopId);
+    if (!row) throw new Error("That one is gone");
+    return row;
+  });
+}
+export async function bringMoreAction(id: string) { return askSafe(() => calls.bringMore(id)); }
+export async function keepTheseAction(id: string) { return askSafe(() => calls.keepThese(id)); }
+export async function skipAskAction(id: string) { return askSafe(() => calls.skipAsk(id)); }
+export async function undoAskAction(id: string, lesson: string | null) { return askSafe(() => calls.undoAsk(id, lesson)); }
+export async function answerReadingAction(id: string, yes: boolean) { return askSafe(() => calls.answerReading(id, yes)); }
+export async function undoReadingAction(id: string, yes: boolean) { return askSafe(() => calls.undoReading(id, yes)); }
 
 /** Settings > Sorting: which system sorts the day (the Phase 2 kill switch). */
 export async function savePipeline(formData: FormData) {
@@ -1421,4 +1466,26 @@ export async function saveFocusSettings(formData: FormData) {
   }));
   revalidatePath("/settings");
   revalidatePath("/");
+}
+
+/**
+ * Later ▾ on a Focus row (Paper Pa1Y, B). Marked in triage: "next" keeps it held for the focus after this one,
+ * "at" brings it back to Needs you at that time, "triage" unmarks it. Returns what Undo needs.
+ */
+export async function focusLaterAction(loopId: string, choice: "next" | "at" | "triage", iso?: string | null) {
+  const nf = await import("@/lib/nextfocus");
+  if (choice === "next") await nf.retargetMark(loopId, iso ?? new Date(Date.now() + 60 * 60_000).toISOString());
+  else {
+    await nf.unmark(loopId);
+    if (choice === "at" && iso) await applyAction(loopId, "snooze", "app", { snooze: iso }).catch(() => null);
+  }
+  revalidatePath("/");
+  return { ok: true as const };
+}
+/** Undo for Later ▾: held for this focus again, at the end of the list. */
+export async function focusLaterUndoAction(loopId: string) {
+  const nf = await import("@/lib/nextfocus");
+  await nf.markNextFocus(loopId, null).catch(() => null);
+  revalidatePath("/");
+  return { ok: true as const };
 }

@@ -2,6 +2,9 @@ import { sql, USER_ID } from "./db";
 import { acctFor, gmail } from "./gmail";
 import { detectOtp } from "./otp";
 import { partsOf, type FileMeta } from "./mime";
+import { decode, htmlToText, messageText, tidy } from "./mailtext";
+
+export { htmlToText, tidy };
 
 /**
  * The original message behind an item, so Kevin can read it in triage instead of opening Gmail, plus any
@@ -42,28 +45,6 @@ function collect(p: Part | undefined, out: { plain: string[]; html: string[] }) 
   else if (p.mimeType === "text/html" && p.body?.data) out.html.push(b64(p.body.data));
   for (const c of p.parts ?? []) collect(c, out);
   return out;
-}
-
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", "#39": "'" };
-const decode = (s: string) => s.replace(/&(#?\w+);/g, (m, e) => ENTITIES[e] ?? (e.startsWith("#") ? String.fromCharCode(Number(e.slice(1))) : m));
-
-export function htmlToText(html: string) {
-  return decode(
-    html
-      .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
-      .replace(/<br\s*\/?>/gi, "\n")
-      .replace(/<\/(p|div|tr|li|h\d)>/gi, "\n")
-      .replace(/<[^>]+>/g, "")
-  );
-}
-
-/** Drop quoted earlier replies and signatures-of-the-thread so the message reads cleanly. */
-export function tidy(text: string) {
-  // Some senders put a literal "\n" in their plain text (Amazon Pharmacy, Dec 14); read it as a line break.
-  const lines = text.replace(/\r/g, "").replace(/\\n/g, "\n").split("\n");
-  const cut = lines.findIndex((l) => /^On .{4,80} wrote:$/.test(l.trim()) || /^-{2,}\s*Original Message/i.test(l.trim()) || /^>/.test(l));
-  const kept = (cut > 0 ? lines.slice(0, cut) : lines).map((l) => l.replace(/[ \t]+/g, " ").trimEnd());
-  return kept.join("\n").replace(/\n{3,}/g, "\n\n").trim().slice(0, 6000);
 }
 
 // Only real actions become buttons (Kevin, Dec 8): pay, sign, RSVP, approve, review a doc. The label itself
@@ -138,12 +119,13 @@ function accountOf(context: Record<string, unknown> | null, url: string | null):
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-export async function loadOriginal(loopId: string, mine = false): Promise<Original | null> {
+/** mine: his own last message. "last": whoever wrote last, for something he's waiting on. */
+export async function loadOriginal(loopId: string, mine: boolean | "last" = false): Promise<Original | null> {
   const [row] = await sql()<{ dedupe_key: string | null; context: Record<string, unknown> | null; source_url: string | null }[]>`
     select dedupe_key, context, source_url from loops where id = ${loopId} and user_id = ${USER_ID}`;
   const key = row?.dedupe_key ?? "";
   const account = accountOf(row?.context ?? null, row?.source_url ?? null);
-  if (key.startsWith("gmail:")) return loadThread(key.slice(6), account, null, mine, false, loopId);
+  if (key.startsWith("gmail:")) return loadThread(key.slice(6), account, mine === "last" ? "last" : null, mine === true, false, loopId);
   // Sign-in codes are keyed by message, not thread (lib/realtime.ts fileOtp).
   if (key.startsWith("otp:gmail:")) {
     const msgId = key.slice(10);
@@ -206,7 +188,7 @@ export async function loadThread(threadId: string, account: string | null, msgId
   const parts = collect(latest.payload, { plain: [], html: [] });
   const html = parts.html.join("\n");
   const plain = parts.plain.join("\n");
-  const text = tidy(plain || htmlToText(html));
+  const text = messageText(plain, html);
   // Every action link in the whole thread counts, newest first, since a bill link can sit in an earlier message.
   let actions = actionLinks(html, plain);
   if (!actions.length) {
@@ -251,7 +233,7 @@ export async function loadThread(threadId: string, account: string | null, msgId
   const own = partsOf(latest.payload as never);
   const thread: ThreadMsg[] = msgs.slice(0, idx).map((m) => {
     const p = partsOf(m.payload as never);
-    const t = tidy(p.plain || htmlToText(p.html));
+    const t = messageText(p.plain, p.html);
     return {
       id: m.id, from: m.labelIds?.includes("SENT") ? "You" : nameOf(hdr(m, "from")) ?? "Unknown", fromAddr: m.labelIds?.includes("SENT") ? null : addrOf(hdr(m, "from")), mine: !!m.labelIds?.includes("SENT"),
       date: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null,

@@ -1,5 +1,7 @@
 import { waitingTitle } from "./waiting";
 import { sql, USER_ID, type Loop } from "./db";
+import { due, sentQuietly, setPlan, waitAgain } from "./checkback";
+import { hasDate, type Check, type Said } from "./comesback";
 
 /**
  * One triage engine for every surface (app, Claude, phone). Every action is stored with a snapshot of
@@ -58,14 +60,16 @@ export const SNOOZE_LABEL: Record<Snooze, string> = { later_today: "In 3 hours",
 export async function getQueue(limit = 30): Promise<QueueItem[]> {
   return sql()<QueueItem[]>`
     select * from loops
-    where user_id = ${USER_ID} and kind <> 'they_owe'
-      and (status = 'open' or (status = 'snoozed' and snooze_until <= now()))
+    where user_id = ${USER_ID}
+      and ((kind <> 'they_owe' and (status = 'open' or (status = 'snoozed' and snooze_until <= now())))
+        -- Something you're waiting on whose date has come (lib/checkback.ts).
+        or ${due()})
       -- A sign-in code or link that has stopped working is no use to anyone: it leaves the brief.
       and not (coalesce(context->>'otp', '') = 'true' and coalesce(context->>'expires_at', '') ~ '^\d{4}-' and (context->>'expires_at')::timestamptz < now())
     order by case when context->'focus'->>'rank' is null then 1
                   when coalesce(context->'focus'->>'at', '') !~ '^\d{4}-\d{2}-\d{2}T' then 1
                   when (context->'focus'->>'at')::timestamptz > now() - interval '24 hours' then 0 else 1 end,
-             case urgency when 'now' then 0 when 'today' then 1 else 2 end,
+             case when ${due()} then 1 when urgency = 'now' then 0 when urgency = 'today' then 1 else 2 end,
              due_at nulls last, first_seen_at
     limit ${limit}`;
 }
@@ -112,15 +116,26 @@ export async function applyAction(
   let until: Date | null = null;
   let lessonId: string | undefined;
 
+  const check = (item as unknown as { context?: { check?: Check } | null }).context?.check ?? null;
+  const dated = hasDate(item as Parameters<typeof hasDate>[0]);
+
   switch (action) {
     case "done":
       await db`update loops set status = 'closed', closed_reason = ${`Done ${who}`}, closed_at = now() where id = ${loopId}`;
       break;
     case "approve_draft":
+      if (dated) {
+        // "Sent it" on a follow-up: it goes on waiting, and the clock starts over.
+        await db`update loops set status = 'waiting', draft_text = null, context = coalesce(context, '{}'::jsonb) || ${db.json({ sent_at: new Date().toISOString() })} where id = ${loopId}`;
+        await sentQuietly(loopId);
+        break;
+      }
       await db`update loops set status = 'closed', closed_reason = ${`Draft approved ${who}; send it from Gmail drafts`}, closed_at = now() where id = ${loopId}`;
       break;
     case "snooze":
       until = snoozeUntil(opts.snooze || "tomorrow");
+      // On something you're waiting on, Later moves the date it comes back. It stays on Waiting until then.
+      if (dated) { await setPlan(loopId, { at: until.toISOString() }); break; }
       await db`update loops set status = 'snoozed', snooze_until = ${until} where id = ${loopId}`;
       break;
     case "not_important": {
@@ -144,13 +159,23 @@ export async function applyAction(
       lessonId = await addLesson(rule, "interrupt", "triage", loopId);
       break;
     }
-    case "reopen":
-      await db`update loops set status = 'open', snooze_until = null, closed_at = null, closed_reason = null,
+    case "reopen": {
+      // Undo on something you were waiting on puts it back exactly there, date included.
+      const [last] = item.kind === "they_owe" ? await db<{ snapshot: { kind?: string; check?: Check | null; draft?: string } | null }[]>`
+        select snapshot from actions where user_id = ${USER_ID} and loop_id = ${loopId} and action not in ('keep','reopen','should_interrupt') order by created_at desc limit 1` : [];
+      if (last?.snapshot?.kind === "they_owe") {
+        await db`update loops set status = 'waiting', snooze_until = null, closed_at = null, closed_reason = null, draft_text = coalesce(${last.snapshot.draft ?? null}, draft_text),
+          context = coalesce(context, '{}'::jsonb) || ${db.json((last.snapshot.check ? { check: last.snapshot.check } : {}) as never)} where id = ${loopId}`;
+      } else await db`update loops set status = 'open', snooze_until = null, closed_at = null, closed_reason = null,
         title = case when kind = 'they_owe' and context ? 'your_part' then context->>'your_part' else title end,
         kind = case when kind = 'they_owe' and context ? 'your_part' then 'you_owe' else kind end
         where id = ${loopId}`;
+      // Undo right after Wrong call or Not mine takes the rule back too.
+      await db`update lessons set active = false where user_id = ${USER_ID} and loop_id = ${loopId} and source = 'triage' and created_at > now() - interval '10 minutes'`;
       break;
+    }
     case "waiting":
+      if (dated) { await waitAgain(loopId); break; }
       // The ball is in their court now: it moves to "Waiting on others" and stops asking for you.
       if (item.kind !== "they_owe" && item.counterparty && item.source !== "claude" && item.source !== "codex") {
         // Kevin did his part, so the title says what's owed back to him (lib/waiting.ts).
@@ -159,6 +184,7 @@ export async function applyAction(
       } else {
         await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null where id = ${loopId}`;
       }
+      await sentQuietly(loopId);
       break;
     case "keep":
       break;
@@ -167,6 +193,7 @@ export async function applyAction(
   const snapshot = {
     kind: item.kind, urgency: item.urgency, title: item.title, why: item.why, counterparty: item.counterparty,
     source: item.source, category: item.category, had_draft: !!item.draft_text, briefs_seen: item.briefs_seen,
+    ...(check ? { check } : {}), ...(dated && action === "approve_draft" && item.draft_text ? { draft: item.draft_text } : {}),
     age_hours: Math.round((Date.now() - new Date(item.first_seen_at).getTime()) / 3600_000),
   };
   await db`insert into actions (user_id, loop_id, action, via, note, snooze_until, snapshot)
@@ -176,10 +203,23 @@ export async function applyAction(
   if (item.source === "missive" && !opts.missiveDone) {
     await import("./missive").then((m) => m.syncTriage(loopId, action)).catch((e) => console.error("missive sync", (e as Error).message));
   }
-  if (action === "snooze" && item.counterparty && !lessonId) {
+  if (action === "snooze" && item.counterparty && !lessonId && !dated) {
     lessonId = (await laterPattern(item.counterparty).catch((e) => { console.error("laterPattern", e); return null; })) ?? undefined;
   }
   return { ok: true, loop_id: loopId, action, title: item.title, snoozed_until: until?.toISOString(), lesson_id: lessonId };
+}
+
+/** Kevin moved the date something comes back. Recorded like a Later, so undo puts the old plan back. */
+export async function moveBack(loopId: string, said: Exclude<Said, { never: true }>, via: Via = "app") {
+  const item = await getItem(loopId);
+  if (!item) return { ok: false as const, error: "That item is gone" };
+  const check = (item as unknown as { context?: { check?: Check } | null }).context?.check ?? null;
+  const r = await setPlan(loopId, said);
+  if (!r.ok) return r;
+  const db = sql();
+  await db`insert into actions (user_id, loop_id, action, via, note, snooze_until, snapshot)
+           values (${USER_ID}, ${loopId}, 'snooze', ${via}, 'moved the date it comes back', ${r.wait?.at ?? null}, ${db.json({ kind: item.kind, title: item.title, counterparty: item.counterparty, source: item.source, ...(check ? { check } : {}) })})`;
+  return r;
 }
 
 /**
@@ -190,7 +230,7 @@ async function laterPattern(who: string): Promise<string | null> {
   const db = sql();
   const [c] = await db<{ n: number }[]>`
     select count(*)::int as n from actions
-    where user_id = ${USER_ID} and action = 'snooze' and snapshot->>'counterparty' = ${who} and created_at > now() - interval '14 days'`;
+    where user_id = ${USER_ID} and action = 'snooze' and snapshot->>'kind' is distinct from 'they_owe' and snapshot->>'counterparty' = ${who} and created_at > now() - interval '14 days'`;
   if ((c?.n ?? 0) < 3) return null;
   const [seen] = await db`select 1 from lessons where user_id = ${USER_ID} and source = 'pattern' and active and rule ilike ${"%" + who + "%"} limit 1`;
   if (seen) return null;

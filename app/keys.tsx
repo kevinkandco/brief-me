@@ -25,6 +25,8 @@ export type ItemKeyDetail = { id: string | null; k: ItemKey };
 // ---- Undo: the last thing done from a list registers how to take it back; Z runs it once.
 let undoFn: (() => void) | null = null;
 export function setUndo(fn: (() => void) | null) { undoFn = fn; }
+/** Take back the last thing, once. */
+export function runUndo() { const f = undoFn; undoFn = null; f?.(); }
 
 // ---- Selection (Sunsama's hover-or-select model)
 let selId: string | null = null;
@@ -50,9 +52,12 @@ export const SHORTCUTS: Short[] = [
   { group: "Move around", label: "Needs you (in Focus or Away: note something)", k: ["N"] },
   { group: "Move around", label: "Waiting on others", k: ["⇧", "W"] },
   { group: "Move around", label: "Calendar", k: ["J"] },
+  { group: "Move around", label: "Reading", k: ["⇧", "R"] },
+  { group: "Move around", label: "In a newsletter: done, next one / keep for later", k: ["E", "L"] },
   { group: "Move around", label: "Go through one by one", k: ["T"] },
   { group: "Move around", label: "Focus", k: ["F"] },
   { group: "Move around", label: "Focus: previous / next task", k: ["←", "→"] },
+  { group: "Move around", label: "In Focus or Away: read something", k: ["R"] },
   { group: "Move around", label: "Step away", k: ["K"] },
   { group: "Move around", label: "Play the brief", k: ["P"] },
   { group: "Move around", label: "Jump anywhere or ask", k: ["⌘", "K"] },
@@ -165,6 +170,7 @@ export function Keys() {
         if (key === " " && click('[data-k="cal-today"]')) { e.preventDefault(); return; }
       }
       if (e.shiftKey && lower === "w") { e.preventDefault(); router.push("/waiting"); return; }
+      if (e.shiftKey && lower === "r") { e.preventDefault(); router.push("/read"); return; }
       if (e.shiftKey && lower === "l") {
         e.preventDefault();
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
@@ -198,7 +204,7 @@ export function Keys() {
         return;
       }
       if (lower === "z") {
-        if (undoFn) { e.preventDefault(); const f = undoFn; undoFn = null; f(); }
+        if (undoFn) { e.preventDefault(); runUndo(); }
         else say("Nothing to undo");
         return;
       }
@@ -290,6 +296,7 @@ function Bar({ onClose, go }: { onClose: () => void; go: (href: string) => void 
     { label: "Needs you", k: ["N"], run: () => go("/needs") },
     { label: "Waiting on others", k: ["⇧", "W"], run: () => go("/waiting") },
     { label: "Calendar", k: ["J"], run: () => go("/calendar") },
+    { label: "Reading", k: ["⇧", "R"], run: () => go("/read") },
     { label: "Go through one by one", k: ["T"], run: () => go("/triage?one") },
     { label: "Focus", k: ["F"], run: () => press("f") },
     { label: "Step away", k: ["K"], run: () => press("k") },

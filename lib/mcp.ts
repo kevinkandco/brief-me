@@ -4,6 +4,7 @@ import { activeMode, getProfile, RANK, sql, USER_ID, type Loop } from "./db";
 import { pushToPhone } from "./notify";
 import { synthesize, attachAudio, VOICE_EAGERLY } from "./audio";
 import { classifyItems, DECISION_MODEL, BUCKETS } from "./classify";
+import { titleNow } from "./comesback";
 import { ACTIONS, addLesson, applyAction, forgetLesson, getLessons, getQueue, getWaiting, gradeCall, learningStats, ungradedCalls } from "./triage";
 import { TRIAGE_UI, triageWidgetHtml } from "./triage-widget";
 import { knowledgeText, listKnowledge, suggest, suggestFromSignals, type Suggestion } from "./knowledge";
@@ -511,10 +512,10 @@ export function registerTools(server: McpServer) {
     },
     async ({ limit }) => {
       const items = await getQueue(limit);
-      const waiting = await getWaiting(10);
+      const waiting = (await getWaiting(20)).filter((w) => !items.some((i) => i.id === w.id)).slice(0, 10);
       const calls = await ungradedCalls(5);
       const slim = items.map((l) => ({
-        id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
+        id: l.id, title: titleNow(l), kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
         source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text, draft_url: l.draft_url,
         due_at: l.due_at, category: l.category,
       }));
@@ -554,13 +555,13 @@ export function registerTools(server: McpServer) {
     {
       title: "Replies to put in drafts",
       description:
-        "Run on every check-in. Lists items where the user wrote or edited a reply in the app (save: put draft_text into Gmail drafts in that thread, or a Slack draft in that thread, replacing any earlier Brief Me draft) and items where they asked for a reply to be written (write: draft one in their voice, save it the same way). NEVER send. Call draft_done for each afterwards.",
+        "Run on every check-in. Lists items where the user wrote or edited a reply in the app (save: put draft_text into Gmail drafts in that thread, or a Slack draft in that thread, replacing any earlier Brief Me draft) and items where they asked for a reply to be written (write: draft one in their voice, save it the same way; when note is set it is what they want to say, so say exactly that; otherwise read the whole thread, not a preview, and answer every question in it, with a [bracketed blank] where only they know the answer). Never name what their other calendar events are. NEVER send. Call draft_done for each afterwards.",
       inputSchema: {},
       annotations: { readOnlyHint: true },
     },
     async () => {
-      const rows = await sql()<{ id: string; title: string; counterparty: string | null; source: string | null; source_url: string | null; draft_text: string | null; draft_url: string | null; summary: string | null; mode: string }[]>`
-        select id, title, counterparty, source, source_url, draft_text, draft_url, summary,
+      const rows = await sql()<{ id: string; title: string; counterparty: string | null; source: string | null; source_url: string | null; draft_text: string | null; draft_url: string | null; summary: string | null; note: string | null; mode: string }[]>`
+        select id, title, counterparty, source, source_url, draft_text, draft_url, summary, context->>'draft_note' as note,
                case when context->>'draft_save' = 'pending' then 'save' else 'write' end as mode
         from loops where user_id = ${USER_ID} and status in ('open','snoozed','waiting')
           and (context->>'draft_save' = 'pending' or context->>'draft_request' = 'pending')
@@ -579,7 +580,7 @@ export function registerTools(server: McpServer) {
     async ({ loop_id, draft_text, draft_url }) => {
       const db = sql();
       await db`update loops set draft_text = coalesce(${draft_text ?? null}, draft_text), draft_url = coalesce(${draft_url ?? null}, draft_url),
-        context = (coalesce(context, '{}'::jsonb) - 'draft_request') || ${db.json({ draft_save: "done", draft_saved_at: new Date().toISOString() })}
+        context = (coalesce(context, '{}'::jsonb) - 'draft_request' - 'draft_note') || ${db.json({ draft_save: "done", draft_saved_at: new Date().toISOString() })}
         where id = ${loop_id} and user_id = ${USER_ID}`;
       return json({ ok: true });
     }

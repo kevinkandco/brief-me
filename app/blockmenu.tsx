@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { createPortal } from "react-dom";
 import { blockTime } from "./actions/blocks";
 import { Icon } from "./icons";
+import { allReading, isReadKey } from "@/lib/readkey";
 import { HandOffMenu, TaskHandLine } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
 
@@ -63,7 +64,7 @@ export function BlockMenu({ slot, canWrite, label = "Block it", compact = false,
     setErr(null);
     const total = picked.reduce((a, t) => a + (t.minutes ?? 0), 0);
     // Tasks with estimates get just that long (at least 15 min), so the rest stays free. Over the stretch: end with it.
-    const end = !whole && picked.length && total >= 15 ? Math.min(slot.end, slot.start + total * 60_000) : slot.end;
+    const end = !whole && picked.length && (total >= 15 || (total && allReading(picked))) ? Math.min(slot.end, slot.start + Math.max(15, total) * 60_000) : slot.end;
     const r = await blockTime({
       mode, start: new Date(slot.start).toISOString(), end: new Date(end).toISOString(), title: picked[0]?.title ?? null,
       tasks: picked.map((t) => ({ key: t.key, title: t.title, url: t.url, minutes: t.minutes, source: t.source })), replace: replace ?? null,
@@ -153,11 +154,18 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
   const total = picked.reduce((a, t) => a + (t.minutes ?? 0), 0);
   const left = stretch - total;
   const over = left < 0;
-  const end = picked.length && total >= 15 ? Math.min(slot.end, slot.start + total * 60_000) : slot.end;
+  const end = picked.length && (total >= 15 || (total && allReading(picked))) ? Math.min(slot.end, slot.start + Math.max(15, total) * 60_000) : slot.end;
   const range = (e: number) => `${hm(slot.start)}–${hm(e)}`;
 
   const needle = q.trim().toLowerCase();
-  const shown = needle ? list.filter((t) => t.title.toLowerCase().includes(needle) || (t.project ?? "").toLowerCase().includes(needle)) : list;
+  // Newsletters you picked sit together above your tasks, as one row until you want to choose.
+  const reads = list.filter((t) => isReadKey(t.key));
+  const [which, setWhich] = useState(false);
+  const readMin = reads.reduce((n, t) => n + (t.minutes ?? 0), 0);
+  const readOn = reads.filter((t) => sel.includes(t.key)).length;
+  const toggleReads = () => setSel((s) => (readOn ? s.filter((k) => !isReadKey(k)) : [...s, ...reads.map((t) => t.key)].slice(0, 12)));
+  const work = list.filter((t) => !isReadKey(t.key));
+  const shown = needle ? list.filter((t) => t.title.toLowerCase().includes(needle) || (t.project ?? "").toLowerCase().includes(needle)) : work;
   const best = needle ? [] : shown.filter((t) => t.pick && (!t.minutes || t.minutes <= stretch)).slice(0, 3);
   const others = shown.filter((t) => !best.includes(t));
   // A ticked task sits with what fits; the rest is measured against what is left.
@@ -176,7 +184,7 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
   const toggle = (k: string) => setSel((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
   const mode = slot.mode;
   const primary = picked.length
-    ? `Block ${range(end)}${picked.length > 1 ? ` for these ${picked.length}` : ""}`
+    ? `Block ${range(end)}${picked.every((t) => isReadKey(t.key)) ? " to read" : picked.length > 1 ? ` for these ${picked.length}` : ""}`
     : mode === "away" ? `Away ${range(slot.end)}` : `Focus ${range(slot.end)}, no task`;
   const home = from?.source ? from.href ?? SOURCE_HOME[from.source] ?? null : null;
 
@@ -196,10 +204,32 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
         {from && from.n ? (home ? <a className="bl-src" href={home} target="_blank" rel="noreferrer">{from.n} open in {from.source} ↗</a> : <span className="bl-src">{from.n} on today&apos;s list</span>) : null}
         {place.kind === "sheet" ? <button type="button" className="bl-x" aria-label="Close" onClick={onClose}><Icon name="x" size={14} /></button> : null}
       </div>
-      {list.length > 6 ? (
+      {work.length > 6 ? (
         <label className="bl-q"><Icon name="search" size={14} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a task on today's list" aria-label="Find a task" /></label>
       ) : null}
       <div className="bl-scroll">
+        {reads.length && !needle ? (
+          <div className="bl-g">
+            <div className="bl-gl bl-read">Reading</div>
+            <div className={`bl-r${readOn ? " on" : ""}`}>
+              <button type="button" className="bl-c" role="checkbox" aria-checked={readOn === reads.length ? true : readOn ? "mixed" : false} aria-label="Read the newsletters you picked" onClick={toggleReads}>{readOn ? <Icon name="check" size={11} /> : null}</button>
+              <button type="button" className="bl-t" disabled={pending} title="Block time for these" onClick={() => onHold("focus", (readOn ? reads.filter((t) => sel.includes(t.key)) : reads).slice(0, 12))}>{reads.length === 1 ? `Read ${reads[0].title}` : `Read ${readOn && readOn < reads.length ? `${readOn} of ${reads.length}` : reads.length} newsletters`}</button>
+              {reads.length > 1 ? <button type="button" className="bl-which" aria-expanded={which} onClick={() => setWhich(!which)}>{which ? "Hide" : "Pick which"}</button> : null}
+              <span className="bl-m">{readMin ? len(readMin) : ""}</span>
+            </div>
+            {reads.length > 1 && !which ? <p className="bl-rs">{reads.slice(0, 2).map((t) => t.title).join(", ")}{reads.length > 2 ? ` +${reads.length - 2}` : ""}</p> : null}
+            {which ? reads.map((t) => {
+              const on = sel.includes(t.key);
+              return (
+                <div key={t.key} className={`bl-r bl-in${on ? " on" : ""}`}>
+                  <button type="button" className="bl-c" role="checkbox" aria-checked={on} aria-label={`${on ? "Untick" : "Tick"} ${t.title}`} onClick={() => toggle(t.key)}>{on ? <Icon name="check" size={11} /> : null}</button>
+                  <button type="button" className="bl-t" onClick={() => toggle(t.key)}>{t.title}</button>
+                  <span className="bl-m">{t.minutes ? len(t.minutes) : ""}</span>
+                </div>
+              );
+            }) : null}
+          </div>
+        ) : null}
         {groups.map(([name, rows, dim]) => rows.length ? (
           <div key={name} className={`bl-g${dim ? " dim" : ""}`}>
             <div className="bl-gl">{name}</div>
@@ -224,7 +254,7 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
             })}
           </div>
         ) : null)}
-        {!shown.length ? <p className="bl-none">{needle ? "Nothing on today's list matches." : "Nothing on today's list. Block it without a task below."}</p> : null}
+        {!shown.length && (needle || !reads.length) ? <p className="bl-none">{needle ? "Nothing on today's list matches." : "Nothing on today's list. Block it without a task below."}</p> : null}
       </div>
       <div className="bl-foot">
         {picked.length ? (
@@ -240,7 +270,7 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
           {picked.length || mode === "away" ? <button type="button" className="bl-gh" disabled={pending} onClick={() => onHold("focus", [], true)}>Focus</button> : null}
           {mode === "focus" || picked.length ? <button type="button" className="bl-gh" disabled={pending} onClick={() => onHold("away", [], true)}>Away</button> : null}
         </div>
-        <p className="bl-note">{canWrite ? "Busy on your calendars. Starts by itself. Delete the event to cancel." : "Held here. Reconnect Google to put it on your calendar."}</p>
+        <p className="bl-note">{canWrite && picked.length && picked.every((t) => isReadKey(t.key)) ? "On your calendar as “Reading”. The first one opens when it starts." : canWrite ? "Busy on your calendars. Starts by itself. Delete the event to cancel." : "Held here. Reconnect Google to put it on your calendar."}</p>
         {err ? <p className="bm-err">{err}</p> : null}
       </div>
     </div>

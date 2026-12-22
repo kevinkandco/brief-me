@@ -88,6 +88,19 @@ export async function compileRules(): Promise<{ added: number; removed: number }
   return { added, removed: gone.length };
 }
 
+/**
+ * Kevin wants mail from this sender after all. A rule settles mail before any lesson is read, so a noise rule
+ * here has to go or the lesson would never get its turn. Comes back with the learned rule it turned off, for undo.
+ */
+export async function letThrough(sender: string): Promise<string | null> {
+  const db = sql();
+  const match = sender.trim().toLowerCase();
+  await db`delete from rules where user_id = ${USER_ID} and match = ${match} and source = 'keep_out'`.catch(() => null);
+  const [r] = await db<{ id: string }[]>`update rules set active = false where user_id = ${USER_ID} and match = ${match} and source = 'learned' and verdict = 'noise' and active returning id`.catch(() => []);
+  cache = null;
+  return r?.id ?? null;
+}
+
 /** Turn a rule off (Kevin's undo on /learn) or back on. An off rule is never re-learned. */
 export async function setRule(id: string, active: boolean) {
   await sql()`update rules set active = ${active} where id = ${id} and user_id = ${USER_ID}`;

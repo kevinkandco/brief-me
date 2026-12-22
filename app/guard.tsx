@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BackButton } from "./back";
+import { BackButton, CATCH_UP } from "./back";
+import { awayFoot } from "@/lib/catchup";
 import { autoRefresh, extendMode, keepFocus, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 import { useNow } from "./live";
@@ -17,9 +18,10 @@ import { claudeSentence, type ClaudeNow } from "@/lib/claudeline";
 import { EndFocusSplit, type KeepOffer } from "./endfocus";
 import { GRACE_CAP_MIN, graceMinutes, TimesUp } from "./timesup";
 import { NoteLine, useNotedCount } from "./noteline";
+import { ReadLine, ReadPeek, useReadKey } from "./readpeek";
+import type { ModeReading } from "@/lib/reading";
 
 const TITLE: Record<string, string> = { focus: "You're in focus", away: "You're away", offline: "You're away", vacation: "Enjoy the time off" };
-const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online now", vacation: "End vacation now" };
 
 const fmt = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -31,10 +33,14 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null }: { mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
+export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null, reading = null, worth = false }: { /** Something came in that a catch-up would tell you. */ worth?: boolean; reading?: ModeReading | null; mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
+  // Reading without leaving the mode (Dec 22): Away names the next one; Focus only has a link that opens the list.
+  const [readAsk, setReadAsk] = useState(0);
+  const [readOpen, setReadOpen] = useState(false);
+  const toRead = reading?.first ?? null;
   // Ending the mode: everything but the button settles back while the brief loads, so the tap reads as taken.
   const [leaving, setLeaving] = useState(false);
   useEffect(() => { if (!leaving) return; const t = setTimeout(() => setLeaving(false), 8000); return () => clearTimeout(t); }, [leaving]);
@@ -71,6 +77,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
   // Answered with Keep going: the timer runs again to the new end, and the question comes back then.
   const asking = focus && askedAt != null;
   const kept = () => { sessionStorage.removeItem(askKey); setAskedAt(null); };
+  useReadKey(toRead ? () => { if (focus) { if (!asking) setReadAsk((n) => n + 1); } else router.push(`/read/${toRead.thread}`); } : null);
   const timed = (mode === "offline" || mode === "away") && !!untilLabel;
   const MODE = ({ focus: "Focus", away: "Away", offline: "Away", vacation: "Vacation" } as Record<string, string>)[mode] ?? "Away";
   const since = new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
@@ -89,10 +96,11 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
         {asking
           ? <div className={`g-timer g-tf t-${mode} tu-over`}><span>Focus · block ended {new Date(askedAt!).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })}</span><b>0:00</b></div>
           : <div className={`g-timer g-tf t-${mode}`}><span>{timerLabel}</span><b>{timer}</b></div>}
-        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} until={until} />
+        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} until={until} reading={reading} readAsk={readAsk} />
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
         {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}
+        {!focus && toRead ? <ReadLine item={toRead} onMore={() => setReadOpen(true)} /> : null}
         {focus && block ? null /* the block lists Claude's part itself, plus one line for the rest */
           : focus && cnow && cnow.needs.length + cnow.moving.length > 0 ? <ClaudeInPlace now={cnow} where="focus" />
           : !focus && cnow && cnow.needs.length + cnow.moving.length > 0 ? (() => {
@@ -117,11 +125,12 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
           <div className="g-pair">
             <HoldButton mode={mode} start={start} stop={stop} />
             {focus ? <EndFocusSplit keep={keep} place={place} onPick={() => setLeaving(true)} />
-              : <form action={setMode} onSubmit={() => setLeaving(true)}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>}
+              : <form action={setMode} onSubmit={() => setLeaving(true)}><input type="hidden" name="mode" value="" />{worth ? <input type="hidden" name="then" value="brief" /> : null}<BackButton label={worth ? CATCH_UP : "I'm back"} /></form>}
           </div>
           {/* Extend only makes sense for a timed mode; "until I return" has no end time to push. */}
-          {focus && until ? (
-            <div className="g-extw">
+          {focus && (until || toRead) ? (
+            <div className="g-more">
+            {until ? <div className="g-extw">
               <button type="button" className="g-extt" aria-expanded={ext} onClick={() => setExt(!ext)}>
                 Extend<svg width="11" height="11" viewBox="0 0 24 24" aria-hidden><path d={ext ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
               </button>
@@ -135,14 +144,17 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
                   {prep != null && [15, 30, 60].some((m) => m > prep) ? <p className="g-extn">+{[15, 30, 60].find((m) => m > prep) === 60 ? "1 hour" : `${[15, 30, 60].find((m) => m > prep)} min`} runs into your call</p> : null}
                 </>
               ) : null}
+            </div> : null}
+            {toRead && !ext ? <button type="button" className="g-extt g-read" onClick={() => setReadAsk((n) => n + 1)}>Read something<kbd>R</kbd></button> : null}
             </div>
           ) : null}
         </div>}
         {asking ? null : focus
           ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}{andNoted}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
-          : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}${andNoted}. ` : noted ? `You noted ${noted}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
+          : <p className="g-foot">{awayFoot({ mode, startedAt, held, worth, came: watched > 0 || peek.keptN > 0, noted, now })}</p>}
       </div>
       {mode !== "vacation" && !asking ? <NoteLine mode={mode} until={until} evening={evening} meetings={meetings} onCount={bumpNoted} /> : null}
+      {!focus && reading && toRead && stage === "idle" ? <ReadPeek reading={reading} mode={mode} open={readOpen} setOpen={setReadOpen} /> : null}
       {stage === "idle" ? <CalendarPeek meetings={meetings} /> : null}
       <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} small={(mode === "away" || mode === "offline") && small.length ? small[0].title : null} claude={cnow ? claudeSentence(cnow) : null} />
     </div>

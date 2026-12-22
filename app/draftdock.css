@@ -1,0 +1,81 @@
+/* The pinned reply draft (Paper Pa23): the reply box as it was, open by default, with a fold and a pop-out. */
+.dk,.dk-box{display:contents}
+.dk-main{flex:1 1 0;min-width:0}
+/* About half the panel at most, so the email stays in view above it */
+.ip-foot .dk:not(.popped) .mc{max-height:min(48dvh,460px)}
+.dk button.dk-ic{all:unset;box-sizing:border-box;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:24px;height:22px;border-radius:6px;color:var(--mute);flex:none}
+.dk button.dk-ic:hover{color:var(--ink);background:var(--mint2)}
+.dk button.dk-ic:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+.dk button.dk-ic:disabled{opacity:.4;cursor:default}
+.dk-ic svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.dk-fold svg{width:14px;height:14px}
+.dk button.dk-line{all:unset;box-sizing:border-box;cursor:pointer;flex:1 1 0;min-width:0;padding-left:4px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:13px;line-height:22px;color:var(--mute)}
+.dk button.dk-line:hover{color:var(--ink)}
+.dk-extra{display:inline-flex;align-items:center;gap:0;margin-right:-8px}
+.dk-extra>button,.dk-extra .ip-pop>button{all:unset;box-sizing:border-box;cursor:pointer;padding:5px 8px;border-radius:999px;font-size:13px;line-height:18px;color:var(--sub);white-space:nowrap}
+.dk-extra>button:hover,.dk-extra .ip-pop>button:hover,.dk-extra .ip-pop>button.on{color:var(--ink);background:var(--mint2)}
+.dk-extra>button:focus-visible,.dk-extra .ip-pop>button:focus-visible{outline:2px solid var(--green)}
+.dk-extra .ip-pop>.tri-pop{left:auto;right:0;transform-origin:bottom right}
+/* Folded: one line, and the Send row stays where it was */
+.dk.folded .mc-mid,.dk.folded .mc-row,.dk.folded .mc-cc,.dk.folded .mc-ic,.dk.folded .mc-from,.dk.folded .sc-also,.dk.folded .sc-box,.dk.folded .nd-line,.dk.folded .nd-used{display:none}
+.dk.folded .mc-top>.sp{display:none}
+.dk-peek{display:none}
+/* Popped out */
+.dk.popped{display:grid;place-items:center;position:fixed;inset:0;z-index:20;color:var(--ink)}
+.dk.popped .dk-scrim{position:absolute;inset:0;background:rgba(0,0,0,.5);animation:bmFade .2s ease-out}
+html[data-theme=dark] .dk.popped .dk-scrim{background:rgba(0,0,0,.68)}
+.dk.popped .dk-box{position:relative;display:flex;box-sizing:border-box;width:min(1160px,calc(100vw - 80px));height:min(740px,calc(100dvh - 80px));background:var(--ipbg);border:1px solid var(--line2);border-radius:18px;box-shadow:0 30px 80px rgb(0 0 0 / 35%);animation:dkPop .24s cubic-bezier(.16,1,.3,1)}
+@keyframes dkPop{from{opacity:0;scale:.98}}
+.dk-side{box-sizing:border-box;width:42%;flex:none;overflow:auto;overscroll-behavior:contain;padding:28px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:18px}
+.dk-side h3{margin:0;font-size:18px;line-height:24px;font-weight:700;letter-spacing:-.01em;color:var(--ink)}
+.dk-side .ip-sec.rule{border-top:0;padding-top:0}
+.dk.popped .dk-main{flex:1;min-width:0;display:flex}
+.dk.popped .mc,.dk.popped .mv-box{flex:1;min-width:0;box-sizing:border-box;max-height:none;padding:24px 36px 22px}
+.dk.popped .mc-mid{flex:1}
+.dk.popped .mc-body{font-size:16px;line-height:26px;margin-top:12px}
+.dk.popped .mc-mode{font-size:14px}
+.dk.popped .sc-box,.dk.popped .mv-text{flex:1;height:auto!important;max-height:none;font-size:16px;line-height:26px;resize:none}
+.dk.popped .dk-extra{display:none}
+.dk:not(.popped) .mc-hint.alt{display:none}
+@media (max-width:900px){
+  .dk button.dk-ic{width:36px;height:34px}
+  .dk-ic svg{width:15px;height:15px}
+  .dk-fold svg{width:17px;height:17px}
+  .dk button.dk-line{line-height:34px}
+  .dk .mc-ac,.dk .mc-ppl input{min-width:24px;flex:1 1 24px}
+  .ip-foot .dk:not(.popped) .mc{max-height:48dvh}
+  /* The formatting icons come up when you're writing, in place of Done, Later and ··· */
+  .dk:not(.popped):not(:has(.mc-body:focus,.sc-box:focus)) .mc-ic>:not(.mc-rw){display:none}
+  .dk:has(.mc-body:focus,.sc-box:focus) .dk-extra{display:none}
+  .dk-extra>button,.dk-extra .ip-pop>button{padding:9px 8px}
+  .dk.popped .dk-box{width:100%;height:100dvh;border:0;border-radius:0}
+  .dk-side{display:none}
+  .dk-peek{display:block;flex:none}
+  .dk-peek>button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;width:100%;padding:9px 14px;border-radius:10px;background:#F7F7F5;color:#1A1A1A;font-size:13px;line-height:20px;border:1px solid var(--line2)}
+  .dk-peek b{font-weight:600;flex:none}
+  .dk-peek span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#6B6B6B}
+  .dk-peek i{font-style:normal;font-size:10px}
+  .dk-peek-in{max-height:45dvh;overflow:auto;padding-top:10px}
+  .dk-peek-in .ip-sec-h{display:none}
+  .dk-peek-in .ip-sec.rule{border-top:0;padding-top:0}
+  .dk.popped .mc,.dk.popped .mv-box{position:relative;padding:calc(12px + env(safe-area-inset-top)) 20px calc(12px + env(safe-area-inset-bottom))}
+  /* Send moves up beside the title, so the keyboard never covers it */
+  .dk.popped .mc-top,.dk.popped .mv-top{min-height:40px;padding-right:110px;align-items:center}
+  .dk.popped .dk-back{order:-1;margin-left:-8px}
+  .dk.popped .mc-act>.mc-pop:first-child,.dk.popped .mc-act>.mc-send:first-child,.dk.popped .mv-send>.primary:first-child{position:absolute;top:calc(12px + env(safe-area-inset-top));right:20px}
+  .dk.popped .mc-menu.up{bottom:auto;top:calc(100% + 8px);left:auto;right:0}
+  .dk.popped .mc-top{flex-wrap:wrap}
+  .dk.popped .mc-frompop{order:5;flex-basis:100%}
+}
+@media (prefers-reduced-motion:reduce){.dk.popped .dk-box,.dk.popped .dk-scrim{animation:none}}
+
+/* Triage: the draft and the card's buttons stay at the bottom while the email scrolls behind them. */
+.triage:has(>.tri-dock){padding-bottom:0}
+.tri-card.docked{margin:0;padding-bottom:28px}
+.tri-dock{position:sticky;bottom:0;z-index:3;margin-top:auto;flex-shrink:0;background:var(--bg);border-top:1px solid var(--line2);padding-bottom:calc(18px + env(safe-area-inset-bottom));animation:bmCardIn .34s var(--ease-out)}
+.tri-dock .mc{padding:14px 0 0;max-height:min(50dvh,460px)}
+.tri-dock .mv-box{padding:14px 0 0}
+.tri-dock .dk:not(.popped) .mc-sig,.tri-dock .dk:not(.popped) .mc-more{display:none}
+.tri-dock .tri-acts{position:relative;margin-top:8px}
+.tri-dock .tri-acts>.tri-pop{position:absolute;left:0;bottom:calc(100% + 8px);z-index:4;box-sizing:border-box;max-height:70dvh;overflow:auto}
+@media (max-width:900px){.tri-dock .mc{max-height:40dvh}.tri-dock .tri-btns button{padding:8px 11px}}

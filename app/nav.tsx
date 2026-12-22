@@ -38,8 +38,8 @@ import { Rail, type RailCounts, type RailTab } from "./rail";
 import { Logo } from "./icons";
 
 const LABEL: Record<string, string> = { focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" };
-type Tab = "today" | "away" | "settings" | "needs" | "waiting" | "calendar" | "brief";
-const RAIL: Record<Tab, RailTab> = { today: "home", away: null, settings: "settings", needs: "needs", waiting: "waiting", calendar: "calendar", brief: null };
+type Tab = "today" | "away" | "settings" | "needs" | "waiting" | "calendar" | "reading" | "brief";
+const RAIL: Record<Tab, RailTab> = { today: "home", away: null, settings: "settings", needs: "needs", waiting: "waiting", calendar: "calendar", reading: "reading", brief: null };
 
 export { Logo };
 
@@ -55,6 +55,7 @@ const CRUMB: Partial<Record<Tab, Crumb[]>> = {
   needs: [{ label: "Needs you" }],
   waiting: [{ label: "Waiting on others" }],
   calendar: [{ label: "Calendar" }],
+  reading: [{ label: "Reading" }],
   settings: [{ label: "Settings" }],
 };
 

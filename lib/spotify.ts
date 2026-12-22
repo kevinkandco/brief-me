@@ -10,12 +10,28 @@ import { sql, USER_ID } from "./db";
  */
 
 export type Choice = { uri: string; name: string; sub: string | null; img?: string | null; count?: number | null };
+/** What a playlist can be set for. Reading and triage aren't modes: they can happen inside Focus or Away, or with no mode on. */
+export type Side = "reading" | "triage";
+export type MusicKey = "focus" | "away" | Side;
+/** Where the mode's music was when reading or triage took over, so it comes back at the same song. */
+type Back = { key: "focus" | "away"; track: string | null; ms: number };
 export type MusicData = {
   refresh_token?: string;
   access_token?: string;
   expires_at?: number;
   focus?: Choice | null;
   away?: Choice | null;
+  /** Null = reading keeps whatever the mode plays. */
+  reading?: Choice | null;
+  /** Null = triage keeps whatever the mode plays, or uses the Focus playlist when no mode is on. */
+  triage?: Choice | null;
+  /** What triage is playing, since it may have borrowed another playlist. */
+  borrowed?: Choice | null;
+  /** Whose playlist we started last. */
+  playing?: MusicKey | null;
+  back?: Back | null;
+  /** Reading or triaging on the side of a mode, not a reading block: the mode ending doesn't cut the music off midway. */
+  aside?: boolean;
   recent?: (Choice & { n: number })[];
   /** True while music we started is (as far as we know) playing, so ending the mode only pauses what we started. */
   ours?: boolean;
@@ -90,8 +106,8 @@ async function reason(r: Response): Promise<"no_device" | "premium" | "other"> {
 }
 
 /** Play a choice. With no active device, wake the first device where Spotify is open. */
-async function play(d: MusicData, c: Choice): Promise<"ok" | "no_device" | "premium" | "other"> {
-  const body = JSON.stringify({ context_uri: c.uri });
+async function play(d: MusicData, c: Choice, at?: Back | null): Promise<"ok" | "no_device" | "premium" | "other"> {
+  const body = JSON.stringify({ context_uri: c.uri, ...(at?.track ? { offset: { uri: at.track }, position_ms: at.ms } : {}) });
   let r = await api(d, "/me/player/play", { method: "PUT", body });
   if (r.ok) return "ok";
   let why = await reason(r);
@@ -108,29 +124,53 @@ async function play(d: MusicData, c: Choice): Promise<"ok" | "no_device" | "prem
 
 const modeKey = (mode: string) => (mode === "focus" ? "focus" : mode === "away" || mode === "offline" ? "away" : null);
 
+type Player = { is_playing?: boolean; progress_ms?: number | null; item?: { uri?: string } | null; context?: { uri?: string } | null; device?: { name?: string } | null };
+/** What Spotify is doing now. Null = nothing open, or it couldn't say. */
+async function player(d: MusicData): Promise<Player | null> {
+  const r = await api(d, "/me/player").catch(() => null);
+  return r?.status === 200 ? ((await r.json().catch(() => null)) as Player | null) : null;
+}
+/** Playing, and it's this choice. Spotify leaves the context out for some playlists; then we go by what we started. */
+const isOn = (p: Player | null, c: Choice | null | undefined) => !!p?.is_playing && (!p.context?.uri || p.context.uri === c?.uri);
+
+/** The choice we last started for this key. */
+const started = (d: MusicData, k: MusicKey | null | undefined): Choice | null => (!k ? null : k === "triage" ? d.borrowed ?? d.triage ?? d.focus ?? null : d[k] ?? null);
+
 /** A mode started: play its music if one is set; otherwise stop anything we started. Never throws. */
-export async function musicStart(mode: string) {
+export async function musicStart(mode: string, reading = false) {
   try {
     const d = await getMusic();
     if (!d) return;
-    const k = modeKey(mode);
+    const k: MusicKey | null = reading && d.reading ? "reading" : modeKey(mode);
     const c = k ? d[k] : null;
     if (!c) { await musicStop(); return; }
+    // Straight from triage into Focus with music on: the Focus playlist takes over, or simply plays on if it's the same one.
+    if (k === "focus" && d.ours && d.playing === "triage" && isOn(await player(d), started(d, "triage"))) {
+      const r = started(d, "triage")?.uri === c.uri ? "ok" : await play(d, c);
+      if (r === "ok") { await saveIntegration("spotify", { ours: true, problem: null, paused: false, playing: "focus", back: null, aside: false }); return; }
+    }
     // Not automatic: stop anything we started for the last mode and wait for a tap.
-    if (!d.auto) { await musicStop(); await saveIntegration("spotify", { ours: false, paused: false, problem: null }); return; }
+    if (!d.auto) { await musicStop(); await saveIntegration("spotify", { ours: false, paused: false, problem: null, playing: null, back: null, aside: false }); return; }
     const r = await play(d, c);
     const recent = bump(d.recent ?? [], c);
-    await saveIntegration("spotify", { ours: r === "ok", problem: r === "ok" || r === "other" ? null : r, paused: false, recent });
+    await saveIntegration("spotify", { ours: r === "ok", problem: r === "ok" || r === "other" ? null : r, paused: false, recent, playing: k, back: null, aside: false });
   } catch (e) { console.error("spotify start", e); }
 }
 
-/** The mode ended: pause, but only if the music is ours. Never throws. */
-export async function musicStop() {
+/**
+ * The mode ended: pause, but only if the music is ours. Never throws.
+ * When Away runs out while you're reading or triaging, that music plays on, and there's no mode music to go back to.
+ */
+export async function musicStop(expired = false) {
   try {
     const d = await getMusic();
-    if (!d?.ours) return;
-    await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
-    await saveIntegration("spotify", { ours: false, problem: null, paused: false });
+    if (!d) return;
+    if (expired && (d.playing === "reading" || d.playing === "triage") && d.aside) { await saveIntegration("spotify", { back: null }); return; }
+    if (!d.ours) { if (d.playing || d.back) await saveIntegration("spotify", { playing: null, back: null, aside: false }); return; }
+    // Something you put on yourself since then keeps playing.
+    const p = d.playing ? await player(d) : null;
+    if (!p?.is_playing || isOn(p, started(d, d.playing))) await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+    await saveIntegration("spotify", { ours: false, problem: null, paused: false, playing: null, back: null, aside: false });
   } catch (e) { console.error("spotify stop", e); }
 }
 
@@ -142,22 +182,33 @@ export async function musicPause() {
 }
 
 /** Play now (resume, retry, or a new pick). A new pick becomes the default for this mode. */
-export async function musicPlay(mode: string, pick?: Choice) {
+export async function musicPlay(mode: string, pick?: Choice, borrow?: Choice | null) {
   const d = await getMusic();
   if (!d) return;
-  const k = modeKey(mode) ?? "focus";
-  const c = pick ?? d[k];
+  const k: MusicKey = mode === "reading" || mode === "triage" ? mode : modeKey(mode) ?? "focus";
+  const c = pick ?? borrow ?? d[k];
   if (!c) return;
-  const r = await play(d, c);
-  await saveIntegration("spotify", { ...(pick ? { [k]: pick, recent: bump(d.recent ?? [], pick) } : {}), ours: r === "ok", paused: false, problem: r === "ok" || r === "other" ? null : r });
+  // Unpausing goes on with the song you paused, not from the top.
+  const p = !pick && d.paused ? await player(d) : null;
+  const again = p && !p.is_playing && p.context?.uri === c.uri ? await api(d, "/me/player/play", { method: "PUT" }).catch(() => null) : null;
+  const r = again?.ok ? "ok" : await play(d, c);
+  await saveIntegration("spotify", { ...(pick ? { [k]: pick, recent: bump(d.recent ?? [], pick) } : {}), ours: r === "ok", paused: false, problem: r === "ok" || r === "other" ? null : r, playing: k, ...(k === "triage" ? { borrowed: c } : {}), ...(k === "reading" || k === "triage" ? {} : { back: null, aside: false }) });
 }
 
 export async function setAuto(on: boolean) {
   await saveIntegration("spotify", { auto: on });
 }
 
-export async function setDefault(which: "focus" | "away", c: Choice | null) {
+export async function setDefault(which: MusicKey, c: Choice | null) {
   await saveIntegration("spotify", { [which]: c });
+}
+
+/** A pick as the browser sent it, checked. */
+export function cleanChoice(c: unknown): Choice | null {
+  const x = c as Record<string, unknown> | null;
+  if (!x || typeof x.uri !== "string" || !x.uri.startsWith("spotify:")) return null;
+  const img = typeof x.img === "string" && x.img.startsWith("https://") ? x.img : null;
+  return { uri: x.uri, name: String(x.name ?? "").slice(0, 120), sub: x.sub ? String(x.sub).slice(0, 120) : null, img, count: typeof x.count === "number" ? x.count : null };
 }
 
 function bump(list: (Choice & { n: number })[], c: Choice) {
@@ -178,11 +229,108 @@ export async function musicNow(mode: string): Promise<Now | null> {
     const recent = d.recent ?? [];
     if (d.problem) return { choice: c, state: d.problem, device: null, recent };
     if (d.paused || !d.ours) return { choice: c, state: "paused", device: null, recent };
-    const r = await api(d, "/me/player");
-    const j = r.status === 200 ? await r.json().catch(() => null) : null;
-    const playing = !!j?.is_playing && (!j?.context?.uri || j.context.uri === c.uri);
-    return { choice: c, state: playing ? "playing" : "paused", device: j?.device?.name ?? null, recent };
+    // Reading or triage took over from this mode (say its tab was closed): this one isn't playing.
+    if (d.playing && d.playing !== k && started(d, d.playing)?.uri !== c.uri) return { choice: c, state: "paused", device: null, recent };
+    const p = await player(d);
+    return { choice: c, state: isOn(p, c) ? "playing" : "paused", device: p?.device?.name ?? null, recent };
   } catch { return null; }
+}
+
+// ---- Reading and triage --------------------------------------------------------------------------------------------------
+
+/** What plays on this side, and whose playlist that is. With none of its own it goes along with the mode. */
+function sideChoice(d: MusicData, side: Side, mode: string | null): { key: MusicKey; c: Choice } | null {
+  const own = d[side];
+  if (own) return { key: side, c: own };
+  const m = mode ? modeKey(mode) : null;
+  // Triage always counts as triage, so it goes quiet when you leave; reading hands the button to the mode's own music.
+  const c = (m ? d[m] : null) ?? (side === "triage" ? d.focus : null);
+  return c ? { key: side === "triage" ? "triage" : m!, c } : null;
+}
+
+/** The music line as saved, without asking Spotify, so opening an article or triage never waits for it. */
+export async function sideMusic(side: Side, mode: string | null): Promise<Now | null> {
+  const d = await getMusic().catch(() => null);
+  const s = d ? sideChoice(d, side, mode) : null;
+  if (!d || !s) return null;
+  const on = !!d.ours && (!d.playing || d.playing === s.key || started(d, d.playing)?.uri === s.c.uri);
+  return { choice: s.c, state: d.problem ?? (on ? "playing" : "paused"), device: null, recent: d.recent ?? [] };
+}
+
+/** The same line, checked with Spotify. */
+async function sideNow(side: Side, mode: string | null): Promise<Now | null> {
+  const d = await getMusic();
+  const now = await sideMusic(side, mode);
+  if (!d || now?.state !== "playing") return now;
+  const p = await player(d);
+  return { ...now, state: isOn(p, now.choice) ? "playing" : "paused", device: p?.device?.name ?? null };
+}
+
+/** The mode whose music is on, or would be. Null while the other side has it. */
+const modeMusic = (d: MusicData, mode: string | null): "focus" | "away" | null => {
+  const k = d.playing ?? (mode ? modeKey(mode) : null);
+  return k === "focus" || k === "away" ? k : null;
+};
+
+/**
+ * You opened something to read, or started triage. If the mode's music is playing, this side's playlist takes over from
+ * it; if it's quiet, it stays quiet until you tap. Going from one item to the next changes nothing.
+ */
+export async function sideOpen(side: Side, mode: string | null, aside: boolean): Promise<Now | null> {
+  const d = await getMusic();
+  if (!d) return null;
+  const from = modeMusic(d, mode);
+  const was = from ? d[from] : null;
+  const own = d[side];
+  if (own && d.ours && from && was && was.uri !== own.uri) {
+    const p = await player(d);
+    if (isOn(p, was)) {
+      const r = await play(d, own);
+      // Couldn't switch: what was playing still is.
+      if (r === "ok") await saveIntegration("spotify", { playing: side, borrowed: null, aside, back: { key: from, track: p?.item?.uri ?? null, ms: p?.progress_ms ?? 0 }, ours: true, paused: false, problem: null });
+    }
+  }
+  return sideNow(side, mode);
+}
+
+export async function sidePlay(side: Side, mode: string | null, aside: boolean, pick?: Choice): Promise<Now | null> {
+  const d = await getMusic();
+  // A pick made here is for here.
+  const s = d ? (pick ? { key: side as MusicKey, c: pick } : sideChoice(d, side, mode)) : null;
+  if (d && s) {
+    const from = modeMusic(d, mode);
+    // Picking for the first time while the mode's own music plays is a switch too, so that comes back after.
+    const p = s.key === side && d.ours && from ? await player(d) : null;
+    const back: Back | null = p && from && isOn(p, d[from]) ? { key: from, track: p.item?.uri ?? null, ms: p.progress_ms ?? 0 } : null;
+    await musicPlay(s.key, pick, s.c);
+    if (s.key === side) await saveIntegration("spotify", { aside, ...(back ? { back } : {}) });
+  }
+  return sideNow(side, mode);
+}
+
+export async function sidePause(side: Side, mode: string | null): Promise<Now | null> {
+  await musicPause();
+  return sideMusic(side, mode);
+}
+
+/** You stopped reading or triaging: the mode's music comes back where it was, or it goes quiet. Paused stays paused. */
+export async function sideClose(side: Side, mode: string | null): Promise<void> {
+  const d = await getMusic();
+  if (d?.playing !== side) return;
+  const done = { playing: null, back: null, aside: false, borrowed: null, problem: null };
+  const p = d.ours ? await player(d) : null;
+  // Paused here or in Spotify, or you put something else on: leave it.
+  if (!isOn(p, started(d, side))) { await saveIntegration("spotify", { ...done, ours: false, paused: true }); return; }
+  // Only if that mode is still on: Away may have run out in the meantime.
+  const c = d.back && mode && modeKey(mode) === d.back.key ? d[d.back.key] : null;
+  if (d.back && c) {
+    let r = await play(d, c, d.back);
+    // A song that isn't in the playlist any more: start the playlist instead.
+    if (r === "other" && d.back.track) r = await play(d, c);
+    if (r === "ok") { await saveIntegration("spotify", { ...done, ours: true, paused: false, playing: d.back.key }); return; }
+  }
+  await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+  await saveIntegration("spotify", { ...done, ours: false, paused: true });
 }
 
 type Img = { url: string; width?: number | null }[] | null | undefined;

@@ -1,0 +1,8 @@
+/* Why each call was made, and the questions in triage (Paper Pa1Z, Dec 22). */
+.call-line,.tri-card .call-line{margin:0;font-size:14.5px;line-height:22px;color:var(--mute)}
+.call-line b{font-weight:600;color:var(--sub)}
+.call-line.unsure b{color:var(--away)}
+.tri-card .ask-q{margin-top:6px;font-size:15.5px;line-height:23px;color:var(--mute)}
+.ask-q b{font-weight:600;color:var(--ink)}
+.ask .tri-btns .yes{font-weight:600;color:var(--ink)}
+.ask-wait{color:#6B6B6B}

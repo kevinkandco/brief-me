@@ -1,12 +1,13 @@
 "use client";
 
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import "./nextfocus.css";
-import { chooseWork, pickSet, takeBackClaudeAction } from "./actions";
+import { chooseWork, focusLaterAction, focusLaterUndoAction, pickSet, takeBackClaudeAction } from "./actions";
+import { laterDefaults, laterOptions } from "@/lib/later";
 import { HandPanel } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
 import type { ClaudeItem } from "@/lib/claudeline";
-import type { CheckedT, PickT } from "./focuspick";
+import { Hidden, type CheckedT, type PickT } from "./focuspick";
 import "./focusblock.css";
 
 /**
@@ -77,7 +78,7 @@ export function TakeBack({ hand }: { hand: TaskHand }) {
 }
 
 /** The block's tasks under the title: Yours, then what Claude is on. */
-export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, onAdd }: { rows: BlockRow[]; curKey: string | null; peek: string | null; onPeek: (key: string | null) => void; checked?: CheckedT | null;
+export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, until = null }: { rows: BlockRow[]; curKey: string | null; peek: string | null; onPeek: (key: string | null) => void; checked?: CheckedT | null; until?: string | null;
   /** The picked set (Pa1Q option 2): the calendar block's id, or null for a set picked in this Focus. With onAdd, rows get × and the list gets + Add. */
   setId?: string | null; onAdd?: () => void }) {
   // A Claude task you've called done is just done: it joins Yours as checked off and leaves Claude's count.
@@ -85,7 +86,29 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, o
   const claude = rows.filter((r) => r.who === "claude" && !r.done);
   const openMin = yours.filter((r) => !r.done && r.who === "you").reduce((s, r) => s + (r.task.minutes ?? 0), 0);
   const allDone = yours.length > 0 && yours.every((r) => r.done);
-  const anyMarked = yours.some((r) => r.task.marked);
+  // Pa1Y C: a row you just checked off stays crossed out in place for a moment, then folds into Done · N.
+  const doneKeys = yours.filter((r) => r.done).map((r) => r.task.key).join("|");
+  const prevDone = useRef<Set<string> | null>(null);
+  const [striking, setStriking] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    const nowDone = new Set(doneKeys ? doneKeys.split("|") : []);
+    const before = prevDone.current;
+    prevDone.current = nowDone;
+    if (!before) return; // first load: nothing animates
+    const fresh = [...nowDone].filter((k) => !before.has(k));
+    if (!fresh.length) return;
+    setStriking((s) => new Set([...s, ...fresh]));
+    const t = setTimeout(() => setStriking((s) => { const n = new Set(s); fresh.forEach((k) => n.delete(k)); return n; }), 1400);
+    return () => clearTimeout(t);
+  }, [doneKeys]);
+  const fresh = (r: BlockRow) => r.done && striking.has(r.task.key);
+  const openYours = yours.filter((r) => !r.done || fresh(r));
+  const doneYours = yours.filter((r) => r.done && !fresh(r)).reverse();
+  const [showDone, setShowDone] = useState(false);
+  const [menuKey, setMenuKey] = useState<string | null>(null);
+  const [note, setNote] = useState<{ msg: string; undo: (() => void) | null } | null>(null);
+  useEffect(() => { if (!note) return; const t = setTimeout(() => setNote(null), 6000); return () => clearTimeout(t); }, [note]);
+  const anyMarked = openYours.some((r) => r.task.marked);
   const states = claude.map(claudeState);
   const asks = states.filter((s) => s.tone === "question").length;
   const ready = states.filter((s) => s.tone === "ready").length;
@@ -95,40 +118,57 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, o
     <div className="fb">
       {yours.length ? (
         <div className="fb-g">
-          <div className="fb-h"><span>Yours · {allDone ? `${yours.length} done` : yours.length}</span>{!allDone && openMin ? <span className="fb-hr">About {openMin} min</span> : null}</div>
-          {yours.map((r, k) => {
+          <div className="fb-h"><span>Yours · {allDone ? `${yours.length} done` : openYours.length}</span>{!allDone && openMin ? <span className="fb-hr">About {openMin} min</span> : null}</div>
+          {openYours.map((r, k) => {
             const now = !peek && !r.done && r.who === "you" && curKey === r.task.key;
+            const striking = r.done; // just checked off: crossed out in place for a moment, then it folds into Done
             // Marked in triage (Pb1U): its own group up top, then the rest "if there's time".
-            const sub = anyMarked && (k === 0 || !!yours[k - 1].task.marked !== !!r.task.marked)
+            const sub = anyMarked && (k === 0 || !!openYours[k - 1].task.marked !== !!r.task.marked)
               ? <div className={`fb-sub${r.task.marked ? "" : " then"}`}>{r.task.marked ? "You marked in triage" : "Then, if there's time"}</div> : null;
+            const canPick = !now && !striking && r.who === "you";
             return (
               <Fragment key={r.task.key}>{sub}
-              <div className={`fb-r${now ? " now" : ""}${r.done ? " done" : ""}`}>
-                <span className="fb-m" aria-hidden>{r.done ? <Check /> : null}</span>
-                <span className="fb-t">{r.task.title}</span>
-                {r.done ? (
-                  <span className="fb-s">{checked && checked.title === r.task.title
-                    ? <>{checked.state === "pending" ? `Marking it done in ${r.task.source ?? "your task tool"}…` : checked.state === "failed" ? "Done here, not in your task tool yet" : `Done${r.task.source ? ` in ${r.task.source}` : ""}`}
-                      <form action={chooseWork} className="fb-inline fb-undo">
-                        <input type="hidden" name="op" value="undo" /><input type="hidden" name="source" value={checked.source} />
-                        <input type="hidden" name="id" value={checked.id ?? ""} /><input type="hidden" name="title" value={checked.title} />
-                        <button type="submit" className="fp-link">Undo</button>
-                      </form></>
-                    : `Done${r.task.source ? ` in ${r.task.source}` : ""}`}</span>)
+              <div className={`fb-r${now ? " now" : ""}${striking ? " done striking" : ""}${canPick ? " pickable" : ""}${menuKey === r.task.key ? " menu" : ""}`}>
+                <span className="fb-m" aria-hidden>{striking ? <Check /> : null}</span>
+                {canPick ? (
+                  // Pa1Y A: click any row and it's what you're on. The order is a suggestion.
+                  <form action={chooseWork} className="fb-pickf">
+                    <input type="hidden" name="op" value="pick" /><Hidden p={r.task} />
+                    <button type="submit" className="fb-pick" title="Work on this"><span className="fb-t">{r.task.title}</span><span className="fb-go-on">Work on this</span></button>
+                  </form>
+                ) : <span className="fb-t">{r.task.title}</span>}
+                {striking ? <span className="fb-s on">Done</span>
                   : r.who === "person" && r.hand ? <HandLink hand={r.hand} task={r.task} label={r.hand.line.split(" · ")[0]} className="fb-s fb-sl" />
                     : now ? <span className="fb-s on">On it now</span>
-                      : r.task.minutes ? <span className="fb-s">{r.task.minutes} min</span> : null}
-                {onAdd && !r.done && !now && !r.task.marked ? (
-                  <form action={pickSet} className="fb-inline">
-                    <input type="hidden" name="op" value="remove" /><input type="hidden" name="block" value={setId ?? ""} />
-                    <input type="hidden" name="key" value={r.task.key} /><input type="hidden" name="title" value={r.task.title} />
-                    <button type="submit" className="fb-x" aria-label={`Take ${r.task.title} out of this focus`} title="Take it out">×</button>
-                  </form>
+                      : r.task.minutes ? <span className="fb-s fb-min">{r.task.minutes} min</span> : null}
+                {!striking && r.who === "you" ? (
+                  <span className="fb-lw">
+                    <button type="button" className="fb-later" aria-expanded={menuKey === r.task.key} onClick={() => setMenuKey(menuKey === r.task.key ? null : r.task.key)}>Later ▾</button>
+                    {menuKey === r.task.key ? <RowLater task={r.task} setId={setId ?? null} until={until ?? null} onClose={() => setMenuKey(null)} onDone={(msg, undo) => { setMenuKey(null); setNote({ msg, undo }); }} /> : null}
+                  </span>
                 ) : null}
               </div></Fragment>
             );
           })}
-          {onAdd ? <button type="button" className="fb-add" onClick={onAdd}>+ Add from your list</button> : null}
+          {doneYours.length ? (
+            <div className={`fb-done${showDone ? " open" : ""}`}>
+              <button type="button" className="fb-dh" aria-expanded={showDone} onClick={() => setShowDone(!showDone)}>{showDone ? "▾" : "▸"} Done · {doneYours.length}</button>
+              {showDone ? doneYours.map((r) => (
+                <div key={r.task.key} className="fb-dr">
+                  <span className="fb-dm" aria-hidden />
+                  <span className="fb-dt">{r.task.title}</span>
+                  {checked && checked.title === r.task.title ? (
+                    <form action={chooseWork} className="fb-inline fb-undo">
+                      <input type="hidden" name="op" value="undo" /><input type="hidden" name="source" value={checked.source} />
+                      <input type="hidden" name="id" value={checked.id ?? ""} /><input type="hidden" name="title" value={checked.title} />
+                      <button type="submit" className="fp-link">Undo</button>
+                    </form>
+                  ) : r.task.source && r.task.key.startsWith("task:") ? <small>Done in {r.task.source}</small> : null}
+                </div>
+              )) : null}
+            </div>
+          ) : null}
+          {note ? <p className="fb-note" role="status">{note.msg}{note.undo ? <> · <button type="button" className="fp-link" onClick={() => { note.undo!(); setNote(null); }}>Undo</button></> : null}</p> : null}
         </div>
       ) : null}
       {claude.length ? (
@@ -149,6 +189,51 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, o
           })}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+const clockOf = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" });
+
+/** Later ▾ on a Focus row (Paper Pa1Y, B). Changed your mind: out of this focus, to wherever it should go. */
+function RowLater({ task, setId, until, onClose, onDone }: { task: PickT; setId: string | null; until: string | null; onClose: () => void; onDone: (msg: string, undo: (() => void) | null) => void }) {
+  const [pending, start] = useTransition();
+  const [pick, setPick] = useState(false);
+  const loopId = task.key.startsWith("loop:") ? task.key.slice(5) : null;
+  const go = (choice: "next" | "at" | "triage", iso: string | null, msg: string) => start(async () => {
+    await focusLaterAction(loopId!, choice, iso);
+    onDone(msg, () => { void focusLaterUndoAction(loopId!); });
+  });
+  const opts = pick ? laterOptions(laterDefaults(null)) : [];
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.querySelector("button")?.focus({ preventScroll: true });
+    const out = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement?.contains(e.target as Node)) onClose(); };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    document.addEventListener("mousedown", out);
+    window.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("mousedown", out); window.removeEventListener("keydown", esc, true); };
+  }, [onClose]);
+  return (
+    <div className="tri-pop tri-dismiss fb-pop" ref={ref} role="menu" aria-label="Later" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      {loopId ? (pick ? (
+        opts.map((o) => <button key={o.key} role="menuitem" disabled={pending} onClick={() => go("at", o.at.toISOString(), `Back in Needs you ${o.label.toLowerCase()}`)}><span><b>{o.label}</b></span></button>)
+      ) : (
+        <>
+          <button role="menuitem" disabled={pending} onClick={() => go("next", until ?? new Date(Date.now() + 3600_000).toISOString(), "Up first in your next focus")}><span><b>My next focus</b><small>Up first then. Stays held, not done.</small></span></button>
+          <button role="menuitem" disabled={pending} onClick={() => go("at", until ?? new Date(Date.now() + 3600_000).toISOString(), `Back in Needs you${until ? ` at ${clockOf(until)}` : " in an hour"}`)}><span><b>After this focus</b><small>Back in Needs you{until ? ` at ${clockOf(until)}` : " in an hour"}</small></span></button>
+          <button role="menuitem" onClick={() => setPick(true)}><span><b>Pick a time…</b><small>Your Later times</small></span></button>
+          <hr />
+          <button role="menuitem" disabled={pending} onClick={() => go("triage", null, "Back in triage")}><span><b>Not for focus</b><small>Back to triage now, unmarked</small></span></button>
+        </>
+      )) : (
+        // A pick from your task tool: only out of this focus. The task itself isn't touched.
+        <form action={pickSet} onSubmit={() => setTimeout(() => onDone("Out of this focus. Still on your list.", null), 0)}>
+          <input type="hidden" name="op" value="remove" /><input type="hidden" name="block" value={setId ?? ""} />
+          <input type="hidden" name="key" value={task.key} /><input type="hidden" name="title" value={task.title} />
+          <button role="menuitem" type="submit"><span><b>Not in this focus</b><small>Stays on your list. The task isn&apos;t changed.</small></span></button>
+        </form>
+      )}
     </div>
   );
 }

@@ -6,13 +6,16 @@ import { useRouter } from "next/navigation";
 import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
+import { readLater } from "./readlater";
+import { backAfter, ComesBack, WhenMenu } from "./comesback";
 import { MailComposer, deliverMail, type MailSnap, type QueuedMail } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
+import type { Dock } from "./draftdock";
 import { MissiveConvo, MissiveFoot, ReplyBox as MissiveReply, type MissiveKept } from "./missivepanel";
 import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
 import { foldAway, isLeaving } from "./motion";
-import { selectRow, setUndo, type ItemKeyDetail } from "./keys";
+import { runUndo, selectRow, setUndo, type ItemKeyDetail } from "./keys";
 import { handoffHintsAction, setItemGoal, markNextFocusAction, retargetMarkAction, unmarkAction, reorderMarksAction, startFocusWithMarks } from "./actions";
 import { MarkedLine, NextFocusMenu, MarkedEnd, type MarkRow } from "./nextfocus";
 import type { NextFocusInfo } from "@/lib/nextfocus";
@@ -20,14 +23,27 @@ import type { HandoffHint } from "@/lib/delegate";
 import { Markdown } from "./mdview";
 import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
 import "./taskhand.css";
-import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, saveDraft, sendNow, triage } from "./actions";
+import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, draftNudge, moveBackAction, saveDraft, sendNow, triage } from "./actions";
+import { TriageMusic } from "./readmusic";
+import type { Now } from "@/lib/spotify";
 import { inDays, inHours, laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/lib/later";
 import type { Original as OriginalMsg, MailAtt, ThreadMsg } from "@/lib/original";
 import { PersonName } from "./person";
+import { NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
+import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { resultWhere as resultPlace } from "@/lib/resultplace";
 import type { AgentResult } from "@/lib/result";
+import { isUnsorted, reasonLine } from "@/lib/callline";
+import { quietWords, stuckLine, type Wait } from "@/lib/comesback";
+import type { Ask } from "@/lib/calls";
+import { AskCard, CallLine } from "./askcard";
+import { answerReadingAction, bringMoreAction, bringThisAction, keepTheseAction, likeAction, skipAskAction, undoAskAction, undoReadingAction } from "./actions";
 
 export type RowItem = {
+  /** Something you're waiting on: when it comes back and why (lib/comesback.ts). */
+  wait?: Wait;
+  /** A question in triage, not something that needs you: an email I wasn't sure about (lib/calls.ts). */
+  ask?: Ask;
   id: string; title: string; kind: string; urgency: string; counterparty: string | null; source: string | null;
   source_url: string | null; why: string | null; summary: string | null; draft_text: string | null; due: string | null; age: string;
   first?: string; last?: string;
@@ -136,7 +152,7 @@ function Quote({ it }: { it: RowItem }) {
  * A decision a Claude thread put to Kevin, with Claude's own options. For a thread in this project Kevin can
  * pick one here: it goes to the thread, in his words, at the next check-in. Nothing is chosen for him.
  */
-function Card({ it }: { it: RowItem }) {
+function Card({ it, onChosen }: { it: RowItem; onChosen?: (label: string) => void }) {
   const c = it.context?.card;
   const opts = (c?.options ?? []).filter((o) => o.label);
   const canPick = it.context?.where === "project" && !!it.context?.thread_id && opts.length > 0;
@@ -149,7 +165,10 @@ function Card({ it }: { it: RowItem }) {
   const choose = () => start(async () => {
     setErr(null);
     const r = await chooseCard(it.id, pick);
-    if (r.ok) setSent(("label" in r && r.label) || opts[pick]?.label || ""); else setErr(r.error ?? "Couldn't send that");
+    if (!r.ok) { setErr(r.error ?? "Couldn't send that"); return; }
+    const label = ("label" in r && r.label) || opts[pick]?.label || "";
+    setSent(label);
+    onChosen?.(label);
   });
   return (
     <figure className="quote card-ask">
@@ -179,6 +198,8 @@ function Card({ it }: { it: RowItem }) {
     </figure>
   );
 }
+/** Kevin already answered this decision card (in Brief Me): it's handled, nothing left to send. */
+const cardChosen = (it: RowItem) => !!it.context?.card_choice && it.context.card_choice_q === it.context?.card?.question;
 const clipLabel = (s: string) => (s.length > 28 ? s.slice(0, 27).replace(/\s+\S*$/, "") + "…" : s);
 
 /** Claude Code on the Mac is holding for Kevin (he's away). Allow once / Deny / a short note, carried over in seconds. */
@@ -230,6 +251,13 @@ export type RowCall = { id: string; type: string; summary: string; reason: strin
 const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", missive: "Missive", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex" };
 const TOOLS = ["notion", "linear", "asana", "github"];
 const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
+/** A question as a triage row, so it takes its turn like everything else. */
+const askRow = (a: Ask): RowItem => ({
+  id: `ask:${a.mail}`, ask: a, title: a.title, kind: "fyi", urgency: "later", counterparty: a.from, source: a.provider, source_url: a.url, why: null, summary: a.summary,
+  draft_text: null, due: null, age: agoShort(a.at), first: a.at, last: a.at, context: null,
+});
+const agoShort = (iso: string) => { const h = (Date.now() - new Date(iso).getTime()) / 3600_000; return h < 1 ? "just now" : h < 24 ? `${Math.round(h)}h ago` : `${Math.round(h / 24)}d ago`; };
+
 const prov = (it: RowItem) => {
   const base = [it.counterparty?.replace(/^(Claude|Codex): /, ""), SRC[it.source ?? ""] ?? it.source, it.note ?? it.age].filter(Boolean).join(" · ");
   if (!it.linked?.length) return base;
@@ -252,6 +280,11 @@ function Linked({ it }: { it: RowItem }) {
 }
 
 /** The one obvious action for a row: send a ready reply, answer on the Mac, or mark it done. */
+/** Done is one tap. A draft on something you're waiting on is a follow-up, so Done there means it's over, not that you sent it. */
+const doneAs = (it: RowItem) => (it.draft_text && !it.wait ? "approve_draft" : "done");
+/** The date itself shows on the row, so a waiting item that's back says how quiet it's been. */
+const backLine = (w: Wait, drafted: boolean) => (w.stuck ? stuckLine(w) : `${quietWords(w.quietDays)}${drafted ? " · follow-up written" : ""}`);
+const AfterSend = ({ w }: { w: Wait }) => <p className="ip-note">Once you send it, this comes back {w.after === "Tomorrow" ? "tomorrow" : w.after} if {w.who === "them" ? "they stay" : `${w.who} stays`} quiet.</p>;
 const primaryFor = (it: RowItem, canSend: boolean): "send" | "done" | "mac" =>
   macOnly(it) ? "mac" : it.draft_text && canSendIt(it, canSend) ? "send" : "done";
 const short = (t: string) => (t.trim().length > 24 ? t.trim().slice(0, 22) + "…" : t.trim());
@@ -276,7 +309,7 @@ const chipFor = (it: RowItem) =>
   : it.context?.slack_post === "pending" ? "Posting to Slack…"
   : it.context?.draft_request === "pending" ? "Claude is writing a reply"
   : it.context?.draft_save === "pending" ? `Reply saved · goes to ${where(it) ?? "drafts"} next check-in`
-  : it.draft_text ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
+  : it.draft_text && !it.wait ? `Draft ready${where(it) ? ` in ${where(it)}` : ""}` : null;
 
 /**
  * Reply to anything, whether or not it was drafted. Save puts the text in Gmail drafts (now, when Gmail is
@@ -298,6 +331,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
   const [landed, setLanded] = useState<"pending" | "delivered" | "failed">("pending");
   const [landErr, setLandErr] = useState<string | null>(null);
   const [canUndo, setCanUndo] = useState(true);
+  const [wrote, setWrote] = useState<Written | null>(null);
   const [undoNote, setUndoNote] = useState<string | null>(null);
   const undo = () => {
     start(async () => {
@@ -346,7 +380,7 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
     setState("sending");
     start(async () => {
       const r = await sendNow(it.id, text, to, isMail ? all && !!rcpt?.cc.length : true);
-      if (r.ok) { setLater(!!("later" in r && r.later)); setNowGo(!!("now" in r && r.now)); setPostedUrl(("url" in r && r.url) || null); setState("sent"); } else { setErr(r.error ?? "Didn't send"); setState("error"); }
+      if (r.ok) { setLater(!!("later" in r && r.later)); setNowGo(!!("now" in r && r.now)); setPostedUrl(("url" in r && r.url) || null); setState("sent"); if (it.source !== "claude" && it.source !== "codex" && !("later" in r && r.later)) backAfter(it.id); } else { setErr(r.error ?? "Didn't send"); setState("error"); }
     });
   };
   const [err, setErr] = useState<string | null>(null);
@@ -357,11 +391,14 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
   const who = it.counterparty?.replace(/^(Claude|Codex): /, "");
   const label = it.source === "claude" ? `Reply to Claude${who ? ` · ${who}` : ""}` : isTool(it.source) ? `Reply in ${SRC[it.source!]}${who ? ` · ${who}` : ""}` : it.source === "slack" ? `Reply in Slack${who ? ` · ${who}` : ""}` : it.source === "gmail" ? `Reply by email${who ? ` · to ${who}` : ""}` : `Reply${who ? ` · ${who}` : ""}`;
 
-  const write = () => {
+  /** Write it (⌘J): what's typed is the note (Paper Pb1W); the reply reads the thread, past emails, Who matters, the calendar. */
+  const write = (again?: string) => {
+    const prev = again !== undefined && wrote ? wrote.prev : text;
+    const note = again ?? text.trim();
     setState("writing"); setErr(null);
     start(async () => {
-      const r = await draftReply(it.id);
-      if (r.ok && "text" in r && r.text) { setText(r.text); setState("idle"); }
+      const r = await draftReply(it.id, note);
+      if (r.ok && "text" in r && r.text) { setText(r.text); setWrote({ note, prev, used: ("used" in r && r.used) || [], blanks: ("blanks" in r && r.blanks) || [] }); setState("idle"); }
       else if ("queued" in r && r.queued) setState("queued");
       else { setErr(("error" in r && r.error) || "Couldn't write it"); setState("error"); }
     });
@@ -411,17 +448,19 @@ function Reply({ it, canWrite, canSend, autoAsk = false, startAll, onClose, onFi
           </div>
         </div>
       ) : null}
-      <textarea value={text} onChange={(e) => { setText(e.target.value); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : "Write your reply, or let Claude draft one."} rows={5} autoFocus
-        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (state === "confirm") confirmSend(); else if (sendable && text.trim() && state !== "writing" && state !== "sending") askSend(); } }} />
+      {wrote ? <NoteLine w={wrote} busy={state === "writing"} onAgain={(n) => write(n)} onUndo={() => { setText(wrote.prev); setWrote(null); }} /> : null}
+      <textarea value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value.trim()) setWrote(null); if (state !== "writing") setState("idle"); }} placeholder={state === "writing" ? "Writing…" : WRITE_PH} rows={5} autoFocus
+        onKeyDown={(e) => { if ((e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "J") && state !== "writing") { e.preventDefault(); e.stopPropagation(); write(); return; } if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (state === "confirm") confirmSend(); else if (sendable && text.trim() && state !== "writing" && state !== "sending") askSend(); } }} />
+      {wrote ? <UsedLine w={wrote} /> : null}
       <div className="reply-btns">
         <button type="button" className="primary" onClick={save} disabled={!text.trim() || state === "writing"}>Save draft</button>
-        <button type="button" onClick={write} disabled={state === "writing"}>{text.trim() ? (canWrite ? "Rewrite it" : "Have Claude rewrite it") : canWrite ? "Write it for me" : "Have Claude write it"}</button>
+        <button type="button" onClick={() => write()} disabled={state === "writing"} title="Turns what you typed into the reply, from the thread, your past emails with them and your calendar (⌘J)">{state === "writing" ? "Writing…" : canWrite ? (wrote ? "Write again" : "Write it") : "Have Claude write it"}</button>
         {sendable ? <button type="button" onClick={askSend} disabled={!text.trim() || state === "writing" || state === "sending" || state === "confirm"}>{verb}…</button> : null}
         <button type="button" className="ghost" onClick={copyOpen} disabled={!text.trim()}>{it.source_url ? "Copy & open ↗" : "Copy"}</button>
       </div>
       {state === "confirm" && to ? (
         <div className="reply-after">
-          <span>{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}?` : `Send to ${to}?`}</span>
+          <span>{blankIn(text) ? `${blankIn(text)} is still blank. ` : !wrote && looksLikeNote(text, it.source === "slack" ? "slack" : "mail") ? "This reads like a note. " : ""}{verb === "Post" || it.source === "claude" ? `${verb} this as ${to}?` : `Send to ${to}?`}</span>
           <button type="button" className="primary" onClick={confirmSend}>{verb === "Post" ? "Yes, post" : "Yes, send"}</button>
           <button type="button" onClick={() => setState("idle")}>Cancel</button>
         </div>
@@ -610,12 +649,12 @@ function Chips({ it, goals = [] }: { it: RowItem; goals?: GoalOpt[] }) {
       ) : null}
       {it.goal && goals.length ? <GoalTag it={it} goals={goals} /> : null}
       {it.newLinked ? <em className="badge new">+{it.newLinked} new</em> : null}
-      <span className="mv">{it.badge === "rolled" ? `Rolled over ${it.days ?? 1}d` : it.note ?? it.age}</span>
+      {it.wait ? null : <span className="mv">{it.badge === "rolled" ? `Rolled over ${it.days ?? 1}d` : it.note ?? it.age}</span>}
     </div>
   );
 }
 
-const when = (it: RowItem) => it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
+const when = (it: RowItem) => it.wait?.back ? "back today" : it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
 const AGENT: Record<string, string> = { claude_code: "Claude Code", claude: "Claude", other: "An agent" };
@@ -706,7 +745,7 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
 }
 
 /** Later, Missive-style: named times from Kevin's defaults, then "in N hours/days", then any date. */
-function LaterMenu({ defaults, onPick, onClose }: { defaults: LaterDefaults; onPick: (iso: string, label: string) => void; onClose: () => void }) {
+function LaterMenu({ defaults, onRead, onPick, onClose }: { defaults: LaterDefaults; onRead?: (() => void) | null; onPick: (iso: string, label: string) => void; onClose: () => void }) {
   const now = new Date();
   const [h, setH] = useState(2);
   const [d, setD] = useState(3);
@@ -718,6 +757,7 @@ function LaterMenu({ defaults, onPick, onClose }: { defaults: LaterDefaults; onP
   const dAt = inDays(d, defaults, now);
   return (
     <div className="tri-pop" ref={ref} role="menu" aria-label="Bring it back" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      {onRead ? <><button role="menuitem" onClick={onRead}><span>Read later</span><small>goes to Reading</small></button><hr /></> : null}
       {laterOptions(defaults, now).map((o) => (
         <button key={o.key} role="menuitem" onClick={() => go(o.at, o.label.toLowerCase())}><span>{o.label}</span><small>{whenLabel(o.at, now)}</small></button>
       ))}
@@ -793,20 +833,27 @@ function HandOffMenu({ it, hint, onClaude, onPerson, onWaiting, onClose }: {
   );
 }
 
-/** Dismiss: clear just this one, teach a rule, or say it belongs to someone else. Only the rule ones teach. */
+/** Dismiss: clear just this one, say it was the wrong call (and what to follow instead), or say it belongs to someone else. */
 function DismissMenu({ it, onPick, onClose }: { it: RowItem; onPick: (action: "dismiss" | "not_important" | "not_mine", lesson?: string) => void; onClose: () => void }) {
   const from = it.counterparty?.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
-  const [rule, setRule] = useState(from ? `Skip ones like this from ${from}` : `Skip ones like "${it.title}"`);
+  const [rule, setRule] = useState(from ? `Keep out ones like this from ${from}` : `Keep out ones like "${it.title}"`);
+  // A better rule arrives a moment later ("Keep out full-time roles"), unless you've already started typing your own.
+  const typed = useRef(false);
+  useEffect(() => {
+    let on = true;
+    likeAction(it.id).then((l) => { if (on && l?.sure && !typed.current) setRule(`Keep out ${l.text}`); }).catch(() => null);
+    return () => { on = false; };
+  }, [it.id]);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.querySelector("button")?.focus({ preventScroll: true }); ref.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }, []);
   return (
     <div className="tri-pop tri-dismiss" ref={ref} role="menu" aria-label="Dismiss" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
-      <button role="menuitem" onClick={() => onPick("dismiss")}><span><b>Just this one</b><small>Clears it. Nothing changes about what I show you.</small></span></button>
+      <button role="menuitem" onClick={() => onPick("dismiss")}><span><b>Just this one</b><small>Clears it. The call was fine.</small></span></button>
       <div className="tri-rule">
-        <button role="menuitem" onClick={() => onPick("not_important", rule)}><span><b>Don&apos;t show me things like this</b><small>Clears it and saves this rule. Edit it if I got it wrong.</small></span></button>
-        <input value={rule} onChange={(e) => setRule(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") onPick("not_important", rule); }} aria-label="Rule" />
+        <button role="menuitem" onClick={() => onPick("not_important", rule)}><span><b>Wrong call</b><small>Clears it, and from now on I&apos;ll follow this:</small></span></button>
+        <input value={rule} onChange={(e) => { typed.current = true; setRule(e.target.value); }} onKeyDown={(e) => { if (e.key === "Enter") onPick("not_important", rule); }} aria-label="Rule" />
       </div>
-      <button role="menuitem" onClick={() => onPick("not_mine")}><span><b>Not mine</b><small>Someone else owns this. Clears it, and I&apos;ll learn who handles these.</small></span></button>
+      <button role="menuitem" onClick={() => onPick("not_mine")}><span><b>Not mine</b><small>Someone else owns this.</small></span></button>
     </div>
   );
 }
@@ -930,7 +977,7 @@ function ThreadRow({ m }: { m: ThreadMsg }) {
   );
 }
 
-export function PanelEmail({ it }: { it: RowItem }) {
+export function PanelEmail({ it, plain = false }: { it: RowItem; /** Over a pinned draft: no label or rule, so more of the email shows. */ plain?: boolean }) {
   const [o, setO] = useState<OriginalMsg | null | undefined>(undefined);
   const mail = it.source === "gmail";
   useEffect(() => {
@@ -942,12 +989,12 @@ export function PanelEmail({ it }: { it: RowItem }) {
   }, [it.id, mail]);
   if (!mail) return null;
   const otp = !!it.context?.otp;
-  if (o === undefined) return <><PanelSection label="The email" rule><p className="ip-note" aria-busy="true">Loading the email…</p></PanelSection></>;
+  if (o === undefined) return <><PanelSection label={plain ? null : "The email"} rule={!plain}><p className="ip-note" aria-busy="true">Loading the email…</p></PanelSection></>;
   if (!o) {
     return (
       <>
         {otp ? <SignIn it={it} o={null} /> : null}
-        <PanelSection label="The email" rule>
+        <PanelSection label={plain ? null : "The email"} rule={!plain}>
           <p className="ip-note">I couldn&apos;t open this email here.{it.source_url ? <> <a href={it.source_url} target="_blank" rel="noreferrer">{openLabel(it)} ↗</a></> : null}</p>
         </PanelSection>
       </>
@@ -958,8 +1005,8 @@ export function PanelEmail({ it }: { it: RowItem }) {
   return (
     <>
     {otp ? <SignIn it={it} o={o} /> : null}
-    <PanelSection label="The email" rule>
-      {otp ? null : o.actions.map((a) => (
+    <PanelSection label={plain ? null : "The email"} rule={!plain}>
+      {otp || (o.mine && it.wait) ? null : o.actions.map((a) => (
         <a key={a.url} className="act-link" href={a.url} target="_blank" rel="noreferrer noopener">
           <span><b>{a.label}</b><small>From the email · {a.host}</small></span>
           <i>Open ↗</i>
@@ -974,7 +1021,7 @@ export function PanelEmail({ it }: { it: RowItem }) {
           </div>
         ) : null}
         <div className="ip-mail-in">
-          <div className="ip-mail-h"><span><b>{o.fromAddr && !o.mine ? <PersonName name={o.from} email={o.fromAddr} back="Back to email" /> : o.from}</b>{cc.length ? <> · cc {cc.map((c, i) => <span key={`${c.email}-${i}`}>{i ? ", " : ""}<PersonName name={c.name} email={c.email} back="Back to email" /></span>)}</> : null}</span><span>{date}</span></div>
+          <div className="ip-mail-h"><span><b>{o.mine && it.wait ? "You" : o.fromAddr && !o.mine ? <PersonName name={o.from} email={o.fromAddr} back="Back to email" /> : o.from}</b>{cc.length ? <> · cc {cc.map((c, i) => <span key={`${c.email}-${i}`}>{i ? ", " : ""}<PersonName name={c.name} email={c.email} back="Back to email" /></span>)}</> : null}</span><span>{date}</span></div>
           <EmailFrame html={o.html} text={o.text} />
           <Files files={o.files} />
         </div>
@@ -984,20 +1031,33 @@ export function PanelEmail({ it }: { it: RowItem }) {
   );
 }
 
-export function Rows({ items, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf }: { items: RowItem[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
+export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage, triageable = true, canWrite = false, canSend = false, brief = false, end, later: laterPrefs, goals, nf, music, keepMounted = false }: { keepMounted?: boolean; /** Triage's music line. Left out: it asks when triage opens. */ music?: Now | null; items: RowItem[]; asks?: Ask[]; goals?: GoalOpt[]; focus?: string; triage?: boolean; triageable?: boolean; canWrite?: boolean; canSend?: boolean; brief?: boolean; end?: React.ReactNode; later?: Partial<LaterDefaults> | null; nf?: (NextFocusInfo & { files?: boolean }) | null }) {
   const [gone, setGone] = useState<Record<string, string>>({});
-  const [oneByOne, setTriage] = useState(!!startTriage && items.length > 0);
-  const [order, setOrder] = useState<string[]>(() => items.map((i) => i.id));
+  const [oneByOne, setTriage] = useState(!!startTriage && given.length > 0);
+  // The questions are picked once, so a refresh can't add a fourth. They only show one by one, after what needs you.
+  const [asked] = useState<RowItem[]>(() => (givenAsks ?? []).map(askRow));
+  // "Bring me these" turns a question into an item right away, before the page knows about it.
+  const [brought, setBrought] = useState<RowItem[]>([]);
+  const items = [...given, ...brought.filter((b) => !given.some((i) => i.id === b.id)), ...(oneByOne ? asked : [])];
+  const [order, setOrder] = useState<string[]>(() => given.filter((i) => !cardChosen(i)).map((i) => i.id));
   // Skipped items Kevin chose to leave: out of this triage run, even when a refresh brings them back.
   const [left, setLeft] = useState<string[]>([]);
   const [skipped, setSkipped] = useState<string[]>([]);
   const [open, setOpen] = useState<string | null>(focus ?? null);
-  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" | "handoff" | "nf" | "reply" } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; kind: "later" | "dismiss" | "more" | "handoff" | "nf" | "reply" | "when" } | null>(null);
   // One-tap send: a 10-second window to undo, then it goes. The recipient is shown while it counts down.
   const [pend, setPend] = useState<{ id: string; to: string; left: number } | null>(null);
   const pendTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const [sendingId, setSendNow] = useState<string | null>(null);
   const [replying, setReplying] = useState<string | null>(null);
+  // The pinned draft (Paper Pa23): folded for that item only, popped out one at a time, and what you changed in
+  // each one, so stepping to the next item and back doesn't lose it.
+  const [folded, setFolded] = useState<Record<string, boolean>>({});
+  const [popped, setPopped] = useState<string | null>(null);
+  const [writeIn, setWriteIn] = useState<{ id: string; n: number } | null>(null);
+  const mailKept = useRef<Record<string, MailSnap>>({});
+  const slackKept = useRef<Record<string, string>>({});
+  const dockSend = useRef<(() => void) | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<string | null>(null);
   const [delegate, setDelegate] = useState<string | null>(null);
@@ -1025,7 +1085,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       return (rest.find((i) => items.indexOf(i) > at) ?? null)?.id ?? null;
     });
     setMenu(null); setReplying(null);
-    const msg = action === "not_important" ? "Saved. I'll show you fewer like this."
+    const msg = action === "not_important" ? "Got it. I'll follow that from now on."
       : action === "not_mine" ? "Got it. Not yours."
       : action === "dismiss" ? "Cleared"
       : action === "snooze" ? `Back ${label ?? "later"}`
@@ -1038,7 +1098,69 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       start(async () => { await triage(it.id, "reopen"); });
     });
     setToast(msg); setTimeout(() => setToast(null), teaches ? 4000 : 1600);
-    start(async () => { await triage(it.id, action, snooze, lesson); });
+    start(async () => { await triage(it.id, action, snooze, lesson); if (action === "waiting" || (it.wait && action === "approve_draft")) backAfter(it.id, action === "waiting" ? "waiting" : "sent"); });
+  };
+  /** Its date moved: on Waiting it stays where it is, anywhere else it leaves until then. */
+  const moved = (it: RowItem, day: string, closed: boolean) => {
+    setMenu(null); setReplying(null);
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: closed ? "done" : "snooze" })));
+    setOpen((o) => {
+      if (o !== it.id) return o;
+      const at = items.findIndex((i) => i.id === it.id);
+      return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
+    });
+    setUndo(() => {
+      setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+      setToast("Back in your list"); setTimeout(() => setToast(null), 1600);
+      start(async () => { await triage(it.id, "reopen"); });
+    });
+    setToast(closed ? "Done" : `Back ${day === "Today" || day === "Tomorrow" ? day.toLowerCase() : day}`); setTimeout(() => setToast(null), 2200);
+  };
+  /** Follow up now: write one from the whole conversation, then open it to edit and send. */
+  const [chasing, setChasing] = useState<string | null>(null);
+  const followUp = (it: RowItem) => {
+    if (chasing) return;
+    setMenu(null); setChasing(it.id);
+    start(async () => {
+      const r = await draftNudge(it.id).catch(() => null);
+      setChasing(null);
+      if (r?.ok && "text" in r && r.text) setAskText((a) => ({ ...a, [it.id]: r.text as string }));
+      else { setToast("Couldn't write one. Here's an empty reply."); setTimeout(() => setToast(null), 2600); }
+      delete mailKept.current[it.id]; delete slackKept.current[it.id]; delete mvKept.current[it.id];
+      openReply(it);
+    });
+  };
+  /** Your answer to a question. The email stays out unless you wanted it; then its card carries on with the usual buttons. */
+  const [asking, setAsking] = useState<string | null>(null);
+  const answer = (it: RowItem, how: "yes" | "no" | "skip") => {
+    const a = it.ask;
+    if (!a || asking || isLeaving(it.id)) return;
+    const back = () => setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+    const oops = (error: string) => { setToast(error); setTimeout(() => setToast(null), 3000); };
+    if (a.kind === "needs" && how === "yes") {
+      setUndo(null);
+      setAsking(it.id);
+      start(async () => {
+        const r = await bringThisAction(a.mail).catch(() => null);
+        setAsking(null);
+        if (!r?.ok) { oops(r?.error ?? "Couldn't do that. Try again in a minute."); return; }
+        setBrought((b) => [...b.filter((x) => x.id !== r.r.id), r.r]);
+        setOrder((o) => [r.r.id, ...o.filter((x) => x !== r.r.id)]);
+        setGone((g) => { const n: Record<string, string> = { ...g, [it.id]: "brought" }; delete n[r.r.id]; return n; });
+        setToast("Got it. I'll bring you emails like this one."); setTimeout(() => setToast(null), 4000);
+        await bringMoreAction(a.mail).catch(() => null);
+      });
+      return;
+    }
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: how === "skip" ? "skipped" : "answered" })));
+    if (how === "skip") { setUndo(null); start(async () => { await skipAskAction(a.mail); }); return; }
+    const yes = how === "yes";
+    const sent = a.kind === "read" ? answerReadingAction(a.mail, yes).then((r) => ({ ok: r.ok, lesson: null as string | null })) : keepTheseAction(a.mail).then((r) => ({ ok: r.ok, lesson: r.ok ? r.r.lesson : null }));
+    const res = sent.catch(() => ({ ok: false, lesson: null as string | null }));
+    res.then((r) => { if (!r.ok) { back(); oops("Couldn't save that. Try again in a minute."); } });
+    setUndo(() => { back(); setToast("Back in triage"); setTimeout(() => setToast(null), 1600); res.then((r) => (a.kind === "read" ? undoReadingAction(a.mail, yes) : undoAskAction(a.mail, r.lesson))).catch(() => null); });
+    setToast(a.kind === "read" ? (yes ? `Every issue of ${a.from} goes to Reading now.` : `Got it. ${a.from} stays out of Reading.`) : "Got it. I'll keep out emails like this one.");
+    setTimeout(() => setToast(null), 4000);
   };
   /** Done with an agent's result, or a reply sent to it: the row folds away and the panel moves on to the next item.
    *  Same as Focus results (Kevin, Dec 11): no grading, reply until it's right, then Done. Z undoes a Done. */
@@ -1059,6 +1181,19 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     setHanded((h) => [...h.filter((x) => x.id !== it.id), { id: it.id, who, title: it.title, how }]);
     foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "handed" })));
     setToast(msg); setTimeout(() => setToast(null), 3200);
+  };
+  /** Later ▾ › Read later: it moves to Reading and leaves this list. Undo is on the card that confirms it. */
+  const toReading = (it: RowItem) => {
+    if (isLeaving(it.id)) return;
+    setMenu(null); setReplying(null);
+    const back = () => setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "reading" })));
+    setOpen((o) => {
+      if (o !== it.id) return o;
+      const at = items.findIndex((i) => i.id === it.id);
+      return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
+    });
+    readLater({ loop: it.id }, back);
   };
   /** Next focus (F): held for the next focus, up first. Leaves triage, isn't done. Z or Undo puts it back. */
   const markIt = (it: RowItem) => {
@@ -1086,7 +1221,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   };
   const startWithMarks = (id?: string) => {
     setNfMenu(false);
-    start(async () => { await startFocusWithMarks(id ?? null); router.push("/"); router.refresh(); });
+    start(async () => { await startFocusWithMarks(id ?? null); window.location.assign("/"); });
   };
   const agentDone = (it: RowItem) => {
     const d = it.dispatch;
@@ -1108,12 +1243,15 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   // The countdown only counts. Sending happens once, outside any state updater: React can replay an
   // updater while it re-renders, and on Dec 9 that replay sent one reply to Ashutosh 18 times.
   const sentOnce = useRef<Set<string>>(new Set());
-  // Reply or Reply all, per item (email only). Plain Reply unless Kevin picks Reply all.
-  const [replyAll, setReplyAll] = useState<Record<string, boolean>>({});
   const [askText, setAskText] = useState<Record<string, string>>({});
   const [slackInfo, setSlackInfo] = useState<Record<string, { dm: boolean; channelName: string | null }>>({});
   const [mThreads, setMThreads] = useState<Record<string, MThread | null>>({});
-  const [target, setTarget] = useState<{ id: string; to?: string; toAll?: string; cc?: string[] } | null>(null);
+  // Kevin picked one of Claude's choices in triage: that answers it. Let him see "you chose this" for a beat, then move on.
+  const chosen = (it: RowItem, label: string) => {
+    setTimeout(() => foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true }), 900);
+    setToast(`"${short(label)}" is on its way to Claude`);
+    setTimeout(() => setToast(null), 2600);
+  };
   const fire = (it: RowItem, to: string, all: boolean) => {
     if (sentOnce.current.has(it.id)) return;
     sentOnce.current.add(it.id);
@@ -1123,6 +1261,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       if (s2.ok) {
         foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
         setToast(it.source === "claude" ? `Sending "${short(it.draft_text!)}" to Claude…` : to.includes("@") ? `Sent to ${to}` : `Sent ${to}`);
+        if (it.source !== "claude") backAfter(it.id);
       } else { sentOnce.current.delete(it.id); setToast(s2.error ?? "Didn't send"); }
       setTimeout(() => setToast(null), 2600);
     });
@@ -1132,8 +1271,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     start(async () => {
       const r = await prepareSend(it.id);
       if (!r.ok || !r.to) { setToast(r.error ?? "Can't send this one from here"); setTimeout(() => setToast(null), 2600); setReplying(it.id); return; }
-      const all = !!replyAll[it.id] && it.source === "gmail";
-      const to = all && "toAll" in r && r.toAll ? (r.toAll as string) : r.to;
+      const to = r.to;
       let left = 10;
       setPend({ id: it.id, to, left });
       setUndo(() => { if (pendTimer.current) clearInterval(pendTimer.current); setPend(null); });
@@ -1144,12 +1282,12 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         if (pendTimer.current) clearInterval(pendTimer.current);
         pendTimer.current = null;
         setPend(null);
-        fire(it, to, all);
+        fire(it, to, false);
       }, 1000);
     });
   };
   const undoSend = () => { if (pendTimer.current) clearInterval(pendTimer.current); setPend(null); };
-  const toggle = (id: string, kind: "later" | "dismiss" | "more" | "handoff" | "nf" | "reply") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
+  const toggle = (id: string, kind: "later" | "dismiss" | "more" | "handoff" | "nf" | "reply" | "when") => setMenu((m) => (m?.id === id && m.kind === kind ? null : { id, kind }));
 
   // Forward from triage (Paper Pb1V). The card moves on right away; the email goes 10 seconds later unless Kevin undoes it.
   // The job lives in a ref and goes out once, outside any state updater (see sentOnce above).
@@ -1159,10 +1297,30 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const fwdKept = useRef<Record<string, MailSnap>>({});
   const fwdSnap = useRef<(() => MailSnap) | null>(null);
   const mvKept = useRef<Record<string, MissiveKept>>({});
-  type Out = { who: string; text: string; done: string; send: () => Promise<{ ok: boolean; error?: string }>; forget: () => void; reopen: () => void };
+  type Sent = { ok: boolean; error?: string; later?: boolean };
+  type Out = { /** Waits for an answer once it goes, so ask when to bring it back. */ waits?: boolean; who: string; text: string; done: string | ((r: Sent) => string); send: () => Promise<Sent>; forget: () => void; reopen: () => void };
   const job = useRef<(Out & { id: string; timer: ReturnType<typeof setInterval> }) | null>(null);
   const curId = useRef<string | null>(null);
-  const openReply = (it: RowItem, all?: boolean) => { setMenu(null); setStartAll(all); setReplying(it.id); };
+  const openReply = (it: RowItem, all?: boolean) => {
+    setMenu(null); setStartAll(all); setReplying(it.id);
+    setFolded((f) => ({ ...f, [it.id]: false }));
+    setWriteIn((w) => ({ id: it.id, n: (w?.n ?? 0) + 1 }));
+  };
+  const closeReply = () => { setReplying(null); setWriteIn(null); setPopped(null); };
+  /** Email, Slack and Missive replies sit in the pinned box: there's a draft, or you asked to write one. */
+  const pinned = (it: RowItem) =>
+    ((it.source === "gmail" && canSend && !it.context?.otp) || it.source === "slack" || (it.source === "missive" && !!mThreads[it.id]?.reply))
+    && ((!!it.draft_text && !delivering(it)) || replying === it.id);
+  const dockFor = (it: RowItem, extra?: React.ReactNode): Dock => ({
+    draft: !!it.draft_text && !delivering(it),
+    folded: !!folded[it.id], onFold: (v) => { setMenu(null); setFolded((f) => ({ ...f, [it.id]: v })); },
+    popped: popped === it.id, onPop: (v) => { setMenu(null); setPopped(v ? it.id : null); },
+    focus: replying === it.id && writeIn?.id === it.id ? writeIn.n : 0,
+    title: it.title, from: (it.counterparty ?? "").replace(/\s*<[^>]+>/, "").replace(/"/g, "").trim() || "The email", line: it.summary ?? it.title,
+    side: it.source === "slack" ? <SlackConvo loopId={it.id} onDone={() => act(it, "done")} /> : it.source === "missive" ? <MissiveConvo loopId={it.id} onThread={() => {}} /> : <PanelEmail it={it} plain />,
+    extra, sendRef: dockSend,
+  });
+  const notSent = (it: RowItem, error: string) => { setToast(`"${short(it.title)}" didn't send: ${error.replace(/\.$/, "")}. It's still in your list.`); setTimeout(() => setToast(null), 6000); };
   const openForward = (it: RowItem) => { if (canForward(it, canSend)) { setMenu(null); setReplying(null); setFwding(it.id); } };
   const closeForward = () => {
     // Keep what was typed, in case it's opened again.
@@ -1176,10 +1334,11 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     clearInterval(j.timer);
     setOutgoing(null);
     const { id } = j;
-    const r = await j.send().catch((e: Error) => ({ ok: false, error: e.message }));
+    const r: Sent = await j.send().catch((e: Error) => ({ ok: false, error: e.message }));
     if (r.ok) {
       j.forget();
-      setToast(j.done);
+      setToast(typeof j.done === "string" ? j.done : j.done(r));
+      if (j.waits) backAfter(id);
     } else {
       // Back in triage with what he wrote, right after the card he's on now.
       setGone((g) => { const n = { ...g }; delete n[id]; return n; });
@@ -1199,19 +1358,21 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       if (left > 0) setOutgoing({ text, left }); else void goOut();
     }, 1000);
     job.current = { ...o, id: it.id, timer };
-    setFwding(null); setReplying(null); setMenu(null); setUndo(null);
+    setFwding(null); closeReply(); setMenu(null); setUndo(null);
     foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
   };
-  const queueMail = (it: RowItem, q: QueuedMail) => {
-    fwdKept.current[it.id] = q.snap;
+  const queueMail = (it: RowItem, q: QueuedMail, from: "reply" | "forward" = "forward") => {
+    const kept = from === "reply" ? mailKept : fwdKept;
+    kept.current[it.id] = q.snap;
     const fwd = q.snap.mode === "forward";
     queueOut(it, {
+      waits: !fwd && !q.at,
       who: q.who,
       text: `${q.at ? "Scheduling" : fwd ? "Forwarding" : "Sending"} to ${q.who}${q.at ? ` for ${q.label}` : ""}`,
       done: q.at ? `Goes ${q.label} to ${q.who}. It's in your Gmail drafts until then.` : `${fwd ? "Forwarded" : "Sent"} to ${q.who}`,
       send: () => deliverMail(it.id, q.snap, q.at),
-      forget: () => { delete fwdKept.current[it.id]; },
-      reopen: () => setFwding(it.id),
+      forget: () => { delete kept.current[it.id]; },
+      reopen: () => (from === "reply" ? setReplying(it.id) : setFwding(it.id)),
     });
   };
   const undoOutgoing = () => {
@@ -1241,16 +1402,16 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const live = items.filter((i) => !gone[i.id]);
   // Things that arrive while triage is open (the page refreshes itself) join the end of the queue. Before this,
   // they counted in the progress bar but never got a card, so triage said "That's everything." with dashes left.
-  const ids = [...order, ...live.filter((i) => !order.includes(i.id) && !left.includes(i.id)).map((i) => i.id)];
+  const ids = [...order, ...live.filter((i) => !order.includes(i.id) && !left.includes(i.id) && !cardChosen(i)).map((i) => i.id)];
   const all = ids.filter((id) => !left.includes(id)).map((id) => live.find((i) => i.id === id)).filter(Boolean) as RowItem[];
   // Skipped items don't loop back. They wait at the end, and Kevin decides whether to go through them.
   const queue = all.filter((i) => !skipped.includes(i.id));
   const leftOver = all.filter((i) => skipped.includes(i.id));
   const cur = queue[0];
   useEffect(() => { curId.current = cur?.id ?? null; });
-  const skip = () => { if (cur) { setSkipped((s) => [...s, cur.id]); setMenu(null); setReplying(null); } };
+  const skip = () => { if (cur?.ask) { answer(cur, "skip"); return; } if (cur) { setSkipped((s) => [...s, cur.id]); setMenu(null); setReplying(null); } };
 
-  const hintKey = oneByOne ? items.map((i) => i.id).join(",") : "";
+  const hintKey = oneByOne ? items.filter((i) => !i.ask).map((i) => i.id).join(",") : "";
   useEffect(() => {
     if (!hintKey) return;
     let on = true;
@@ -1261,15 +1422,31 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
   const toPerson = (it: RowItem, p?: HandoffHint["person"] | null) => { if (canPerson(it)) { setMenu(null); setDelegateTo(p ?? null); setDelegate(it.id); } };
 
   useEffect(() => {
-    if (!oneByOne || !cur) return;
+    if (!oneByOne) return;
     const onKey = (e: KeyboardEvent) => {
+      // The last card is gone, but its answer can still be taken back.
+      if (!cur) { if (e.key === "z" && !e.metaKey && !e.ctrlKey && !e.altKey) runUndo(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector(".tri-top .rdm-pop")) return; // picking music
       if (handoff || delegate) return; // a hand-off panel is open over the card; it has its own keys
       if (fwding === cur.id) { if (e.key === "Escape") closeForward(); return; } // writing a forward: no one-key actions
-      if (cur.source === "missive" && replying === cur.id) { if (e.key === "Escape") setReplying(null); return; } // same for a Missive reply
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "TEXTAREA" || tag === "INPUT") { if (e.key === "Escape") { setReplying(null); setMenu(null); } return; }
+      if (e.key === "z" && !menu) { e.preventDefault(); runUndo(); return; }
+      if (cur.ask) {
+        if (e.key === "Escape") setTriage(false);
+        else if (e.key === "y") { e.preventDefault(); answer(cur, "yes"); }
+        else if (e.key === "n") { e.preventDefault(); answer(cur, "no"); }
+        else if (e.key === "s" || e.key === "ArrowRight" || e.key === "j") answer(cur, "skip");
+        return;
+      }
       if (e.key === "Escape") { if (menu) setMenu(null); else setTriage(false); }
+      else if (cur.wait && /^[hapflxn]$/.test(e.key)) {
+        // Something you're waiting on that came back: a date or nothing, no hand-off.
+        if (menu) return;
+        e.preventDefault();
+        if (e.key === "l") toggle(cur.id, "when"); else if (e.key === "x" || e.key === "n") act(cur, "dismiss");
+      }
       else if (e.key === "h") { e.preventDefault(); toggle(cur.id, "handoff"); }
       else if (e.key === "a" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toClaude(cur); }
       else if (e.key === "p" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toPerson(cur, hints[cur.id]?.person); }
@@ -1277,10 +1454,10 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       else if (e.key === "F" && e.shiftKey && (!menu || menu.kind === "reply") && canForward(cur, canSend)) { e.preventDefault(); openForward(cur); }
       else if (e.key === "r" && menu?.kind === "reply") { e.preventDefault(); openReply(cur, false); }
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
-      else if (e.key === "r") { e.preventDefault(); if (replying) setReplying(null); else openReply(cur); }
+      else if (e.key === "r") { e.preventDefault(); if (replying && !pinned(cur)) setReplying(null); else openReply(cur); }
       else if (e.key === "w") act(cur, "waiting");
       else if (e.key === "f") { e.preventDefault(); markIt(cur); }
-      else if (e.key === "d" || e.key === "c" || e.key === "e") act(cur, cur.draft_text ? "approve_draft" : "done");
+      else if (e.key === "d" || e.key === "c" || e.key === "e") act(cur, pinned(cur) ? "done" : doneAs(cur));
       else if (e.key === "l") { e.preventDefault(); toggle(cur.id, "later"); }
       else if (e.key === "x" || e.key === "n") { e.preventDefault(); toggle(cur.id, "dismiss"); }
       else if (e.key === "g" || e.key === "o") { const a = document.querySelector<HTMLAnchorElement>(".tri-card .act-link"); if (a) a.click(); }
@@ -1301,48 +1478,82 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
       ev.preventDefault();
       const show = () => { setOpen(it.id); };
       if (k === "open") { show(); setMenu(null); setReplying(null); }
-      else if (k === "done") { if (it.dispatch?.status === "done") agentDone(it); else act(it, it.draft_text ? "approve_draft" : "done"); }
+      else if (k === "done") { if (it.dispatch?.status === "done") agentDone(it); else act(it, pinned(it) ? "done" : doneAs(it)); }
       else if (k === "waiting") act(it, "waiting");
+      else if (it.wait && k === "later") { show(); if (it.wait.back) setMenu({ id: it.id, kind: "when" }); }
+      else if (it.wait && k === "dismiss") act(it, "dismiss");
       else if (k === "later") { show(); setMenu((m) => (m?.id === it.id && m.kind === "later" ? null : { id: it.id, kind: "later" })); }
       else if (k === "dismiss") { show(); setMenu((m) => (m?.id === it.id && m.kind === "dismiss" ? null : { id: it.id, kind: "dismiss" })); }
-      else if (k === "reply") { if (!it.context?.otp && !macOnly(it) && (it.draft_text || replyable(it))) { show(); setMenu(null); setReplying(it.id); } }
+      else if (k === "reply") { if (!it.context?.otp && !macOnly(it) && (it.draft_text || replyable(it) || it.source === "missive")) { show(); openReply(it); } }
       else if (k === "source") { if (it.source_url) window.open(it.source_url, "_blank", "noopener,noreferrer"); }
       else if (k === "claude") { if (!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it)) { setMenu(null); setHandoff(it.id); } }
-      else if (k === "send") { if (open === it.id && primaryFor(it, canSend) === "send") quickSend(it); }
+      else if (k === "send") { if (open !== it.id) return; if (pinned(it)) dockSend.current?.(); else if (primaryFor(it, canSend) === "send") quickSend(it); }
     };
     window.addEventListener("bm-item-key", on);
     return () => window.removeEventListener("bm-item-key", on);
   });
 
   const panelIt = open ? live.find((i) => i.id === open) ?? null : null;
-  useEffect(() => {
-    // Know who a reply goes to (and whether Reply all adds anyone) before Kevin taps Send.
-    if (oneByOne || !panelIt || panelIt.source !== "gmail" || !panelIt.draft_text || target?.id === panelIt.id) return;
-    let on = true;
-    prepareSend(panelIt.id).then((r) => { if (on && r.ok) setTarget({ id: panelIt.id, to: r.to, toAll: "toAll" in r ? r.toAll : undefined, cc: "cc" in r ? r.cc : undefined }); }).catch(() => null);
-    return () => { on = false; };
-  }, [oneByOne, panelIt, target?.id]);
-
   if (oneByOne) {
-    const doneN = Object.keys(gone).length;
+    const doneN = Object.values(gone).filter((g) => g !== "brought").length;
     // Count only what triage will actually show: what's decided plus what's still queued or skipped.
     const total = doneN + all.length;
-    const doneKinds = Object.values(gone);
+    const doneKinds = Object.values(gone).filter((g) => g !== "brought");
     const hint = cur ? hints[cur.id] : undefined;
     const fwd = !!cur && fwding === cur.id;
     const mailable = !!cur && canForward(cur, canSend);
     // Missive: sendable once the conversation is read and there's an email in it to answer. undefined = still reading.
     const mv = cur?.source === "missive" ? mThreads[cur.id] : null;
-    const mvSend = cur?.source === "missive" && (mv === undefined || !!mv?.reply);
-    const mvOpen = !!cur && mvSend && replying === cur.id;
-    const off = fwd || mvOpen;
+    const mvWait = cur?.source === "missive" && mv === undefined && (!!cur.draft_text || replying === cur.id);
+    // Three follow-ups and nothing back: the card asks what to do, and the draft waits behind "Read it".
+    const stuck = !!cur?.wait?.stuck && replying !== cur.id && !fwd;
+    const dock = !!cur && !cur.ask && !stuck && !fwd && pinned(cur) ? dockFor(cur) : null;
+    const off = fwd;
+    const acts = cur ? (
+          <div className="tri-acts">
+            <div className={`tri-btns${off ? " off" : ""}`} inert={off}>
+              {dock || mvWait ? <button onClick={() => act(cur, "done")}>Done</button>
+                      : cur.draft_text && canSendIt(cur, canSend)
+                      ? <button className={fwd ? "" : "primary"} onClick={() => { setSendNow(cur.id); openReply(cur); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
+                      : <button className={off ? "" : "primary"} onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
+              {dock || macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null
+                : mailable ? <button className={fwd || (menu?.id === cur.id && menu.kind === "reply") ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "reply"} onClick={() => toggle(cur.id, "reply")}>Reply ▾</button>
+                : <button onClick={() => (replying === cur.id ? setReplying(null) : openReply(cur))}>Reply</button>}
+              {cur.wait ? (
+                <>
+                  <button data-when className={menu?.id === cur.id && menu.kind === "when" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "when"} onClick={() => toggle(cur.id, "when")}>Wait longer ▾</button>
+                  <button onClick={() => act(cur, "dismiss")}>Let it go</button>
+                  {cur.draft_text && !dock && !mvWait ? <button onClick={() => act(cur, "done")}>Done</button> : null}
+                </>
+              ) : (
+                <>
+                  <button className="nf-btn" title={`Up first in ${nf?.label ? `your ${nf.label}` : "your next focus"} · F`} onClick={() => markIt(cur)}>Next focus{marks.length ? <b>· {marks.length}</b> : null}</button>
+                  <button className={menu?.id === cur.id && menu.kind === "later" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "later"} onClick={() => toggle(cur.id, "later")}>Later ▾</button>
+                  <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>
+                  <button className={menu?.id === cur.id && menu.kind === "dismiss" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "dismiss"} onClick={() => toggle(cur.id, "dismiss")}>Dismiss ▾</button>
+                </>
+              )}
+              {queue.length > 1 || leftOver.length ? <button className="tri-skip" onClick={skip}>Skip</button> : null}
+            </div>
+            {menu?.id === cur.id && menu.kind === "reply" ? <ReplyMenu it={cur} onClose={() => setMenu(null)} onReply={(a) => openReply(cur, a)} onForward={() => openForward(cur)} /> : null}
+            {menu?.id === cur.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onRead={cur.source === "gmail" ? () => toReading(cur) : null} onClose={() => setMenu(null)} onPick={(iso, label) => act(cur, "snooze", iso, undefined, label)} /> : null}
+            {menu?.id === cur.id && menu.kind === "when" && cur.wait ? <WhenMenu id={cur.id} who={cur.wait.who} never={false} onClose={() => setMenu(null)} onMoved={(day, closed) => moved(cur, day, closed)} /> : null}
+            {menu?.id === cur.id && menu.kind === "dismiss" ? <DismissMenu it={cur} onClose={() => setMenu(null)} onPick={(a, lesson) => act(cur, a, undefined, lesson)} /> : null}
+            {menu?.id === cur.id && menu.kind === "handoff" ? (
+              <HandOffMenu it={cur} hint={hint} onClose={() => setMenu(null)}
+                onClaude={canClaude(cur) ? () => toClaude(cur) : null}
+                onPerson={canPerson(cur) ? (p) => toPerson(cur, p) : null}
+                onWaiting={() => act(cur, "waiting")} />
+            ) : null}
+          </div>
+    ) : null;
     const pos = (id: string) => `From triage · ${doneN + 1 + Math.max(0, queue.findIndex((i) => i.id === id))} of ${total}`;
     return (
       <div className="triage" role="dialog" aria-label="Triage">
         <div className="tri-head">
           <div className="tri-top">
             <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done${leftOver.length ? ` · ${leftOver.length} skipped` : ""}`}</span>
-            <button className="tri-x" onClick={() => setTriage(false)}>Exit</button>
+            <span className="tri-r"><TriageMusic first={music} /><button className="tri-x" onClick={() => setTriage(false)}>Exit</button></span>
           </div>
           <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? (doneKinds[i] === "handed" ? "ring" : doneKinds[i] === "marked" ? "nf" : "on") : ""} />)}</div>
           {nfLine && gone[nfLine.id] ? <MarkedLine title={nfLine.title} label={nfLine.label} open={nfMenu} onChange={() => setNfMenu((v) => !v)} onUndo={() => unmarkIt(nfLine.id)} /> : null}
@@ -1351,12 +1562,32 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               onPick={(target) => { setNfMenu(false); start(async () => { const r = await retargetMarkAction(nfLine.id, target); setNfLine((l) => (l ? { ...l, label: r.label } : l)); }); }} />
           ) : null}
         </div>
-        {cur ? (
-          <div className="tri-card" key={cur.id}>
+        {cur?.ask ? <AskCard key={cur.id} a={cur.ask} prov={prov(cur)} busy={asking === cur.id} onAnswer={(how) => answer(cur, how)} />
+        : cur?.wait && stuck ? (
+          <div className="tri-card" key={`${cur.id}|stuck`}>
             <div className="prov">{prov(cur)}</div>
             <h2>{cur.title}</h2>
-            <span className={`when ${cur.urgency === "now" || cur.due ? "now" : ""}`}>{when(cur)}</span>
-            {cur.context && (cur.context.did || cur.context.needs) ? (
+            <p>{stuckLine(cur.wait)}</p>
+            <div className="cb-stuck">
+              <div><span><b>Try another way</b><p>{cur.draft_text ? "I wrote one more note that takes a different angle. It's short." : "I'll write one more note that takes a different angle."}</p></span>
+                <button className="primary" disabled={chasing === cur.id} onClick={() => (cur.draft_text ? openReply(cur) : followUp(cur))}>{chasing === cur.id ? "Writing…" : cur.draft_text ? "Read it" : "Write it"}</button></div>
+              <div><span><b>Wait longer</b><p>Give it two more weeks. This would come back {cur.wait.longer.day}.</p></span>
+                <button onClick={() => act(cur, "snooze", cur.wait!.longer.at, undefined, cur.wait!.longer.day)}>Wait</button></div>
+              <div><span><b>Let it go</b><p>It leaves your list. If {cur.wait.who === "them" ? "they ever write" : `${cur.wait.who} ever writes`} back, you&apos;ll see it with the whole thread.</p></span>
+                <button onClick={() => act(cur, "dismiss")}>Let it go</button></div>
+            </div>
+            <div className="tri-btns">
+              <button onClick={() => act(cur, "done")}>Done</button>
+              {queue.length > 1 || leftOver.length ? <button className="tri-skip" onClick={skip}>Skip</button> : null}
+            </div>
+          </div>
+        ) : cur ? (
+          <><div className={`tri-card${dock ? " docked" : ""}`} key={cur.id}>
+            <div className="prov">{prov(cur)}</div>
+            <h2>{cur.title}</h2>
+            <span className={`when ${cur.wait || cur.urgency === "now" || cur.due ? "now" : ""}`}>{when(cur)}</span>
+            {cur.wait ? <p>{cur.wait.stuck ? stuckLine(cur.wait) : [`${quietWords(cur.wait.quietDays)}.`, cur.wait.sentLine, cur.wait.deadline ? cur.wait.why : null].filter(Boolean).join(" ")}</p>
+            : cur.context && (cur.context.did || cur.context.needs) ? (
               <dl className="stands">
                 {cur.context.did ? <><dt>Did</dt><dd>{cur.context.did}</dd></> : null}
                 {cur.context.decided ? <><dt>Decided</dt><dd>{cur.context.decided}</dd></> : null}
@@ -1366,12 +1597,12 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
             ) : (
               <>
                 <Quote it={cur} />{cur.summary ? <p>{cur.summary}</p> : null}
-                {cur.why ? <p className="why">{cur.why}</p> : null}
+                <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />
               </>
             )}
-            <PanelEmail it={cur} />
+            <PanelEmail it={cur} plain={!!dock} />
             {cur.source === "missive" ? <MissiveConvo loopId={cur.id} onThread={(t) => setMThreads((m) => ({ ...m, [cur.id]: t }))} /> : null}
-            <Card it={cur} />
+            <Card it={cur} onChosen={(label) => chosen(cur, label)} />
             <MacAsk it={cur} />
             <Linked it={cur} />
             {macOnly(cur) ? <p className="why">On your Mac{cur.context?.cwd ? ` · ${cur.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
@@ -1381,52 +1612,44 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
                   onClose={closeForward} onSent={() => setFwding(null)} onQueue={(q) => queueMail(cur, q)}
                   onHandoff={canPerson(cur) ? () => { closeForward(); toPerson(cur); } : undefined} />
               </div>
-            ) : mvOpen ? (
-              <div className="tri-mv">
-                {mv ? (
-                  <MissiveReply key={cur.id} loopId={cur.id} t={mv} draft={cur.draft_text} kept={mvKept.current[cur.id]} canWrite={canWrite}
-                    onKeep={(k) => { mvKept.current[cur.id] = k; }} onCancel={() => setReplying(null)} onDone={() => setReplying(null)}
-                    onQueue={({ who, send }) => queueOut(cur, {
-                      who, send, text: `Sending to ${who}`, done: `Sent to ${who}`,
-                      forget: () => { delete mvKept.current[cur.id]; }, reopen: () => setReplying(cur.id),
-                    })} />
-                ) : <p className="ip-note" aria-busy="true">Getting who this goes to…</p>}
-              </div>
-            ) : replying === cur.id ? (
-              <Reply key={`${cur.id}|${startAll}`} it={cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} startAll={startAll} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
+            ) : mvWait || dock ? null : replying === cur.id ? (
+              <Reply key={`${cur.id}|${startAll}`} it={askText[cur.id] ? { ...cur, draft_text: askText[cur.id] } : cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} startAll={startAll} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
             ) : cur.draft_text ? (
-              <button type="button" className="draft" onClick={() => openReply(cur)}><div className="h">Draft{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
+              <button type="button" className="draft" onClick={() => openReply(cur)}><div className="h">{cur.wait ? "Follow-up" : "Draft"}{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
+            {cur.wait && cur.draft_text ? <AfterSend w={cur.wait} /> : null}
             {cur.source_url && cur.source !== "gmail" ? <a className="src" href={cur.source_url} target="_blank" rel="noreferrer">{openLabel(cur)} ↗</a> : null}
             {hint && canPerson(cur) && !fwd ? (
               <p className="tri-hint">You handed {fname(hint.person.name)} the last {hint.n === 1 ? "one" : hint.n} from {senderOf(hint.from)} · <button type="button" className="link" onClick={() => toPerson(cur, hint.person)}>Hand to {fname(hint.person.name)}</button></p>
             ) : null}
             {cur.source === "missive" ? <p className="mv-effect">In Missive, Done or Dismiss closes it, or just takes you off if a teammate is on it. Later leaves it as is.</p> : null}
-            <div className={`tri-btns${off ? " off" : ""}`} inert={off}>
-              {cur.draft_text && mvSend ? <button className={off ? "" : "primary"} onClick={() => openReply(cur)}>Send…</button>
-                      : cur.draft_text && canSendIt(cur, canSend)
-                      ? <button className={fwd ? "" : "primary"} onClick={() => { setSendNow(cur.id); openReply(cur); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
-                      : <button className={off ? "" : "primary"} onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
-              {macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null
-                : mailable ? <button className={fwd || (menu?.id === cur.id && menu.kind === "reply") ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "reply"} onClick={() => toggle(cur.id, "reply")}>Reply ▾</button>
-                : <button onClick={() => (replying === cur.id ? setReplying(null) : openReply(cur))}>Reply</button>}
-              <button className="nf-btn" title={`Up first in ${nf?.label ? `your ${nf.label}` : "your next focus"} · F`} onClick={() => markIt(cur)}>Next focus{marks.length ? <b>· {marks.length}</b> : null}</button>
-              <button className={menu?.id === cur.id && menu.kind === "later" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "later"} onClick={() => toggle(cur.id, "later")}>Later ▾</button>
-              <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>
-              <button className={menu?.id === cur.id && menu.kind === "dismiss" ? "on" : ""} aria-expanded={menu?.id === cur.id && menu.kind === "dismiss"} onClick={() => toggle(cur.id, "dismiss")}>Dismiss ▾</button>
-              {queue.length > 1 || leftOver.length ? <button className="tri-skip" onClick={skip}>Skip</button> : null}
-            </div>
-            {menu?.id === cur.id && menu.kind === "reply" ? <ReplyMenu it={cur} onClose={() => setMenu(null)} onReply={(a) => openReply(cur, a)} onForward={() => openForward(cur)} /> : null}
-            {menu?.id === cur.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(cur, "snooze", iso, undefined, label)} /> : null}
-            {menu?.id === cur.id && menu.kind === "dismiss" ? <DismissMenu it={cur} onClose={() => setMenu(null)} onPick={(a, lesson) => act(cur, a, undefined, lesson)} /> : null}
-            {menu?.id === cur.id && menu.kind === "handoff" ? (
-              <HandOffMenu it={cur} hint={hint} onClose={() => setMenu(null)}
-                onClaude={canClaude(cur) ? () => toClaude(cur) : null}
-                onPerson={canPerson(cur) ? (p) => toPerson(cur, p) : null}
-                onWaiting={() => act(cur, "waiting")} />
-            ) : null}
-            <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : mvOpen ? "⌘↵ send · Esc close" : <>D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>
+            {dock ? null : acts}
+            {dock ? null : <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : cur.wait ? "D done · R reply · L wait longer · X let it go · S skip" : <>D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>}
           </div>
+          {dock ? (
+            <div className="tri-dock" key={`${cur.id}|dock`}>
+              {cur.source === "gmail" ? (
+                <MailComposer loopId={cur.id} dock={dock} draft={askText[cur.id] ?? cur.draft_text} start={startAll === undefined ? undefined : startAll ? "all" : "reply"} restore={mailKept.current[cur.id]} canWrite={canWrite} later={laterPrefs}
+                  onKeep={(m) => { mailKept.current[cur.id] = m; }} onClose={closeReply} onSent={() => {}} onQueue={(q) => queueMail(cur, q, "reply")} />
+              ) : cur.source === "slack" ? (
+                <SlackComposer loopId={cur.id} dock={dock} draft={askText[cur.id] ?? cur.draft_text} kept={slackKept.current[cur.id]} canWrite={canWrite}
+                  onKeep={(t) => { slackKept.current[cur.id] = t; }} onClose={closeReply} onSent={() => {}}
+                  onQueue={({ send }) => queueOut(cur, {
+                    waits: true, who: "Slack", send, text: "Posting in Slack", done: (x) => (x.later ? "Posting it through your Slack connector." : "Posted in Slack"),
+                    forget: () => { delete slackKept.current[cur.id]; }, reopen: () => setReplying(cur.id),
+                  })} />
+              ) : mv ? (
+                <MissiveReply loopId={cur.id} dock={dock} t={mv} draft={askText[cur.id] ?? cur.draft_text} kept={mvKept.current[cur.id]} canWrite={canWrite}
+                  onKeep={(k) => { mvKept.current[cur.id] = k; }} onCancel={closeReply} onDone={closeReply}
+                  onQueue={({ who, send }) => queueOut(cur, {
+                    waits: true, who, send, text: `Sending to ${who}`, done: `Sent to ${who}`,
+                    forget: () => { delete mvKept.current[cur.id]; }, reopen: () => setReplying(cur.id),
+                  })} />
+              ) : null}
+              {acts}
+            </div>
+          ) : null}
+          </>
         ) : leftOver.length ? (
           <div className="tri-card tri-end">
             <h2>{doneN ? `That's the ${doneN} you decided.` : "You skipped everything."}</h2>
@@ -1455,7 +1678,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <MarkedEnd rows={marks} label={nf?.label ?? null} minutes={nf?.minutes ?? null} files={nf?.files}
                 onRemove={(id) => unmarkIt(id)}
                 onReorder={(ids) => { setMarks((m) => ids.map((id) => m.find((x) => x.id === id)!).filter(Boolean)); start(async () => { await reorderMarksAction(ids); }); }}
-                onStart={() => startWithMarks(marks[0]?.id)} onDone={() => { router.push("/"); }} />
+                onStart={() => startWithMarks(marks[0]?.id)} onDone={() => { window.location.assign("/"); }} />
             ) : null}
             {marks.length ? null : end ?? <button className="primary" onClick={() => setTriage(false)}>Back to your brief</button>}
             {end && !marks.length ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
@@ -1466,58 +1689,64 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         {delegate ? createPortal(<DelegatePanel loopId={delegate} person={delegateTo} from={pos(delegate)} backLabel="Back to triage" onClose={() => { setDelegate(null); setDelegateTo(null); }}
           onSent={(to) => { const it = items.find((i) => i.id === delegate); if (it) handOff(it, fname(to), `sent ${clock(new Date().toISOString())}`, `Sent to ${fname(to)}. It's in Waiting on others.`); }} />, document.body) : null}
       {outToast}
-      {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
+      {toast ? <div className="toast" role="status">{toast}
+        {/follow that|Not yours|keep out emails|Reading/.test(toast) ? <button type="button" className="toast-a" onClick={() => runUndo()}>Undo</button> : null}
+        {/like this one/.test(toast) && !/keep out/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
       </div>
     );
   }
 
   // The item panel (Paper PaZ): rows stay one line; the open one shows here, docked right on desktop.
   const pIdx = panelIt ? live.indexOf(panelIt) : -1;
-  const closePanel = () => { setOpen(null); setMenu(null); setReplying(null); };
-  const pPrev = pIdx > 0 ? () => { setOpen(live[pIdx - 1].id); setMenu(null); setReplying(null); } : undefined;
-  const pNext = pIdx >= 0 && pIdx < live.length - 1 ? () => { setOpen(live[pIdx + 1].id); setMenu(null); setReplying(null); } : undefined;
+  const closePanel = () => { setOpen(null); setMenu(null); closeReply(); };
+  const pPrev = pIdx > 0 ? () => { setOpen(live[pIdx - 1].id); setMenu(null); closeReply(); } : undefined;
+  const pNext = pIdx >= 0 && pIdx < live.length - 1 ? () => { setOpen(live[pIdx + 1].id); setMenu(null); closeReply(); } : undefined;
   const renderPanel = (it: RowItem) => {
     const prim = primaryFor(it, canSend);
-    const t = target?.id === it.id ? target : null;
-    const extra = t?.cc?.length ? t.cc : t?.toAll && t.to ? t.toAll.split(/,\s*/).filter((a) => a && !t.to!.includes(a)) : [];
-    const canAll = it.source === "gmail" && extra.length > 0;
-    const all = !!replyAll[it.id] && canAll;
     const facts: [string, React.ReactNode, boolean?][] = [
       ["You did", it.context?.did], ["Decided", it.context?.decided], ["Needs you", it.context?.needs, true], ["Then", it.context?.next],
     ];
     const hasFacts = !!(it.context?.did || it.context?.needs);
     const otp = !!it.context?.otp;
-    // Email gets the real composer, docked at the bottom of the panel (Paper Pa1G v3).
-    const composing = replying === it.id && it.source === "gmail" && canSend && !otp;
-    const slacking = replying === it.id && it.source === "slack";
+    const docked = pinned(it);
     const sent = (msg: string) => {
       sentOnce.current.add(it.id);
+      backAfter(it.id);
       foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
       setOpen((o) => {
         if (o !== it.id) return o;
         const at = items.findIndex((i) => i.id === it.id);
         return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
       });
-      setReplying(null);
+      closeReply();
+      delete slackKept.current[it.id]; delete mvKept.current[it.id];
       setToast(msg); setTimeout(() => setToast(null), 2600);
     };
-    const lede = otp ? null : it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
-    const eyebrow = [it.kind === "waiting" || it.kind === "they_owe" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
+    const w = it.wait;
+    const lede = w?.stuck ? stuckLine(w) : w && !w.deadline ? [w.sentLine, "Nothing back yet."].filter(Boolean).join(" ") : w ? null : otp ? null : it.why && it.summary && !hasFacts ? it.summary : (it.why ?? it.summary);
+    const eyebrow = w ? (w.back ? `Back today · ${quietWords(w.quietDays)}` : `Waiting on ${w.who}`) : [it.kind === "waiting" || it.kind === "they_owe" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
     const made = it.dispatch?.status === "done" ? it.dispatch : null;
     const laterPop = (
             <span className="ip-pop">
               <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
-              {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
+              {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onRead={it.source === "gmail" ? () => toReading(it) : null} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
             </span>
     );
+    const waitPop = w ? (
+            <span className="ip-pop">
+              <button type="button" data-when className={`ghost${menu?.id === it.id && menu.kind === "when" ? " on" : ""}`} aria-haspopup="menu" onClick={() => toggle(it.id, "when")}>{docked ? "Wait ▾" : "Wait longer ▾"}</button>
+              {menu?.id === it.id && menu.kind === "when" ? <WhenMenu id={it.id} who={w.who} never={false} onClose={() => setMenu(null)} onMoved={(day, closed) => moved(it, day, closed)} /> : null}
+            </span>
+    ) : null;
     const morePop = (
             <span className="ip-pop">
               <button type="button" className={`ghost more-btn${moreOpen ? " on" : ""}`} aria-label="More" onClick={() => toggle(it.id, "more")}>···</button>
               {menu?.id === it.id && menu.kind === "more" ? (
                 <div className="tri-pop more-pop" role="menu" aria-label="More">
                   {it.kind !== "they_owe" ? <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button> : null}
-                  <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>
+                  {it.wait ? (docked || it.source === "missive" ? <button role="menuitem" onClick={() => act(it, "dismiss")}><span>Let it go</span></button> : null)
+                    : <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>}
                   {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
                     <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
                   ) : null}
@@ -1530,6 +1759,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               {menu?.id === it.id && menu.kind === "dismiss" ? <DismissMenu it={it} onClose={() => setMenu(null)} onPick={(a, lesson) => act(it, a, undefined, lesson)} /> : null}
             </span>
     );
+    const extra = <><button type="button" onClick={() => act(it, "done")}>Done</button>{w ? (w.back ? waitPop : null) : laterPop}{morePop}</>;
     if (made) {
       const who = AGENT[made.agent] ?? "An agent";
       const place = resultPlace(made.result_url);
@@ -1548,7 +1778,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <button type="button" onClick={() => agentDone(it)}>✓ Done</button>
               <span className="ip-pop">
                 <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
-                {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
+                {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onRead={it.source === "gmail" ? () => toReading(it) : null} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
               </span>
             </AgentReply>
           )}
@@ -1569,30 +1799,34 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         onClose={closePanel}
         label={it.title}
         eyebrow={eyebrow}
-        tone={it.urgency === "now" || it.due ? "now" : undefined}
-        title={it.title}
+        tone={w ? (w.back ? "now" : undefined) : it.urgency === "now" || it.due ? "now" : undefined}
+        title={w && !w.back ? w.what : it.title}
         lede={lede}
         nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
         openHref={it.source_url}
         openLabel={openLabel(it)}
         footer={it.source === "missive" ? (
-          <MissiveFoot loopId={it.id} t={mThreads[it.id] ?? null} onDone={sent}>{laterPop}{morePop}</MissiveFoot>
-        ) : slacking ? (
-          <SlackComposer key={it.id} loopId={it.id} draft={askText[it.id] ?? it.draft_text} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null}
-            onClose={() => setReplying(null)} onSent={sent} />
-        ) : composing ? (
+          <MissiveFoot key={it.id} loopId={it.id} t={mThreads[it.id] ?? null} draft={askText[it.id] ?? it.draft_text} dock={dockFor(it)} kept={mvKept.current[it.id]} canWrite={canWrite}
+            onKeep={(k) => { mvKept.current[it.id] = k; }} onDone={sent} onFailed={(e) => notSent(it, e)}>{w ? (w.back ? waitPop : null) : laterPop}{morePop}</MissiveFoot>
+        ) : docked && it.source === "slack" ? (
+          <SlackComposer key={`${it.id}|${askText[it.id] ?? ""}`} loopId={it.id} dock={dockFor(it, extra)} draft={askText[it.id] ?? it.draft_text} kept={slackKept.current[it.id]} dm={slackInfo[it.id]?.dm ?? false} channelName={slackInfo[it.id]?.channelName ?? null} canWrite={canWrite}
+            onKeep={(t) => { slackKept.current[it.id] = t; }} onClose={closeReply} onSent={sent} onFailed={(e) => notSent(it, e)} />
+        ) : docked ? (
           <MailComposer
-            key={it.id} loopId={it.id} draft={it.draft_text} canWrite={canWrite} later={laterPrefs}
-            onClose={() => setReplying(null)}
+            key={it.id} loopId={it.id} dock={dockFor(it, extra)} draft={askText[it.id] ?? it.draft_text} restore={mailKept.current[it.id]} canWrite={canWrite} later={laterPrefs}
+            onKeep={(m) => { mailKept.current[it.id] = m; }} onFailed={(e) => notSent(it, e)}
+            onClose={closeReply}
             onSent={(msg, undo) => {
               sentOnce.current.add(it.id);
+              if (!undo && !msg.startsWith("Forwarded")) backAfter(it.id);
               foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
               setOpen((o) => {
                 if (o !== it.id) return o;
                 const at = items.findIndex((i) => i.id === it.id);
                 return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
               });
-              setReplying(null);
+              closeReply();
+              delete mailKept.current[it.id];
               setUndo(undo ? () => {
                 setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
                 sentOnce.current.delete(it.id);
@@ -1602,13 +1836,25 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               setToast(undo ? `${msg} Z to undo.` : msg); setTimeout(() => setToast(null), undo ? 5000 : 2600);
             }}
           />
-        ) : replying === it.id ? null : (
+        ) : replying === it.id ? null : w ? (
           <>
-            {prim === "send" ? <button type="button" className="primary" onClick={() => quickSend(it)} disabled={pend?.id === it.id}>{all ? "Send to all" : sendLabel(it)}</button>
+            {prim === "send" ? <button type="button" className="primary" onClick={() => quickSend(it)} disabled={pend?.id === it.id}>{sendLabel(it)}</button>
+              : replyable(it) ? <button type="button" disabled={chasing === it.id} onClick={() => followUp(it)}>{chasing === it.id ? "Writing…" : "Follow up now"}</button> : null}
+            {prim === "send" ? <button type="button" className="ghost" onClick={() => openReply(it)}>Edit</button> : null}
+            {w.back ? waitPop : w.deadline ? <button type="button" className="ghost" onClick={() => start(async () => { await moveBackAction(it.id, { deadline: null }); router.refresh(); })}>No deadline</button> : null}
+            <button type="button" className="ghost" onClick={() => act(it, "dismiss")}>Let it go</button>
+            <button type="button" className="ghost" onClick={() => act(it, "done")}>Done</button>
+            {morePop}
+            <span className="sp" />
+            {pend?.id === it.id ? <span className="hint" role="status">Sending in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></span> : null}
+          </>
+        ) : (
+          <>
+            {prim === "send" ? <button type="button" className="primary" onClick={() => quickSend(it)} disabled={pend?.id === it.id}>{sendLabel(it)}</button>
               : prim === "mac" ? null
               : <button type="button" className="primary" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")}>{it.draft_text ? "Sent it" : "Done"}</button>}
             {prim === "send" ? <button type="button" onClick={() => act(it, "done")}>Done</button> : null}
-            {!otp && !macOnly(it) && it.context?.mac_ask?.kind !== "permission" && (it.draft_text || replyable(it)) ? <button type="button" className="ghost" onClick={() => setReplying(it.id)}>{it.draft_text ? "Edit" : "Reply"}</button> : null}
+            {!otp && !macOnly(it) && it.context?.mac_ask?.kind !== "permission" && (it.draft_text || replyable(it)) ? <button type="button" className="ghost" onClick={() => openReply(it)}>{it.draft_text ? "Edit" : "Reply"}</button> : null}
             {laterPop}
             {morePop}
             <span className="sp" />
@@ -1618,37 +1864,33 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         )}
       >
         <BackNow it={it} />
-        {hasFacts ? <PanelFacts rows={facts} /> : (otp || (it.why && it.summary) ? null : <Quote it={it} />)}
+        {w && !w.back ? <ComesBack key={it.id} id={it.id} wait={w} onClosed={() => moved(it, "", true)} /> : null}
+        {w?.back && it.draft_text ? <AfterSend w={w} /> : null}
+        {w ? null : hasFacts ? <PanelFacts rows={facts} /> : (otp || (it.why && it.summary) ? null : <Quote it={it} />)}
         <Card it={it} />
         <MacAsk it={it} />
         {macOnly(it) ? <p className="ip-note">On your Mac{it.context?.cwd ? ` · ${it.context.cwd.replace(/^\/Users\/[^/]+/, "~")}` : ""}. Answer it there.</p> : null}
-        {composing || slacking ? null : replying === it.id ? (
-          <Reply it={it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
-        ) : it.draft_text ? (
-          <PanelSection
-            label="My draft"
-            aside={canAll ? (
-              <span className="ip-seg" role="group" aria-label="Who gets it">
-                <button type="button" aria-pressed={!all} onClick={() => setReplyAll((r) => ({ ...r, [it.id]: false }))}>Reply{firstName(it.counterparty) ? ` to ${firstName(it.counterparty)}` : ""}</button>
-                <button type="button" aria-pressed={all} onClick={() => setReplyAll((r) => ({ ...r, [it.id]: true }))}>Reply all (+{extra.length})</button>
-              </span>
-            ) : where(it) ? where(it) : undefined}
-          >
-            <button type="button" className="draft" onClick={() => setReplying(it.id)}><pre>{it.draft_text}</pre></button>
-            <p className="ip-note">{t?.to ? `Goes to ${all && t.toAll ? t.toAll : t.to} · tap to edit` : "Tap to edit"}</p>
-          </PanelSection>
-        ) : null}
         {chipFor(it) && !it.draft_text ? <p className="ip-note" data-delivering={delivering(it) || undefined}>{chipFor(it)}</p> : null}
-        <PanelEmail it={it} />
+        <PanelEmail it={it} plain={docked} />
         {it.source === "missive" ? <MissiveConvo key={it.id} loopId={it.id} onThread={(t) => setMThreads((m) => ({ ...m, [it.id]: t }))} /> : null}
         {it.source === "slack" ? <SlackConvo key={`${it.id}|${it.context?.live_reply?.at ?? ""}`} loopId={it.id} since={justReplied(it) ? it.context?.slack_ts : undefined} onDone={() => act(it, "done")} onInfo={(i) => setSlackInfo((s) => ({ ...s, [it.id]: i }))} /> : null}
-        {it.context?.move ? <MoveCard key={`${it.id}|move`} loopId={it.id} move={it.context.move} slack={it.source === "slack"} onAsk={it.source === "slack" ? (text) => { setAskText((a) => ({ ...a, [it.id]: text })); setReplying(it.id); } : undefined} /> : null}
+        {it.context?.move ? <MoveCard key={`${it.id}|move`} loopId={it.id} move={it.context.move} slack={it.source === "slack"} onAsk={it.source === "slack" ? (text) => { delete slackKept.current[it.id]; setAskText((a) => ({ ...a, [it.id]: text })); openReply(it); } : undefined} /> : null}
+        {docked || (it.source === "missive" && (mThreads[it.id] === undefined || mThreads[it.id]?.reply)) ? null : replying === it.id ? (
+          <Reply it={askText[it.id] ? { ...it, draft_text: askText[it.id] } : it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
+        ) : it.draft_text ? (
+          <PanelSection label={w ? "Follow-up" : "My draft"} aside={where(it) ?? undefined}>
+            <button type="button" className="draft" onClick={() => openReply(it)}><pre>{it.draft_text}</pre></button>
+            <p className="ip-note">Tap to edit</p>
+          </PanelSection>
+        ) : null}
         <Linked it={it} />
       </ItemPanel>
     );
   };
 
   if (!live.length) {
+    // Triage keeps this mounted when the page refreshes to an empty queue, so the end card stays. Nothing to say here.
+    if (keepMounted && !items.length) return null;
     return <p className="sub" style={{ marginTop: 8 }}>{items.length ? `All clear. ${Object.keys(gone).length} done.` : "Nothing needs you. Go do something else."}</p>;
   }
 
@@ -1660,17 +1902,17 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         const isOpen = open === it.id;
         return (
           <li key={it.id} data-row={it.id} data-kr={it.id} className={`need ${brief ? "lite" : ""} ${isOpen ? "sel" : ""}`}>
-            <button className="cbx" aria-label={`Mark "${it.title}" done`} title="Mark done" onClick={() => act(it, it.draft_text ? "approve_draft" : "done")} />
+            <button className="cbx" aria-label={`Mark "${it.title}" done`} title="Mark done" onClick={() => act(it, doneAs(it))} />
             <div className="body">
               <button className="head" data-k="open" onClick={() => { setOpen(isOpen ? null : it.id); setMenu(null); setReplying(null); }} aria-haspopup="dialog" aria-expanded={isOpen}>
                 <span className="t">{it.badge === "new" || it.badge === "updated" ? <em className={`badge ${it.badge}`}>{it.badge === "new" ? "New" : "Updated"}</em> : null}{it.title}</span>
-                {justReplied(it) ? <span className="when live">replied {justReplied(it)}</span> : <span className={`when ${it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>}
+                {justReplied(it) ? <span className="when live">replied {justReplied(it)}</span> : <span className={`when ${it.wait ? "now" : it.urgency === "now" || it.due ? "now" : ""}`}>{when(it)}</span>}
               </button>
               {brief && aheadTag(it) ? <p className={`ahead-tag ${it.context?.ahead}`}>{aheadTag(it)}</p> : null}
               {brief && it.change ? <p className="chg">{it.change}</p> : null}
               <BackNow it={it} />
               <AgentWork it={it} onOpen={() => setHandoff(it.id)} onRead={() => { setOpen(it.id); setMenu(null); setReplying(null); }} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
-              {brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
+              {it.wait?.back ? <p className="peek">{backLine(it.wait, !!it.draft_text)}</p> : brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
               {brief ? <Chips it={it} goals={goals} /> : <div className="prov">{prov(it)}</div>}
               {chipFor(it) ? <span className="chip" data-delivering={delivering(it) || undefined}>{chipFor(it)}</span> : null}
               {pend?.id === it.id ? <p className="pend" role="status">Sending {it.source === "claude" ? `"${short(it.draft_text ?? "")}" to Claude` : pend.to.includes("@") ? `to ${pend.to}` : pend.to} in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></p> : null}
@@ -1679,7 +1921,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
         );
       })}
       {outToast}
-      {toast ? <div className="toast" role="status">{toast}{/fewer like this|Not yours/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
+      {toast ? <div className="toast" role="status">{toast}{/follow that|Not yours|like this one/.test(toast) ? <a className="toast-a" href="/learn">See what I learned</a> : null}</div> : null}
     </ul>
     {panelIt && !delegate ? renderPanel(panelIt) : null}
     {handoff ? createPortal(<HandoffPanel loopId={handoff} onClose={() => setHandoff(null)} onStarted={(m) => { setToast(m); setTimeout(() => setToast(null), 3200); router.refresh(); }} />, document.body) : null}

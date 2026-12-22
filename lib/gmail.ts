@@ -1,5 +1,6 @@
 import { sql, USER_ID } from "./db";
 import { getIntegration, saveIntegration, type Incoming } from "./realtime";
+import { messageText } from "./mailtext";
 import { assemble, buildMessage, partsOf, quoteBlock, stripActive, textToHtml, type GPart, type MailFile } from "./mime";
 
 /**
@@ -143,7 +144,7 @@ export async function startWatch(acct: Acct = PRIMARY) {
 }
 
 type Header = { name: string; value: string };
-type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: { headers?: Header[] } };
+type Msg = { id: string; threadId: string; labelIds?: string[]; snippet?: string; internalDate?: string; payload?: GPart };
 
 const SKIP_LABELS = ["SENT", "DRAFT", "SPAM", "TRASH", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"];
 
@@ -194,18 +195,21 @@ export async function newMessagesSince(acct: Acct, pushedHistoryId?: string): Pr
 
   const out: Incoming[] = [];
   for (const id of ids) {
-    const m = await gmail<Msg>(acct, `messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=To`).catch(() => null);
+    const m = await gmail<Msg>(acct, `messages/${id}?format=full`).catch(() => null);
     if (!m || m.labelIds?.some((l) => SKIP_LABELS.includes(l))) continue;
     const head = (n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
     const from = head("From");
     if (g.email && from.toLowerCase().includes(g.email.toLowerCase())) continue; // Kevin's own mail
+    const p = partsOf(m.payload);
     out.push({
       provider: "gmail",
       msgId: m.id,
       dedupeKey: `gmail:${m.threadId}`,
       from,
       subject: head("Subject"),
+      // The snippet is Gmail's own preview, about 200 characters. Anything that judges or answers the email needs body.
       text: m.snippet ?? "",
+      body: messageText(p.plain, p.html) || undefined,
       receivedAt: m.internalDate ? Number(m.internalDate) : undefined,
       sourceUrl: threadUrl(m.threadId, acct === PRIMARY ? null : g.email),
       account: acct === PRIMARY ? undefined : g.email ?? undefined,
@@ -240,7 +244,10 @@ function addrs(h: string) {
 const bare = (a: string) => (a.match(/<([^>]+)>/)?.[1] ?? a).trim().toLowerCase().replace(/^mailto:/, "");
 const short = (a: string) => a.match(/^"?([^"<]+?)"?\s*</)?.[1]?.trim() || bare(a);
 
-/** Reply-all headers for the latest message someone else sent in this thread. */
+/**
+ * Reply-all headers for the latest message someone else sent in this thread. When only Kevin has written,
+ * a follow-up goes to the people he wrote to, not back to him.
+ */
 async function replyHeaders(acct: Acct, threadId: string) {
   const g = await getIntegration<GoogleData>(acct);
   const me = (g?.email ?? "").toLowerCase();
@@ -250,10 +257,12 @@ async function replyHeaders(acct: Acct, threadId: string) {
   );
   const head = (m: FullHeaders, n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
   const real = t.messages.filter((m) => !m.labelIds?.includes("DRAFT"));
-  const theirs = real.filter((m) => !(me && head(m, "From").toLowerCase().includes(me)));
+  const mine = (m: FullHeaders) => !!m.labelIds?.includes("SENT") || !!(me && head(m, "From").toLowerCase().includes(me));
+  const theirs = real.filter((m) => !mine(m));
   const last = theirs[theirs.length - 1] ?? real[real.length - 1];
   if (!last) throw new Error("no message to reply to");
-  const toList = addrs(head(last, "Reply-To") || head(last, "From"));
+  const wroteTo = mine(last) ? addrs(head(last, "To")).filter((a) => bare(a) && bare(a) !== me) : [];
+  const toList = wroteTo.length ? wroteTo : addrs(head(last, "Reply-To") || head(last, "From"));
   const seen = new Set([me, ...toList.map(bare)]);
   const ccList = [...addrs(head(last, "To")), ...addrs(head(last, "Cc"))].filter((a) => {
     const b = bare(a); if (!b || seen.has(b)) return false; seen.add(b); return true;
@@ -401,6 +410,21 @@ export async function unarchiveThread(threadId: string, account?: string | null)
   const acct = await acctFor(account);
   const label = await clearedLabel(acct);
   await gmail(acct, `threads/${threadId}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: ["INBOX"], removeLabelIds: [label] }) });
+}
+
+/** Mark a thread read. Comes back with the messages that were unread, so Undo only changes those. */
+export async function markThreadRead(threadId: string, account?: string | null): Promise<string[]> {
+  const acct = await acctFor(account);
+  const t = await gmail<{ messages?: { id: string; labelIds?: string[] }[] }>(acct, `threads/${encodeURIComponent(threadId)}?format=minimal`);
+  const ids = (t.messages ?? []).filter((m) => m.labelIds?.includes("UNREAD")).map((m) => m.id);
+  if (ids.length) await gmail(acct, `threads/${encodeURIComponent(threadId)}/modify`, { method: "POST", body: JSON.stringify({ removeLabelIds: ["UNREAD"] }) });
+  return ids;
+}
+
+/** Undo of markThreadRead. */
+export async function markMessagesUnread(ids: string[], account?: string | null) {
+  const acct = await acctFor(account);
+  await Promise.all(ids.map((id) => gmail(acct, `messages/${encodeURIComponent(id)}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: ["UNREAD"] }) })));
 }
 
 /** A Gmail search link that shows everything Brief Me cleared in an account. */

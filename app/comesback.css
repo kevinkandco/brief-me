@@ -1,0 +1,105 @@
+/* When something you're waiting on comes back (app/comesback.tsx, Paper Pa24) */
+.ip .cb-big,.cb-big{all:unset;box-sizing:border-box;margin:0;font-size:28px;line-height:34px;font-weight:800;letter-spacing:-.02em;color:var(--ink)}
+button.cb-big{cursor:pointer;align-self:flex-start;border-radius:6px}
+button.cb-big:focus-visible{outline:2px solid var(--ring);outline-offset:4px}
+button.cb-big i{font-style:normal;font-weight:400;font-size:13px;color:var(--mute);margin-left:6px;vertical-align:middle}
+.cb-why{margin:0;font-size:14.5px;line-height:22px;color:var(--sub)}
+.cb-set{display:flex;flex-direction:column;gap:12px;margin-top:-10px}
+.cb-lab{margin:0;font-size:13px;color:var(--mute)}
+.cb-chips{display:flex;flex-wrap:wrap;gap:8px}
+.cb-chips button,html[data-theme=dark] .cb-chips button{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid var(--line2);border-radius:999px;padding:8px 14px;font-size:14px;line-height:18px;color:var(--sub)}
+.cb-chips button:hover{color:var(--ink);border-color:var(--ring)}
+.cb-chips button[aria-pressed=true],html[data-theme=dark] .cb-chips button[aria-pressed=true]{border-color:var(--green);background:var(--mint);color:var(--ink);font-weight:600}
+.cb-chips button:focus-visible,.cb-opts>button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.cb-set[aria-busy=true],.cb-opts[aria-busy=true]{opacity:.6}
+.cb-say,.cb-date{display:flex;align-items:center;gap:8px;margin:0}
+.cb-say input,.cb-date input{flex:1;min-width:0;box-sizing:border-box;margin:0;padding:11px 14px;border:1px solid var(--line2);border-radius:12px;background:var(--mint2);color:var(--ink);font:400 14.5px/20px Inter,sans-serif}
+.cb-say input::placeholder{color:var(--mute)}
+.cb-say input:focus,.cb-date input:focus{outline:none;border-color:var(--green)}
+.cb-say button,.cb-date button,.tri-pop .cb-say button,.tri-pop .cb-date button{all:unset;box-sizing:border-box;flex:none;width:auto;cursor:pointer;padding:9px 14px;border-radius:999px;background:var(--green2);color:#fff;font-size:13.5px;font-weight:600}
+html[data-theme=dark] .cb-say button,html[data-theme=dark] .cb-date button{background:#206C6B;color:#fff}
+.cb-err{margin:0;font-size:13px;line-height:18px;color:var(--hi)}
+
+/* A deadline, counted back */
+.cb-tl{list-style:none;margin:10px 0 0;padding:0}
+.cb-tl li{position:relative;display:grid;grid-template-columns:126px 12px 1fr;gap:12px;padding-bottom:20px;font-size:14.5px;line-height:20px}
+.cb-tl li:last-child{padding-bottom:0}
+.cb-tl li>span{white-space:nowrap;color:var(--mute);font-size:13.5px}
+.cb-tl li>i{position:relative;display:block}
+.cb-tl li>i::before{content:"";position:absolute;top:5px;left:1px;width:10px;height:10px;border-radius:50%;background:var(--line2)}
+.cb-tl li:not(:last-child)>i::after{content:"";position:absolute;top:20px;bottom:-20px;left:5.5px;width:1px;background:var(--line2)}
+.cb-tl li.back>i::before{background:var(--green)}
+.cb-tl li.ping>i::before{background:var(--hi)}
+.cb-tl b{display:block;font-weight:600;color:var(--ink)}
+.cb-tl small{display:block;margin-top:2px;font-size:13.5px;line-height:19px;color:var(--mute)}
+
+/* The menu on a date */
+.cb-menu .cb-say,.cb-menu .cb-date{padding:4px 4px}
+.cb-menu .cb-say input,.cb-menu .cb-date input{padding:8px 10px;border-radius:9px;font-size:13.5px}
+.cb-menu .cb-err{padding:2px 10px 4px}
+
+/* Right after you send */
+.cb-after{position:fixed;right:24px;bottom:24px;z-index:80;box-sizing:border-box;width:380px;max-width:calc(100vw - 32px);padding:20px;border-radius:18px;background:var(--card);border:1px solid var(--line2);box-shadow:0 24px 60px rgb(0 0 0 / 22%);animation:bmToastUp .3s cubic-bezier(.16,1,.3,1);color:var(--ink);text-align:left}
+html[data-theme=dark] .cb-after{box-shadow:0 24px 60px rgb(0 0 0 / 55%)}
+@keyframes bmToastUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@media (min-width:901px){body.has-ipanel .cb-after{right:584px}}
+.cb-h{display:flex;justify-content:space-between;align-items:center}
+.cb-h b{font-size:17px;line-height:24px;font-weight:700}
+.cb-after .cb-x{all:unset;cursor:pointer;width:32px;height:32px;margin:-4px -8px -4px 0;display:grid;place-items:center;border-radius:50%;color:var(--mute);font-size:13px}
+.cb-after .cb-x:hover,.cb-after .cb-x:focus-visible{background:var(--mint2);color:var(--ink)}
+.cb-sub{margin:4px 0 8px;font-size:14px;color:var(--mute)}
+.cb-opts{display:flex;flex-direction:column;margin-bottom:12px}
+.cb-opts>button,html[data-theme=dark] .cb-opts>button{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:12px;min-height:44px;border-bottom:1px solid var(--line);color:var(--sub);font-size:15px}
+.cb-opts>button:last-child{border-bottom:0!important}
+.cb-opts>button>span{flex:1}
+.cb-opts>button>small{font-size:13px;color:var(--mute)}
+.cb-opts>button>i{flex:none;box-sizing:border-box;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--faint)}
+.cb-opts>button.on{color:var(--ink);font-weight:600}
+.cb-opts>button.on>small{font-weight:400}
+.cb-opts>button.on>i{border:5px solid var(--green)}
+.cb-opts>button:hover>span{color:var(--ink)}
+.cb-opts .cb-date{padding:8px 0;border-bottom:1px solid var(--line)}
+.cb-foot{margin:10px 0 0;font-size:13px;color:var(--mute)}
+.cb-after>.cb-err{margin-top:10px}
+.cb-done{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:0;font-size:14px;line-height:20px;color:var(--ink)}
+.cb-done button,html[data-theme=dark] .cb-done button{all:unset;cursor:pointer;flex:none;color:var(--green);font-weight:600}
+.cb-after.mini,.cb-after:has(>.cb-done){padding:14px 18px;border-radius:14px}
+@media (max-width:640px){
+  .cb-after{right:0;left:0;bottom:0;width:100%;max-width:none;padding:22px 20px calc(20px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;border-width:1px 0 0}
+  .cb-after.mini,.cb-after:has(>.cb-done){top:calc(10px + env(safe-area-inset-top));bottom:auto;left:16px;right:16px;width:auto;border-width:1px;padding:12px 16px}
+  .cb-opts>button{min-height:50px}
+}
+@media (prefers-reduced-motion:reduce){.cb-after{animation:none}}
+
+/* Rows on Waiting on others */
+.cb-row{display:flex;align-items:center;gap:20px;padding:13px 0;border-bottom:1px solid var(--line)}
+.cb-row.sel,.cb-row.kb-sel{background:var(--mint2);box-shadow:-10px 0 0 var(--mint2),10px 0 0 var(--mint2)}
+.cb-row-t,html[data-theme=dark] .cb-row-t{all:unset;flex:1;min-width:0;cursor:pointer}
+.cb-row-t:focus-visible{outline:2px solid var(--ring);outline-offset:4px;border-radius:6px}
+.cb-row-a{display:block;font-size:15px;line-height:21px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cb-row-a b{font-weight:600;color:var(--ink);margin-right:6px}
+.cb-row-t small{display:block;margin-top:2px;font-size:13px;line-height:18px;color:var(--mute)}
+.cb-row-t:hover .cb-row-a{color:var(--ink)}
+.cb-read,html[data-theme=dark] .cb-read{all:unset;box-sizing:border-box;flex:none;cursor:pointer;padding:7px 14px;border-radius:999px;background:#206C6B;color:#fff;font-size:13px;line-height:18px;font-weight:600}
+.cb-when{position:relative;flex:none;min-width:104px;text-align:right}
+.cb-when>button,html[data-theme=dark] .cb-when>button{all:unset;cursor:pointer;padding:6px 0;font-size:13.5px;line-height:18px;font-weight:500;color:var(--sub);white-space:nowrap}
+.cb-when>button i{font-style:normal;font-size:10px;color:var(--mute);margin-left:5px}
+.cb-when>button:hover{color:var(--ink)}
+.cb-when>button:focus-visible,.cb-read:focus-visible{outline:2px solid var(--ring);outline-offset:3px;border-radius:6px}
+.cb-row.back .cb-when>button{color:var(--hi)}
+.cb-when .tri-pop{position:absolute;right:0;top:calc(100% + 6px);z-index:30;width:290px;text-align:left}
+.lg.now .lg-h{color:var(--hi)}
+@media (max-width:640px){
+  .cb-row{gap:12px}
+  .cb-row-a{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  .cb-when{min-width:0}
+  .cb-row.back .cb-read{display:none}
+}
+
+/* Three follow-ups and nothing: what now? (triage, Paper Pa24 E) */
+.cb-stuck{display:flex;flex-direction:column;margin:18px 0 0;border-top:1px solid var(--line)}
+.cb-stuck>div{display:flex;align-items:center;gap:24px;padding:18px 0;border-bottom:1px solid var(--line)}
+.cb-stuck b{display:block;font-size:16px;font-weight:600;color:var(--ink)}
+.cb-stuck p{margin:3px 0 0;font-size:14px;line-height:21px;color:var(--mute)}
+.cb-stuck>div>span{flex:1;min-width:0}
+.cb-stuck button{flex:none;min-width:112px;justify-content:center;border-radius:999px;padding:9px 16px}

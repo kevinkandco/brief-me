@@ -1,5 +1,6 @@
 import type { DayRow } from "./blocks";
 import { hm } from "./day";
+import { allReading } from "./readkey";
 
 /** Plain data for the block panel (app/blockpanel.tsx), from one day's rows. Server-safe: no client imports. */
 export type PanelBlockData = {
@@ -13,7 +14,7 @@ const len = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 
 /** "25 free minutes, then Away at 2:30" / "Kelsey — gifts at 5:00" / null when nothing follows today. */
 function afterLine(rows: DayRow[], end: number): string | null {
   const next = rows.filter((r) => r.start >= end - 60_000 && !(r.kind === "meeting" && r.free)).sort((a, b) => a.start - b.start);
-  const say = (r: DayRow) => (r.kind === "meeting" ? `${r.title} at ${hm(r.start)}` : r.kind === "block" ? `${r.held.mode === "focus" ? "Focus" : "Away"} at ${hm(r.start)}` : null);
+  const say = (r: DayRow) => (r.kind === "meeting" ? `${r.title} at ${hm(r.start)}` : r.kind === "block" ? `${r.held.mode === "focus" ? (allReading(r.held.tasks) ? "Reading" : "Focus") : "Away"} at ${hm(r.start)}` : null);
   const first = next[0];
   if (!first) return null;
   if (first.kind === "suggest") {

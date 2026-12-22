@@ -13,6 +13,7 @@ import { Alerts } from "./alerts";
 import { Guard } from "./guard";
 import { Icon } from "./icons";
 import { BlockMenu, type ListTask, type ListFrom } from "./blockmenu";
+import { allReading } from "@/lib/readkey";
 import { EventMenu, HeldRow, HiddenLine } from "./heldrow";
 import { ModeDock } from "./dock";
 import { StartHere } from "./starthere";
@@ -22,7 +23,7 @@ import { clock as listTime, hm, hmFull } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayLine, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
-import { fmtTime } from "@/lib/away";
+import { catchUpWorth, fmtTime, untilLabelOf } from "@/lib/away";
 import { callAfter, focusPicks, todayRest, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
 import { ClaudeInPlace } from "./claudenow";
@@ -61,22 +62,24 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const listen = brief ? listenLength(brief.spoken_text?.length, (brief.stats as unknown as { chapters?: unknown } | null)?.chapters) : null;
 
   if (away?.live) {
+    // Reading: the newsletter you're on is the screen (app/read).
+    if (away.session.mode === "focus") {
+      const at = await (await import("@/lib/reading")).readingNow().catch(() => null);
+      if (at) redirect(`/read/${at}`);
+    }
     const until = away.session.planned_until;
-    const untilLabel = until ? (away.session.mode === "vacation"
-      ? new Date(until).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Los_Angeles" })
-      : new Date(until).getTime() - Date.now() > 20 * 3600_000
-        ? `${new Date(until).toLocaleDateString("en-US", { weekday: "long", timeZone: "America/Los_Angeles" })} ${fmtTime(until)}`
-        : fmtTime(until)) : null;
+    const untilLabel = untilLabelOf(away.session.mode, until);
     const m = away.session.mode;
     const left = until ? Math.round((new Date(until).getTime() - Date.now()) / 60000) : null;
     const { musicNow } = await import("@/lib/spotify");
     const { comingUp } = await import("@/lib/prep");
-    const [working, picksAll, small, smallOn, running, call, music, coming] = await Promise.all([
+    const [working, picksAll, small, smallOn, running, call, music, coming, reading] = await Promise.all([
       getWorking(), m === "focus" ? focusPicks(left) : Promise.resolve([]),
       m === "away" || m === "offline" ? smallThings() : Promise.resolve([]), suggestSmallOn(), runningDispatches(),
       m === "focus" && until ? callAfter(new Date(until)) : Promise.resolve(null),
       musicNow(m),
       comingUp().catch(() => ({ meetings: [], prepNext: null })),
+      import("@/lib/reading").then((r) => r.modeReading()).catch(() => null),
     ]);
     const { lastDone } = await import("@/lib/taskdone");
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
@@ -94,15 +97,18 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       const nfl = await import("@/lib/nextfocus");
       const prefs = await nfl.loadFocusPrefs();
       const all = await nfl.marked().catch(() => []);
-      if (!all.length) return { list: [] as { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes: number; marked: boolean }[], first: true };
+      if (!all.length && !(await nfl.doneMarksSince(new Date(away.session.started_at)).catch(() => [])).length) return { list: [] as { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes: number; marked: boolean }[], first: true };
       const held = (await heldToday().catch(() => [])).find((h) => h.mode === "focus" && new Date(h.start).getTime() <= Date.now() + 5 * 60_000 && new Date(h.end).getTime() > Date.now());
       if (prefs.next === "calendar" && !held) return { list: [], first: true };
       const mine = nfl.marksFor(all, held?.start ?? new Date(away.session.started_at));
-      return { list: mine.map((x) => ({ key: `loop:${x.id}`, title: x.title, why: "You marked it in triage." as string | null, source: x.source, url: x.url, minutes: x.minutes, marked: true })), first: prefs.order === "first" };
+      // Done in this focus: they stay in the list, crossed off under Done (Paper Pa1Y, C).
+      const doneNow = await nfl.doneMarksSince(new Date(away.session.started_at)).catch(() => []);
+      for (const d of doneNow) done.add(`loop:${d.id}`);
+      return { list: [...mine, ...doneNow].map((x) => ({ key: `loop:${x.id}`, title: x.title, why: "You marked it in triage." as string | null, source: x.source, url: x.url, minutes: x.minutes, marked: true })), first: prefs.order === "first" };
     })() : { list: [], first: true };
     const markKeys = new Set(marks.list.map((x) => x.key));
     const setOnly = setPicks.filter((p) => !markKeys.has(p.key));
-    const blockPicks = (marks.first ? [...marks.list, ...setOnly] : [...setOnly, ...marks.list]).filter((p) => !p.marked || (!done.has(p.key) && !done.has(p.title)));
+    const blockPicks = (marks.first ? [...marks.list, ...setOnly] : [...setOnly, ...marks.list]);
     const inBlock = new Set(blockPicks.flatMap((p) => [p.key, p.title.toLowerCase()]));
     // Handed to someone (Kelsey has it, no reply owed by you yet): not yours to work on, so it leaves the list.
     const { handFor, withSomeoneElse } = await import("@/lib/taskhand");
@@ -116,7 +122,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.
     const keep = m === "focus" ? await (await import("@/lib/leave")).keepGoingOffer(working).catch(() => null) : null;
     return (
-      <Guard keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
+      <Guard worth={catchUpWorth(away) || batch.done + batch.needs > 0 || cnow.needs.some((x) => x.kind !== "ready")} reading={reading} keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
         claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={setOnly.length + marks.list.length > 1 || (marks.list.length && picks.length > 1) ? { tasks: setOnly.length + marks.list.length > 1 ? blockPicks : picks.slice(0, marks.list.length + 3), done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
@@ -153,7 +159,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const newNeeds = back ? away.needs.length : 0;
 
   // Turn on a block that has just started (home refreshes every minute while open).
-  await startDueBlock().catch(() => null);
+  const began = await startDueBlock().catch(() => null);
+  if (began && allReading(began.tasks)) redirect("/"); // a reading block opens its first newsletter
   const day = await calendarDay().catch(() => null);
   const now = Date.now();
   const rest = (day?.rows ?? []).filter((r) => r.end > now);
@@ -167,7 +174,9 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const hands = listPicks.length + listRest.rest.length ? await th.taskHands().catch(() => ({})) : {};
   // A task someone else has (and owes nothing back to you yet) isn't one to block time for.
   const mineNow = (p: { key: string; title: string }) => !th.withSomeoneElse(th.handFor(hands, p.key, p.title));
-  const listTasks: ListTask[] = [...listPicks.filter(mineNow).map((p) => toTask(p, true)), ...listRest.rest.filter(mineNow).map((p) => toTask(p, false))];
+  // Newsletters you picked can go in a block too (lib/reading.ts).
+  const readTasks: ListTask[] = wantsList ? await import("@/lib/reading").then(async (m) => (await m.upNext()).map(m.readTask)).catch(() => []) : [];
+  const listTasks: ListTask[] = [...readTasks, ...listPicks.filter(mineNow).map((p) => toTask(p, true)), ...listRest.rest.filter(mineNow).map((p) => toTask(p, false))];
   const fromSrc = listRest.source ?? listPicks.find((p) => p.key.startsWith("task:"))?.source ?? null;
   const listFrom: ListFrom | null = listTasks.length ? { n: listTasks.filter((p) => p.key.startsWith("task:")).length + listRest.more, source: fromSrc, href: null } : null;
 
@@ -216,7 +225,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   // Marked in triage for the next focus (Paper Pb1U, E): the next focus row lists them, or with none planned, Start here offers one.
   const nfl = await import("@/lib/nextfocus");
   const [allMarks, fprefs] = await Promise.all([nfl.marked().catch(() => []), nfl.loadFocusPrefs().catch(() => nfl.FOCUS_PREFS)]);
-  const nextFocusRow = rest.find((r) => r.kind === "block" && r.held.mode === "focus");
+  const nextFocusRow = rest.find((r) => r.kind === "block" && r.held.mode === "focus" && !allReading(r.held.tasks));
   const rowMarks = nextFocusRow ? nfl.marksFor(allMarks, new Date(nextFocusRow.start)) : [];
   const markMin = allMarks.reduce((n, x) => n + x.minutes, 0);
   const openStretch = rest.find((r) => r.kind === "suggest" && r.s.mode === "focus" && r.end - Math.max(r.start, now) >= 20 * 60_000);

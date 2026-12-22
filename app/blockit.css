@@ -104,3 +104,9 @@ html[data-theme=dark] .h2-r::before{border-left-color:rgba(255,255,255,.45)}
 
 /* Free-stretch rows keep the same right edge as meetings (which end in a ··· menu). */
 .h2-sp{flex:none;width:22px}
+
+/* Newsletters in Block it. */
+.bl-gl.bl-read{color:var(--green)}
+.bl-which{flex:none;height:24px;padding:0 10px;font-size:12px;border-radius:99px;color:var(--ink)}
+.bl-rs{margin:-3px 0 6px 25px;font-size:12px;line-height:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bl-in{padding-left:25px}

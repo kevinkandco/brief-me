@@ -1,3 +1,4 @@
+import { allReading } from "@/lib/readkey";
 import { busyRun, clock, dur, hm, hmFull, type DayShape } from "@/lib/day";
 import { BlockMenu } from "../blockmenu";
 import type { calendarDay } from "@/lib/blocks";
@@ -67,7 +68,7 @@ export function DayList({ day }: { day: Day }) {
               {r.kind === "meeting" ? (
                 <span className="tx"><b>{r.title}</b>{r.people.length ? <span className="n"> — with {r.people.slice(0, 3).join(", ")}</span> : null}</span>
               ) : r.kind === "block" ? (
-                <span className="tx"><b>{r.held.mode === "focus" ? `Focus${r.held.title ? `: ${r.held.title}` : ""}` : "Away, off your phone"}</b><span className="n"> — until {hmFull(r.end)}, starts by itself</span></span>
+                <span className="tx"><b>{r.held.mode === "focus" && allReading(r.held.tasks) ? "Reading" : r.held.mode === "focus" ? `Focus${r.held.title ? `: ${r.held.title}` : ""}` : "Away, off your phone"}</b><span className="n"> — until {hmFull(r.end)}, starts by itself</span></span>
               ) : (
                 <span className="tx"><b>{r.s.title}{r.start <= now ? ` until ${hmFull(r.end)}` : ""}</b><span className="n"> — {r.s.detail}</span></span>
               )}

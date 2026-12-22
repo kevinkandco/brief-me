@@ -8,6 +8,8 @@ import { HandLink, claudeState, type BlockRow } from "./focusblock";
 import type { PickT } from "./focuspick";
 import type { TaskHand } from "@/lib/taskhand";
 import type { ClaudeNow } from "@/lib/claudeline";
+import { ReadRows, hasReading } from "./readpeek";
+import type { ModeReading } from "@/lib/reading";
 import "./listpeek.css";
 
 /**
@@ -96,10 +98,11 @@ export function PickedChips({ rows, curKey, block, until, onAdd, onPeek }: { row
   );
 }
 
-type Filter = "all" | "yours" | "claude";
+type Filter = "all" | "yours" | "claude" | "reading";
 
 /** The left edge strip, and the light list card that slides in from it. */
-export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow, block, curKey }: {
+export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow, block, curKey, reading = null, readAsk = 0 }: {
+  reading?: ModeReading | null; readAsk?: number;
   open: boolean; setOpen: (v: boolean) => void; rows: BlockRow[]; list: PickT[]; more: number; source: string | null;
   hands: Record<string, TaskHand>; cnow: ClaudeNow | null; block: string | null; curKey: string | null; onOwn?: () => void;
 }) {
@@ -112,6 +115,9 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
   const [newT, setNewT] = useState("");
   const hide = useRef<ReturnType<typeof setTimeout> | null>(null);
   const on = open || hover;
+  // "Read something" opens it on Reading. Once it has slid away it's your list again.
+  useEffect(() => { if (readAsk) setFilter("reading"); }, [readAsk]);
+  useEffect(() => { if (on) return; const t = setTimeout(() => setFilter((f) => (f === "reading" ? "all" : f)), 300); return () => clearTimeout(t); }, [on]);
 
   // L opens and closes the list; Esc closes it. Not while typing.
   useEffect(() => {
@@ -156,17 +162,18 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
       </button>
       <div className="lpk-card" role="dialog" aria-label="Your list">
         <div className="lpk-head">
-          <span className="lpk-eb">{filter === "claude" ? "Claude · today" : `Today · ${count}`}</span>
+          <span className="lpk-eb">{filter === "reading" ? "Reading" : filter === "claude" ? "Claude · today" : `Today · ${count}`}</span>
           <span className="lpk-f">
-            {(["all", "yours", "claude"] as Filter[]).map((f) => (
+            {((hasReading(reading) ? ["all", "yours", "claude", "reading"] : ["all", "yours", "claude"]) as Filter[]).map((f) => (
               <button key={f} type="button" className={`${filter === f ? "on" : ""}${f === "claude" ? " c" : ""}`} onClick={() => setFilter(f)} aria-pressed={filter === f}>
-                {f === "all" ? "All" : f === "yours" ? "Yours" : `Claude${clOpen ? ` ${clOpen}` : ""}`}
+                {f === "all" ? "All" : f === "yours" ? "Yours" : f === "reading" ? "Reading" : `Claude${clOpen ? ` ${clOpen}` : ""}`}
               </button>
             ))}
             <button type="button" className="lpk-x" aria-label="Close (Esc)" onClick={() => { setOpen(false); setHover(false); }}>×</button>
           </span>
         </div>
         <div className="lpk-body">
+          {filter === "reading" && reading ? <ReadRows reading={reading} /> : null}
           {show("yours") && rows.length > 1 && mineOpen.length ? [mineOpen.filter((r) => r.task.marked), mineOpen.filter((r) => !r.task.marked)].map((grp, gi) => grp.length ? (
             <div className="lpk-g" key={gi}>
               <div className={`lpk-h set${gi === 0 ? " nf" : ""}`}>{gi === 0 ? "From triage" : block ? "In this block" : "You picked"} · {grp.length}</div>
@@ -240,7 +247,8 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
             </div>
           ) : null}
         </div>
-        {filter !== "claude" ? (
+        {filter === "reading" ? <p className="lpk-note">Your task and the timer stay where they are.</p> : null}
+        {filter !== "claude" && filter !== "reading" ? (
           <div className="lpk-foot">
             {/* Always here, outside the scroll: type a task and it joins what you're working on now. */}
             <form action={pickSet} className="lpk-new" onSubmit={() => setTimeout(() => setNewT(""), 0)}>

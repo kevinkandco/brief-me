@@ -178,3 +178,9 @@ html[data-theme=dark] .rd-peek{background:rgba(28,35,38,.82);box-shadow:0 12px 4
 @media (prefers-reduced-motion:reduce){.rl8{animation:none}.rd-peek{transition:none}}
 .rp-at{font-size:13px;color:var(--mute);text-decoration:none;padding:0 6px;white-space:nowrap}
 .rp-at:hover{color:var(--ink)}
+
+/* Reading inside a mode (Dec 22): the mode's name and color stay at the top, so it never looks like you came back. */
+.rd.as-away{--as:var(--away)}.rd.as-vacation{--as:var(--vac)}.rd.as-focus{--as:var(--green)}
+.rd[class*=" as-"] .rd-prog{background:var(--as)}
+.rd[class*=" as-"] .rd-where{color:var(--as)}
+.rd-tr .rd-end{white-space:nowrap}

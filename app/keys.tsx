@@ -55,6 +55,7 @@ export const SHORTCUTS: Short[] = [
   { group: "Move around", label: "Go through one by one", k: ["T"] },
   { group: "Move around", label: "Focus", k: ["F"] },
   { group: "Move around", label: "Focus: previous / next task", k: ["←", "→"] },
+  { group: "Move around", label: "In Focus or Away: read something", k: ["R"] },
   { group: "Move around", label: "Step away", k: ["K"] },
   { group: "Move around", label: "Play the brief", k: ["P"] },
   { group: "Move around", label: "Jump anywhere or ask", k: ["⌘", "K"] },

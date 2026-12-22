@@ -20,6 +20,13 @@ function ptParts(d: Date) {
 }
 
 export const fmtTime = (d: Date | string) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+/** When a mode ends, in as few words as it takes: "8:00 AM", "Monday 8:00 AM", or the day for a vacation. */
+export function untilLabelOf(mode: string, until: Date | string | null): string | null {
+  if (!until) return null;
+  const d = new Date(until);
+  if (mode === "vacation") return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: TZ });
+  return d.getTime() - Date.now() > 20 * 3600_000 ? `${d.toLocaleDateString("en-US", { weekday: "long", timeZone: TZ })} ${fmtTime(d)}` : fmtTime(d);
+}
 
 /** Last check, next scheduled check, and whether a check is overdue. */
 export function heartbeat(p: Profile) {

@@ -243,6 +243,18 @@ export async function readingPage() {
   return { next, might, rest: rows as Suggested[], always, minutes: next.reduce((n, i) => n + (i.minutes ?? 0), 0) };
 }
 
+/** What Focus and Away offer to read: the one to open first, then your picks and a few you might like. */
+export type ModeReading = { first: ReadItem | null; next: ReadItem[]; might: ReadItem[] };
+export async function modeReading(): Promise<ModeReading> {
+  const p = await readingPage();
+  // One you're partway through comes first, picked or not.
+  const halfway = (i: ReadItem) => (i.progress ?? 0) > 0.05 && (i.progress ?? 0) < 0.95;
+  const started = [...p.next, ...p.might, ...p.rest].filter(halfway);
+  const next = [...started, ...p.next.filter((i) => !halfway(i))].slice(0, 12);
+  const might = p.might.filter((i) => !halfway(i));
+  return { first: next[0] ?? might[0] ?? null, next, might };
+}
+
 export async function getRead(thread: string): Promise<ReadItem | null> {
   const db = sql();
   const [r] = await db<Row[]>`select ${db.unsafe(COLS)} from reading where user_id = ${USER_ID} and thread_id = ${thread}`.catch(() => []);
@@ -369,6 +381,8 @@ export async function startSitting(threads: string[]) {
   if (!items.length) throw new Error("Pick something to read first");
   const { setPicked, setWorking, getWorking, smartDefault } = await import("./modes");
   const mode = activeMode(await getProfile());
+  // Away stays Away: reading there doesn't start a Focus.
+  if (mode && mode !== "focus") return items[0].thread;
   const tasks = items.map(readTask);
   if (mode === "focus") {
     // Already in Focus: they join it, and the first one opens.
@@ -394,11 +408,13 @@ export async function startSitting(threads: string[]) {
 /** Done, Keep for later, or a jump in the left list: move the sitting on. Returns the next newsletter in it, if any. */
 export async function moveOn(thread: string, how: "done" | "later"): Promise<{ next: string | null; others: number }> {
   const key = READ + thread;
+  const [s, picks] = await Promise.all([sitting(), upNext()]);
   await finishRead(thread, how === "done");
-  const s = await sitting();
-  if (!s.live) {
-    const n = (await upNext()).filter((i) => i.thread !== thread);
-    return { next: n[0]?.thread ?? null, others: 0 };
+  // Not part of a sitting (Away, a break from a Focus task, or just reading): on to the next pick. The mode and its tasks stay as they are.
+  if (!s.live || !s.tasks.some((t) => t.key === key)) {
+    const at = picks.findIndex((i) => i.thread === thread);
+    const left = [...picks.slice(at + 1), ...picks.slice(0, Math.max(0, at))];
+    return { next: left[0]?.thread ?? null, others: 0 };
   }
   const modes = await import("./modes");
   if (how === "done") await modes.workingAlsoDone(key, null);

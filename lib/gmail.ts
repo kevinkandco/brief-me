@@ -244,7 +244,10 @@ function addrs(h: string) {
 const bare = (a: string) => (a.match(/<([^>]+)>/)?.[1] ?? a).trim().toLowerCase().replace(/^mailto:/, "");
 const short = (a: string) => a.match(/^"?([^"<]+?)"?\s*</)?.[1]?.trim() || bare(a);
 
-/** Reply-all headers for the latest message someone else sent in this thread. */
+/**
+ * Reply-all headers for the latest message someone else sent in this thread. When only Kevin has written,
+ * a follow-up goes to the people he wrote to, not back to him.
+ */
 async function replyHeaders(acct: Acct, threadId: string) {
   const g = await getIntegration<GoogleData>(acct);
   const me = (g?.email ?? "").toLowerCase();
@@ -254,10 +257,12 @@ async function replyHeaders(acct: Acct, threadId: string) {
   );
   const head = (m: FullHeaders, n: string) => m.payload?.headers?.find((x) => x.name.toLowerCase() === n.toLowerCase())?.value ?? "";
   const real = t.messages.filter((m) => !m.labelIds?.includes("DRAFT"));
-  const theirs = real.filter((m) => !(me && head(m, "From").toLowerCase().includes(me)));
+  const mine = (m: FullHeaders) => !!m.labelIds?.includes("SENT") || !!(me && head(m, "From").toLowerCase().includes(me));
+  const theirs = real.filter((m) => !mine(m));
   const last = theirs[theirs.length - 1] ?? real[real.length - 1];
   if (!last) throw new Error("no message to reply to");
-  const toList = addrs(head(last, "Reply-To") || head(last, "From"));
+  const wroteTo = mine(last) ? addrs(head(last, "To")).filter((a) => bare(a) && bare(a) !== me) : [];
+  const toList = wroteTo.length ? wroteTo : addrs(head(last, "Reply-To") || head(last, "From"));
   const seen = new Set([me, ...toList.map(bare)]);
   const ccList = [...addrs(head(last, "To")), ...addrs(head(last, "Cc"))].filter((a) => {
     const b = bare(a); if (!b || seen.has(b)) return false; seen.add(b); return true;

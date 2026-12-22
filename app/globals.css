@@ -1459,15 +1459,6 @@ a.cl-row:hover .t,.cl a.t:hover{color:var(--green)}
 .cl .m.warn{color:var(--away)}
 .cl li.more button{all:unset;cursor:pointer;display:flex;justify-content:space-between;width:100%;padding:10px 0;font-size:13px;color:var(--mute)}
 .cl .badge{margin-right:6px}
-.nudge-btn{all:unset;cursor:pointer;color:var(--green);font-weight:600}
-.nudge-btn:disabled{color:var(--faint)}
-.nudge-box{display:flex;flex-direction:column;gap:6px;padding:0 0 12px;white-space:normal}
-.nudge-box textarea{width:100%;font:inherit;font-size:13.5px;line-height:20px;padding:10px 12px;border:1px solid var(--line2);background:var(--mint2);color:var(--ink);border-radius:0;resize:vertical}
-.nudge-acts{display:flex;gap:16px;font-size:13px}
-.nudge-acts .link{all:unset;cursor:pointer;color:var(--green);font-weight:600}
-.nudge-acts .link.quiet{color:var(--mute);font-weight:400}
-.cl li:has(.nudge-box) .cl-row{flex-wrap:wrap}
-.cl li:has(.nudge-box) .m{flex:1 1 100%;white-space:normal}
 
 .quietfoot{display:flex;flex-direction:column;gap:6px;padding-bottom:110px}
 .quietfoot .handled>summary{list-style:none;cursor:pointer;font-size:12.5px;line-height:18px;color:var(--faint);padding:4px 0}
@@ -1988,7 +1979,7 @@ html[data-theme=dark] .rl-i.on{background:rgba(255,255,255,.07)}
 .lr-nudge-acts{display:flex;gap:14px;margin-top:6px}
 .lr-nudge-s{color:var(--mute);font-size:13px;margin:4px 0}
 .lr.sugg .lr-acts{width:56px;justify-content:flex-end}
-.panelhost > ul{display:none}
+.panelhost > ul,.panelhost > .tri-go{display:none}
 @media (max-width:640px){
   .lr-time{width:40px}.lr-pill{width:64px}.lr.wide .lr-pill{width:72px}
   .lr-acts .lr-btn:nth-child(2){display:none}

@@ -12,6 +12,7 @@ import { Suspense } from "react";
 import { AudioHost } from "./nowplaying";
 import { LiveReplies } from "./livereplies";
 import { ReadLaterHost } from "./readlater";
+import { BackAfterHost } from "./comesback";
 
 export const metadata: Metadata = {
   title: "Brief Me",
@@ -34,7 +35,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" />
       </head>
-      <body><AudioHost><Suspense fallback={null}><NavProgress /></Suspense>{children}<AutoBrief /><LiveData /><Suspense fallback={null}><Keys /></Suspense><PersonHost /><DelegateHost /><LiveReplies /><ReadLaterHost /></AudioHost></body>
+      <body><AudioHost><Suspense fallback={null}><NavProgress /></Suspense>{children}<AutoBrief /><LiveData /><Suspense fallback={null}><Keys /></Suspense><PersonHost /><DelegateHost /><LiveReplies /><ReadLaterHost /><BackAfterHost /></AudioHost></body>
     </html>
   );
 }

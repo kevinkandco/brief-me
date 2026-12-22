@@ -252,11 +252,12 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : 0);
   const waitRows: WaitRow[] = [
     ...agents.map((a) => ({ id: a.id, who: (a.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "Claude · "), what: a.title, age: a.age, url: a.source_url, days: daysSince(a.first), badge: a.ch === "new" ? "New" : undefined, person: false })),
-    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), handoff: "handoff" in w ? w.handoff ?? undefined : undefined })),
+    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), wait: "wait" in w ? w.wait : undefined, handoff: "handoff" in w ? w.handoff ?? undefined : undefined })),
   ];
   const slipNow = slipping.filter((i) => !inCatchUp.has(i.id));
   const slipItems = withPeople(decorate(slipNow));
-  const staleN = waitRows.filter((w) => w.person && w.days >= 3).length;
+  const nextBack = waitRows.map((w) => w.wait).filter((w) => !!w).sort((a, b) => a!.at.localeCompare(b!.at))[0]?.day ?? null;
+  const nextBackWords = nextBack ? `next one back ${nextBack === "Today" || nextBack === "Tomorrow" ? nextBack.toLowerCase() : nextBack}` : "";
   const slipRows: SlipRow[] = slipNow.map((i) => {
     const sl = typeof i.context?.slipping === "object" ? i.context.slipping as { why?: string; rolled_days?: number } : null;
     const days = sl?.rolled_days ?? i.context?.inferred?.rolled_days ?? (i.first ? daysSince(i.first) || null : null);
@@ -397,8 +398,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {waitRows.length ? (
         <details className="lb grp fold mob-only" open>
-          <summary><span>Waiting on others · {waitRows.length}{staleN ? ` · ${staleN} quiet 3+ days` : ""}</span><span className="m">Show ›</span></summary>
-          <WaitingList rows={waitRows} show={waitRows.length} />
+          <summary><span>Waiting on others · {waitRows.length}{nextBackWords ? `, ${nextBackWords}` : ""}</span><span className="m">Show ›</span></summary>
+          <WaitingList rows={waitRows} show={waitRows.length} items={t.waitingItems} rowsProps={rowsProps} />
         </details>
       ) : null}
       {slipRows.length ? (
@@ -410,8 +411,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
 
       {waitRows.length ? (
         <section className="lb dsk-only" id="ch-waiting">
-          <div className="b-label">Waiting on others <span className="n">{waitRows.length}</span><span className="hint-r">I&apos;ll tell you when they reply</span></div>
-          <WaitingList rows={waitRows} />
+          <div className="b-label">Waiting on others <span className="n">{waitRows.length}</span><span className="hint-r">{nextBackWords || "I\u2019ll tell you when they reply"}</span></div>
+          <WaitingList rows={waitRows} items={t.waitingItems} rowsProps={rowsProps} />
         </section>
       ) : null}
 

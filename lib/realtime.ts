@@ -270,6 +270,8 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
                     else loops.status end,
       last_seen_at = now()
     returning id`;
+  // They wrote, so the clock on when this comes back starts over (lib/checkback.ts).
+  await import("./checkback").then((m) => m.theyWrote(loop.id)).catch((e) => console.error("checkback", (e as Error).message));
   await db`update seen_messages set bucket = ${v.bucket}, loop_id = ${loop.id} where user_id = ${USER_ID} and provider = ${item.provider} and msg_id = ${item.msgId}`;
 
   // A meeting they just settled ("Tuesday works"): propose the move on the item. Nothing changes until Kevin taps.
@@ -294,10 +296,11 @@ async function maybeInterrupt(loopId: string, v: Verdict, item: Incoming): Promi
 }
 
 /** Buzz Kevin's phone for this loop, under the usual rules: never twice for one loop, cooldown, shadow mode. */
-export async function interrupt(loopId: string, line: string, why: string, source: string | null, sourceUrl: string | null, model: string): Promise<boolean> {
+export async function interrupt(loopId: string, line: string, why: string, source: string | null, sourceUrl: string | null, model: string, again = false): Promise<boolean> {
   const db = sql();
   const profile = await getProfile();
-  const [prior] = await db`select 1 from events where user_id = ${USER_ID} and type in ('notified','would_interrupt') and loop_id = ${loopId} limit 1`;
+  // again: a deadline about to pass gets its own one interrupt (lib/checkback.ts), even if the item buzzed when it first came in.
+  const [prior] = again ? [] : await db`select 1 from events where user_id = ${USER_ID} and type in ('notified','would_interrupt') and loop_id = ${loopId} limit 1`;
   if (prior) return false;
   const cooldownMs = (profile.cooldown_minutes ?? 30) * 60_000;
   if (profile.last_notified_at && Date.now() - new Date(profile.last_notified_at).getTime() < cooldownMs) return false;
@@ -305,7 +308,7 @@ export async function interrupt(loopId: string, line: string, why: string, sourc
   if (profile.shadow_mode) {
     await db`insert into events (user_id, type, summary, reason, loop_id, source, source_url, model)
              values (${USER_ID}, 'would_interrupt', ${line}, ${why}, ${loopId}, ${source}, ${sourceUrl}, ${model})`;
-    return false;
+    return again; // recorded: a deadline's one interrupt isn't tried again every minute
   }
   // Writing a 'notified' event is what buzzes the phone: a database trigger calls /api/notify.
   await db`insert into events (user_id, type, summary, reason, loop_id, source, source_url, model)

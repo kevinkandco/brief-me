@@ -12,6 +12,7 @@ import { cancelScheduled, composeContext, sendMail, type SendMailInput } from "@
 import { loadSlackThread, reactSlack, searchSlackPeople } from "@/lib/slackread";
 import { laterDefaults } from "@/lib/later";
 import { addLesson, applyAction, forgetLesson, gradeCall, ACTIONS, type TriageAction } from "@/lib/triage";
+import type { Said, Wait } from "@/lib/comesback";
 import * as fyi from "@/lib/fyi";
 import * as calls from "@/lib/calls";
 
@@ -151,32 +152,45 @@ export async function saveSchedule(formData: FormData) {
   revalidatePath("/");
 }
 
-/** The original message behind an item, read-only, with action links pulled out. */
-/** What the Waiting panel shows (Paper PaZ B): what Kevin sent, when, to whom, and when it comes back. Read-only. */
-export async function waitInfo(loopId: string) {
+/** The plan for something Kevin is waiting on. read = also look for a deadline in the message, once. */
+export async function backPlanAction(loopId: string, read: boolean) {
   try {
-    const [r] = await sql()<{ source: string | null; summary: string | null; why: string | null; draft_text: string | null; snooze_until: string | null; first_seen_at: string; context: Record<string, unknown> | null }[]>`
-      select source, summary, why, draft_text, snooze_until, first_seen_at, context from loops where id = ${loopId} and user_id = ${USER_ID}`;
-    if (!r) return null;
-    const c = r.context ?? {};
-    const sentByApp = c.draft_save === "sent";
-    const mail = r.source === "gmail" ? await loadOriginal(loopId, true).catch(() => null) : null;
-    const own = mail?.mine ? mail : null;
-    return {
-      source: r.source, summary: r.summary, why: r.why,
-      sentAt: (c.sent_at as string | undefined) ?? own?.date ?? null,
-      sentTo: (c.sent_to as string | undefined) ?? null,
-      sent: sentByApp ? r.draft_text : null,
-      yourPart: (c.your_part as string | undefined) ?? null,
-      back: r.snooze_until,
-      since: r.first_seen_at,
-      mail: own,
-    };
-  } catch (e) { console.error("waitInfo", (e as Error).message); return null; }
+    const { planFor, readOnce } = await import("@/lib/checkback");
+    return read ? await readOnce(loopId) : await planFor(loopId);
+  } catch (e) { console.error("backPlan", (e as Error).message); return null; }
+}
+
+/** Change when it comes back: a rhythm, a day, a deadline, or his own words. "when" = no date in what he said. */
+export async function moveBackAction(loopId: string, m: { said: string } | { every: number } | { day: string } | { deadline: string | null } | { never: true } | { undo: true }): Promise<{ ok: true; closed: boolean; wait: Wait | null; day: string | null } | { ok: false; error: string }> {
+  const { dayLabel, deadlineAt, parseSaid, pickedAt } = await import("@/lib/comesback");
+  const done = () => { for (const p of ["/", "/brief", "/waiting", "/needs"]) revalidatePath(p); };
+  try {
+    if ("undo" in m) { await applyAction(loopId, "reopen", "app"); done(); return { ok: true, closed: false, wait: null, day: null }; }
+    let said: Said | null;
+    if ("said" in m) said = parseSaid(String(m.said).slice(0, 200));
+    else if ("every" in m) said = Number.isInteger(m.every) && m.every >= 1 && m.every <= 60 ? { every: m.every } : null;
+    else if ("day" in m) said = /^\d{4}-\d{2}-\d{2}$/.test(m.day) ? { at: pickedAt(m.day) } : null;
+    else if ("deadline" in m) {
+      const t = m.deadline?.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/);
+      said = m.deadline === null ? { deadline: null } : t ? { deadline: deadlineAt(t[1], Number(t[2]), Number(t[3])) } : null;
+      if (t && said && "deadline" in said && Date.parse(said.deadline!) <= Date.now()) return { ok: false, error: "That time has already passed" };
+    } else said = { never: true };
+    if (!said) return { ok: false, error: "when" };
+    if ("never" in said) { await applyAction(loopId, "done", "app"); done(); return { ok: true, closed: true, wait: null, day: null }; }
+    const { moveBack } = await import("@/lib/triage");
+    const r = await moveBack(loopId, said);
+    if (!r.ok) return r;
+    done();
+    return { ok: true, closed: false, wait: r.wait, day: r.wait?.day ?? ("at" in said ? dayLabel(said.at) : null) };
+  } catch (e) { return { ok: false, error: plainError(e) }; }
 }
 
 export async function original(loopId: string) {
-  try { return await loadOriginal(loopId); } catch (e) { console.error("original", (e as Error).message); return null; }
+  try {
+    // On something he's waiting on, the message that matters is the last one, usually his own.
+    const [l] = await sql()<{ kind: string }[]>`select kind from loops where id = ${loopId} and user_id = ${USER_ID}`;
+    return await loadOriginal(loopId, l?.kind === "they_owe" ? "last" : false);
+  } catch (e) { console.error("original", (e as Error).message); return null; }
 }
 
 /** The email composer: who it goes to, from which address, signatures, the original's files. */

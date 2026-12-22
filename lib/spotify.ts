@@ -118,22 +118,37 @@ async function play(d: MusicData, c: Choice, at?: Back | null) {
   return r;
 }
 
-/** With no active device, wake the first device where Spotify is open. */
-async function start(d: MusicData, c: Choice, at?: Back | null): Promise<"ok" | "no_device" | "premium" | "other"> {
-  const body = JSON.stringify({ context_uri: c.uri, ...(at?.track ? { offset: { uri: at.track }, position_ms: at.ms } : {}) });
-  let r = await api(d, "/me/player/play", { method: "PUT", body });
-  if (r.ok) return "ok";
-  let why = await reason(r);
-  if (why === "no_device") {
-    const dv = await api(d, "/me/player/devices").then((x) => x.json()).catch(() => null);
-    const dev = (dv?.devices ?? []).find((x: { is_restricted?: boolean }) => !x.is_restricted) as { id: string } | undefined;
-    if (!dev) return "no_device";
-    r = await api(d, `/me/player/play?device_id=${encodeURIComponent(dev.id)}`, { method: "PUT", body });
-    if (r.ok) return "ok";
-    why = await reason(r);
-  }
-  return why;
+type Device = { id: string | null; type?: string; is_active?: boolean; is_restricted?: boolean };
+/** Devices that are yours alone, best first. Only these may be woken: a TV or speaker in the room is a surprise. */
+const OWN = ["computer", "smartphone", "tablet"];
+const SCREENS = ["tv", "stb", "castvideo", "gameconsole"];
+const typeOf = (x: Device) => String(x.type ?? "").toLowerCase();
+
+/**
+ * Where to play. Spotify lists every TV and speaker on your network, in no useful order, and a TV can stay "active" long
+ * after it went quiet. So: wherever you're already listening, else your computer or phone, and never a TV that's silent.
+ */
+async function target(d: MusicData): Promise<{ id: string | null } | "no_device" | "other"> {
+  const r = await api(d, "/me/player/devices").catch(() => null);
+  const j = r?.ok ? await r.json().catch(() => null) : null;
+  if (!j) return "other";
+  const list = ((j.devices ?? []) as Device[]).filter((x) => !x.is_restricted);
+  const active = list.find((x) => x.is_active);
+  if (active && (!SCREENS.includes(typeOf(active)) || (await player(d))?.is_playing)) return { id: active.id };
+  const own = OWN.flatMap((t) => list.filter((x) => x.id && typeOf(x) === t))[0];
+  return own ? { id: own.id } : "no_device";
 }
+
+/** Tell Spotify to play on the right device. No body = go on with what was paused. */
+async function put(d: MusicData, body?: string): Promise<"ok" | "no_device" | "premium" | "other"> {
+  const t = await target(d);
+  if (typeof t === "string") return t;
+  const r = await api(d, `/me/player/play${t.id ? `?device_id=${encodeURIComponent(t.id)}` : ""}`, { method: "PUT", ...(body ? { body } : {}) });
+  return r.ok ? "ok" : reason(r);
+}
+
+const start = (d: MusicData, c: Choice, at?: Back | null) =>
+  put(d, JSON.stringify({ context_uri: c.uri, ...(at?.track ? { offset: { uri: at.track }, position_ms: at.ms } : {}) }));
 
 const modeKey = (mode: string) => (mode === "focus" ? "focus" : mode === "away" || mode === "offline" ? "away" : null);
 
@@ -229,9 +244,9 @@ export async function musicPlay(mode: string, pick?: Choice, borrow?: Choice | n
   if (!c) return;
   // Unpausing goes on with the song you paused, not from the top.
   const p = !pick && d.paused ? await player(d) : null;
-  const again = p && !p.is_playing && p.context?.uri === c.uri ? await api(d, "/me/player/play", { method: "PUT" }).catch(() => null) : null;
-  if (again?.ok) await loop(d, c);
-  const r = again?.ok ? "ok" : await play(d, c);
+  const again = p && !p.is_playing && p.context?.uri === c.uri ? await put(d).catch(() => null) : null;
+  if (again === "ok") await loop(d, c);
+  const r = again === "ok" ? "ok" : await play(d, c);
   await saveIntegration("spotify", { ...(pick ? { [k]: pick, recent: bump(d.recent ?? [], pick) } : {}), ours: r === "ok", paused: false, problem: r === "ok" || r === "other" ? null : r, playing: k, ...(k === "triage" ? { borrowed: c } : {}), ...(k === "reading" || k === "triage" ? {} : { back: null, aside: false }) });
 }
 

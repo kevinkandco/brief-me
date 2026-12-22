@@ -24,17 +24,17 @@ function Choice({ title, detail, hot }: { title: string; detail: string; hot?: b
  * The ways out of Focus (Paper Pa1E E). Kevin, Dec 11: Claude keeps going either way, so one Step away. Shared: the End focus ▾ menu, and the time's-up prompt when a block ends.
  * onPick runs as a form submits (e.g. to show the guard settling).
  */
-export function EndChoices({ keep, onPick, place }: { keep: KeepOffer; onPick?: () => void; place?: string | null }) {
+export function EndChoices({ keep, onPick, place }: { keep: KeepOffer; onPick?: (how: "end" | "away") => void; place?: string | null }) {
   return (
     <div className="ef-list" role="menu">
-      <form action={setMode} onSubmit={onPick}><input type="hidden" name="mode" value="" /><Choice title="Back to my brief" detail="See what came in, then decide what's next." /></form>
-      <form action={stepAwayNow} onSubmit={onPick}><input type="hidden" name="keep" value="1" /><Choice hot title={keep?.label ?? "Step away"} detail={keep?.detail ?? `Straight to Away. ${place ? `Your place in ${place} is saved` : "Your place is saved"}, and nothing is marked read.`} /></form>
+      <form action={setMode} onSubmit={() => onPick?.("end")}><input type="hidden" name="mode" value="" /><Choice title="Back to my brief" detail="See what came in, then decide what's next." /></form>
+      <form action={stepAwayNow} onSubmit={() => onPick?.("away")}><input type="hidden" name="keep" value="1" /><Choice hot title={keep?.label ?? "Step away"} detail={keep?.detail ?? `Straight to Away. ${place ? `Your place in ${place} is saved` : "Your place is saved"}, and nothing is marked read.`} /></form>
     </div>
   );
 }
 
 /** End focus as a split button: the main part ends focus as before, ▾ opens the choices. */
-export function EndFocusSplit({ keep, onPick, place }: { keep: KeepOffer; onPick?: () => void; place?: string | null }) {
+export function EndFocusSplit({ keep, onPick, place }: { keep: KeepOffer; onPick?: (how: "end" | "away") => void; place?: string | null }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -47,11 +47,11 @@ export function EndFocusSplit({ keep, onPick, place }: { keep: KeepOffer; onPick
   }, [open]);
   return (
     <div className="ef-split" ref={box}>
-      <form action={setMode} onSubmit={onPick}><input type="hidden" name="mode" value="" /><BackButton label="End focus" /></form>
+      <form action={setMode} onSubmit={() => onPick?.("end")}><input type="hidden" name="mode" value="" /><BackButton label="End focus" /></form>
       <button type="button" className="ef-caret" aria-label="More ways to end focus" aria-expanded={open} onClick={() => setOpen(!open)}>
         <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d={open ? "M18 15l-6-6-6 6" : "M6 9l6 6 6-6"} fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
-      {open ? <div className="ef-pop"><EndChoices keep={keep} onPick={() => { setOpen(false); onPick?.(); }} place={place} /></div> : null}
+      {open ? <div className="ef-pop"><EndChoices keep={keep} onPick={(how) => { setOpen(false); onPick?.(how); }} place={place} /></div> : null}
     </div>
   );
 }

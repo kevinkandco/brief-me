@@ -715,7 +715,9 @@ export async function chooseWork(formData: FormData) {
     const key = String(formData.get("key") ?? "") || null;
     const title = String(formData.get("title") ?? "").trim() || null;
     await workingDone(key);
-    if (!key?.startsWith("own:")) {
+    const { isReadKey, threadOfKey } = await import("@/lib/readkey");
+    if (isReadKey(key)) await (await import("@/lib/reading")).finishRead(threadOfKey(key!), true).catch(() => null);
+    else if (!key?.startsWith("own:")) {
       const { markDone } = await import("@/lib/taskdone");
       const r = await markDone(key, title).catch(() => null);
       if (r?.queued) await fireNow().catch(() => false);

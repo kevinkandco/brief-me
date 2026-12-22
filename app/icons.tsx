@@ -1,7 +1,7 @@
 /** Small line icons for the rail and list rows (16px, currentColor). */
 const P = { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
 
-export type IconName = "home" | "inbox" | "hourglass" | "calendar" | "know" | "settings" | "check" | "clock" | "reply" | "open" | "nudge" | "play" | "focus" | "away" | "doc" | "x" | "pin" | "menu" | "filter" | "chev" | "mail" | "hash" | "free" | "dots" | "search";
+export type IconName = "home" | "inbox" | "hourglass" | "calendar" | "know" | "settings" | "check" | "clock" | "reply" | "open" | "nudge" | "play" | "focus" | "away" | "doc" | "x" | "pin" | "menu" | "filter" | "chev" | "mail" | "hash" | "free" | "dots" | "search" | "book";
 
 export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
   const p = { ...P, width: size, height: size };
@@ -24,6 +24,7 @@ export function Icon({ name, size = 16 }: { name: IconName; size?: number }) {
     case "free": return <svg {...p}><circle cx="12" cy="12" r="8" strokeDasharray="3 3" /></svg>;
     case "dots": return <svg {...p}><path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={2.6} /></svg>;
     case "search": return <svg {...p}><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></svg>;
+    case "book": return <svg {...p}><path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14" /></svg>;
     case "x": return <svg {...p}><path d="M6 6l12 12M18 6L6 18" /></svg>;
     case "pin": return <svg {...p}><path d="M9 4h6l-1 6 3 3H7l3-3zM12 13v7" /></svg>;
     case "menu": return <svg {...p}><path d="M4 7h16M4 12h16M4 17h16" /></svg>;

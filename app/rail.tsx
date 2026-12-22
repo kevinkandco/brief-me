@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { pinRail } from "./actions/blocks";
 import { Icon, Logo, type IconName } from "./icons";
 
-export type RailTab = "home" | "needs" | "waiting" | "calendar" | "know" | "settings" | null;
+export type RailTab = "home" | "needs" | "waiting" | "calendar" | "reading" | "know" | "settings" | null;
 export type RailCounts = { needs?: number | null; waiting?: number | null; next?: string | null };
 
 const TOP: { tab: RailTab; href: string; label: string; icon: IconName; count?: keyof RailCounts }[] = [
@@ -13,6 +13,8 @@ const TOP: { tab: RailTab; href: string; label: string; icon: IconName; count?: 
   { tab: "needs", href: "/needs", label: "Needs you", icon: "inbox", count: "needs" },
   { tab: "waiting", href: "/waiting", label: "Waiting on others", icon: "hourglass", count: "waiting" },
   { tab: "calendar", href: "/calendar", label: "Calendar", icon: "calendar", count: "next" },
+  // No count on purpose: nothing in Reading needs you.
+  { tab: "reading", href: "/read", label: "Reading", icon: "book" },
 ];
 const BOTTOM: { tab: RailTab; href: string; label: string; icon: IconName }[] = [
   { tab: "know", href: "/settings#rules", label: "What I know", icon: "know" },

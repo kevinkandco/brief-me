@@ -50,6 +50,8 @@ export const SHORTCUTS: Short[] = [
   { group: "Move around", label: "Needs you (in Focus or Away: note something)", k: ["N"] },
   { group: "Move around", label: "Waiting on others", k: ["⇧", "W"] },
   { group: "Move around", label: "Calendar", k: ["J"] },
+  { group: "Move around", label: "Reading", k: ["⇧", "R"] },
+  { group: "Move around", label: "In a newsletter: done, next one / keep for later", k: ["E", "L"] },
   { group: "Move around", label: "Go through one by one", k: ["T"] },
   { group: "Move around", label: "Focus", k: ["F"] },
   { group: "Move around", label: "Focus: previous / next task", k: ["←", "→"] },
@@ -165,6 +167,7 @@ export function Keys() {
         if (key === " " && click('[data-k="cal-today"]')) { e.preventDefault(); return; }
       }
       if (e.shiftKey && lower === "w") { e.preventDefault(); router.push("/waiting"); return; }
+      if (e.shiftKey && lower === "r") { e.preventDefault(); router.push("/read"); return; }
       if (e.shiftKey && lower === "l") {
         e.preventDefault();
         const dark = document.documentElement.getAttribute("data-theme") === "dark";
@@ -290,6 +293,7 @@ function Bar({ onClose, go }: { onClose: () => void; go: (href: string) => void 
     { label: "Needs you", k: ["N"], run: () => go("/needs") },
     { label: "Waiting on others", k: ["⇧", "W"], run: () => go("/waiting") },
     { label: "Calendar", k: ["J"], run: () => go("/calendar") },
+    { label: "Reading", k: ["⇧", "R"], run: () => go("/read") },
     { label: "Go through one by one", k: ["T"], run: () => go("/triage?one") },
     { label: "Focus", k: ["F"], run: () => press("f") },
     { label: "Step away", k: ["K"], run: () => press("k") },

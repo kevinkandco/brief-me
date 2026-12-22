@@ -162,6 +162,24 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
   const otp = detectOtp(item);
   if (otp) return fileOtp(item, otp);
 
+  // A newsletter Kevin always wants goes straight to Reading (lib/reading.ts): no model call, never in Needs you.
+  // Billing or account mail from the same sender is still sorted like anything else.
+  if (item.provider === "gmail" && !sensitive(item.subject ?? "")) {
+    const { takeForReading } = await import("./reading");
+    if (await takeForReading(item).catch((e) => { console.error("reading", (e as Error).message); return false; })) {
+      const v: Verdict = {
+        bucket: "noise", kind: "fyi", title: `Read: ${item.subject ?? senderName(item.from)}`.slice(0, 140), summary: item.text.replace(/\s+/g, " ").slice(0, 240),
+        why: "It's in Reading. You asked for every issue.", category: "other", counterparty: senderName(item.from), clear: "newsletter", score: 5,
+        reasons: [{ pts: 5, text: "Goes to Reading, not Needs you" }],
+      };
+      await remember(item, v).catch((e) => console.error("remember", (e as Error).message));
+      await db`insert into events (user_id, type, summary, scanned) values (${USER_ID}, 'run', ${`Live gmail: to Reading`}, 1)`.catch(() => null);
+      await considerCleanup(item, v).catch((e) => { console.error("cleanup", (e as Error).message); return null; });
+      await db`update seen_messages set bucket = 'noise' where user_id = ${USER_ID} and provider = ${item.provider} and msg_id = ${item.msgId}`;
+      return { bucket: "noise" };
+    }
+  }
+
   // Code-first pipeline (cost plan Phase 2): a rule can settle a message with no model call, and a
   // "matters" rule keeps it at today or above. Agent mode keeps the old path exactly.
   const mode = await pipeline();

@@ -13,6 +13,7 @@ import { Alerts } from "./alerts";
 import { Guard } from "./guard";
 import { Icon } from "./icons";
 import { BlockMenu, type ListTask, type ListFrom } from "./blockmenu";
+import { allReading } from "@/lib/readkey";
 import { EventMenu, HeldRow, HiddenLine } from "./heldrow";
 import { ModeDock } from "./dock";
 import { StartHere } from "./starthere";
@@ -61,6 +62,11 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const listen = brief ? listenLength(brief.spoken_text?.length, (brief.stats as unknown as { chapters?: unknown } | null)?.chapters) : null;
 
   if (away?.live) {
+    // Reading: the newsletter you're on is the screen (app/read).
+    if (away.session.mode === "focus") {
+      const at = await (await import("@/lib/reading")).readingNow().catch(() => null);
+      if (at) redirect(`/read/${at}`);
+    }
     const until = away.session.planned_until;
     const untilLabel = until ? (away.session.mode === "vacation"
       ? new Date(until).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Los_Angeles" })
@@ -156,7 +162,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const newNeeds = back ? away.needs.length : 0;
 
   // Turn on a block that has just started (home refreshes every minute while open).
-  await startDueBlock().catch(() => null);
+  const began = await startDueBlock().catch(() => null);
+  if (began && allReading(began.tasks)) redirect("/"); // a reading block opens its first newsletter
   const day = await calendarDay().catch(() => null);
   const now = Date.now();
   const rest = (day?.rows ?? []).filter((r) => r.end > now);
@@ -170,7 +177,9 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const hands = listPicks.length + listRest.rest.length ? await th.taskHands().catch(() => ({})) : {};
   // A task someone else has (and owes nothing back to you yet) isn't one to block time for.
   const mineNow = (p: { key: string; title: string }) => !th.withSomeoneElse(th.handFor(hands, p.key, p.title));
-  const listTasks: ListTask[] = [...listPicks.filter(mineNow).map((p) => toTask(p, true)), ...listRest.rest.filter(mineNow).map((p) => toTask(p, false))];
+  // Newsletters you picked can go in a block too (lib/reading.ts).
+  const readTasks: ListTask[] = wantsList ? await import("@/lib/reading").then(async (m) => (await m.upNext()).map(m.readTask)).catch(() => []) : [];
+  const listTasks: ListTask[] = [...readTasks, ...listPicks.filter(mineNow).map((p) => toTask(p, true)), ...listRest.rest.filter(mineNow).map((p) => toTask(p, false))];
   const fromSrc = listRest.source ?? listPicks.find((p) => p.key.startsWith("task:"))?.source ?? null;
   const listFrom: ListFrom | null = listTasks.length ? { n: listTasks.filter((p) => p.key.startsWith("task:")).length + listRest.more, source: fromSrc, href: null } : null;
 
@@ -219,7 +228,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   // Marked in triage for the next focus (Paper Pb1U, E): the next focus row lists them, or with none planned, Start here offers one.
   const nfl = await import("@/lib/nextfocus");
   const [allMarks, fprefs] = await Promise.all([nfl.marked().catch(() => []), nfl.loadFocusPrefs().catch(() => nfl.FOCUS_PREFS)]);
-  const nextFocusRow = rest.find((r) => r.kind === "block" && r.held.mode === "focus");
+  const nextFocusRow = rest.find((r) => r.kind === "block" && r.held.mode === "focus" && !allReading(r.held.tasks));
   const rowMarks = nextFocusRow ? nfl.marksFor(allMarks, new Date(nextFocusRow.start)) : [];
   const markMin = allMarks.reduce((n, x) => n + x.minutes, 0);
   const openStretch = rest.find((r) => r.kind === "suggest" && r.s.mode === "focus" && r.end - Math.max(r.start, now) >= 20 * 60_000);

@@ -179,7 +179,7 @@ export async function writeReply(loopId: string, opts: WriteOpts = {}): Promise<
       (note ? "" : "Answer the whole message, not only its first point. Before writing, go through everything they've sent since Kevin last wrote, start to end, and list each question, " +
         "choice, offered time and request. The reply deals with every one. Answer from the conversation, his calendar or what you know about him when the answer is there. " +
         "When only Kevin can know it (a fact about his life, a preference, a decision), write the sentence with a short [bracketed blank] for the answer, " +
-        "naming the choices if they gave some, like [Tuesday or Wednesday]. Don't put off a question with a line like \"we'll get back to you\" unless he already said that. " +
+        "naming the choices if they gave some, like [Tuesday or Wednesday], never over 60 characters. Don't put off a question with a line like \"we'll get back to you\" unless he already said that. " +
         "Cover it all and still keep it short: one line per answer is fine. ") +
       "When offering or confirming a time, only pick times his calendar shows free, in Pacific time unless the other person is elsewhere. " +
       "His calendar only speaks for him: if a time is for someone else, or falls on a day the calendar doesn't cover, leave the choice as a [blank]. " +

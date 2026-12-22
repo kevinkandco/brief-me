@@ -381,6 +381,10 @@ export async function setMode(formData: FormData) {
     await slackGoQuiet(mode, until).catch(() => null);
   } else {
     const db = sql();
+    // "I'm back" (nothing worth catching up on) goes home. Checked again here, in case something just landed.
+    const { awayState, catchUpWorth } = await import("@/lib/away");
+    const was = formData.get("then") === "brief" ? null : await awayState();
+    const home = !!was?.live && was.session.mode !== "focus" && !catchUpWorth(was);
     await db`update profiles set mode = null, mode_until = null where user_id = ${USER_ID}`;
     await endAway();
     const { slackBack } = await import("@/lib/slackstatus");
@@ -396,7 +400,12 @@ export async function setMode(formData: FormData) {
     const { redirect } = await import("next/navigation");
     // Left mid-Focus with time left: home shows "Where you were" first (lib/leave.ts). Otherwise the latest brief.
     const resume = await (await import("@/lib/leave")).resumeOffer().catch(() => null);
-    redirect(resume ? "/" : "/brief?back");
+    if (home && !resume) {
+      // Nothing to catch up on counts as caught up, so home doesn't send you to the brief anyway.
+      const { cookies } = await import("next/headers");
+      (await cookies()).set("bm_seen_at", String(Date.now() + 5000), { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
+    }
+    redirect(resume || home ? "/" : "/brief?back");
   }
   revalidatePath("/away");
   revalidatePath("/");

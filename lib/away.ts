@@ -79,21 +79,28 @@ async function windowCounts(from: Date, to: Date) {
     from events where user_id = ${USER_ID} and created_at between ${from} and ${to}`;
   const notified = await db<{ summary: string; created_at: Date }[]>`
     select summary, created_at from events where user_id = ${USER_ID} and type = 'notified' and created_at between ${from} and ${to} order by created_at limit 3`;
-  const [held] = await db<{ n: number }[]>`
-    select count(*)::int as n from loops where user_id = ${USER_ID} and kind <> 'they_owe' and status = 'open' and first_seen_at between ${from} and ${to}`;
   // What was kept out of the brief, in the check-in's own words ("Kept 2 automated notices out (...)").
   const kept = await db<{ summary: string }[]>`
     select summary from events where user_id = ${USER_ID} and type = 'handled' and summary ~* '^Kept ' and created_at between ${from} and ${to} order by created_at`;
   // Items that came in or moved while away. Kevin's own closes don't count as "came in".
-  const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean; source: string | null; why: string | null; at: Date }[]>`
-    select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh, source, why, coalesce(last_seen_at, first_seen_at) as at from loops
+  const moved = await db<{ id: string; title: string; kind: string; urgency: string; status: string; fresh: boolean; source: string | null; why: string | null; at: Date; change_at: string | null; messaged: boolean }[]>`
+    select id, title, kind, urgency, status, first_seen_at >= ${from} as fresh, source, why, coalesce(last_seen_at, first_seen_at) as at,
+           context->>'change_at' as change_at,
+           exists (select 1 from seen_messages m where m.user_id = ${USER_ID} and m.loop_id = loops.id and m.created_at between ${from} and ${to}) as messaged
+    from loops
     where user_id = ${USER_ID} and coalesce(last_seen_at, first_seen_at) between ${from} and ${to} and status <> 'dropped'
-    order by first_seen_at desc limit 40`;
+    order by first_seen_at desc limit 100`;
   // Same count as the brief and the audio (lib/kept.ts). The old digit sum read "6:38 AM" as 44 emails.
   const keptN = kept.reduce((a, k) => a + keptIn(k.summary), 0);
+  // What really came in: a new item, a new message on one you had, or a noted change. A check-in re-reading an old
+  // item also moves last_seen_at, and that isn't news.
+  const inWindow = (iso: string | null) => { const at = iso ? new Date(iso).getTime() : NaN; return at >= from.getTime() && at <= to.getTime(); };
+  const came = moved.filter((m) => m.fresh || m.messaged || inWindow(m.change_at));
+  // Held for you: open, yours, and not Claude simply reporting that it's working.
+  const held = came.filter((m) => m.status === "open" && m.kind !== "they_owe" && !(m.kind === "fyi" && (m.source === "claude" || m.source === "codex")));
   const needs = moved.filter((m) => m.fresh && m.status === "open" && m.kind !== "fyi" && m.kind !== "they_owe");
   return {
-    ...r, held: held.n, notified,
+    ...r, held: held.length, cameIds: came.map((m) => m.id), notified,
     kept: kept.map((k) => k.summary), keptN,
     needs, fyis: moved.filter((m) => m.fresh && m.kind === "fyi"),
     waits: moved.filter((m) => m.fresh && m.kind === "they_owe"),
@@ -117,6 +124,9 @@ export async function awayState() {
     return null;
   }
 }
+
+/** Whether a catch-up would tell you anything: something held, a reply you were waiting on, or work that finished. */
+export const catchUpWorth = (r: { held: number; interrupts: number; cameIds: string[] }) => r.held > 0 || r.interrupts > 0 || r.cameIds.length > 0;
 
 /** Hours offline in 30 days, interrupt accuracy and reported misses. */
 export async function trustRecord() {

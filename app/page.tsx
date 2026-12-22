@@ -23,7 +23,7 @@ import { clock as listTime, hm, hmFull } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayLine, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
-import { fmtTime, untilLabelOf } from "@/lib/away";
+import { catchUpWorth, fmtTime, untilLabelOf } from "@/lib/away";
 import { callAfter, focusPicks, todayRest, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
 import { ClaudeInPlace } from "./claudenow";
@@ -122,7 +122,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.
     const keep = m === "focus" ? await (await import("@/lib/leave")).keepGoingOffer(working).catch(() => null) : null;
     return (
-      <Guard reading={reading} keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
+      <Guard worth={catchUpWorth(away) || batch.done + batch.needs > 0 || cnow.needs.some((x) => x.kind !== "ready")} reading={reading} keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
         claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={setOnly.length + marks.list.length > 1 || (marks.list.length && picks.length > 1) ? { tasks: setOnly.length + marks.list.length > 1 ? blockPicks : picks.slice(0, marks.list.length + 3), done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}

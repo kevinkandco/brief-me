@@ -252,6 +252,7 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
   const urgency = v.bucket === "now" ? "now" : v.bucket === "today" ? "today" : "later";
   const kind = v.bucket === "fyi" ? "fyi" : v.kind;
   const status = kind === "they_owe" ? "waiting" : "open";
+  const wroteBy = (v.counterparty || item.from || "").replace(/\s*<[^>]+>/, "").replace(/\s*\((DM|mention)\)$/, "").replace(/"/g, "").trim() || "They";
   const [loop] = await db<{ id: string }[]>`
     insert into loops (user_id, dedupe_key, kind, title, why, summary, category, counterparty, source, source_url, urgency, status, context)
     values (${USER_ID}, ${item.dedupeKey}, ${kind}, ${v.title}, ${v.why}, ${v.summary}, ${v.category}, ${v.counterparty || item.from},
@@ -263,7 +264,11 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
       draft_text = case when loops.status = 'waiting' and excluded.status = 'open' then null else loops.draft_text end,
       context = (case when loops.status = 'waiting' and excluded.status = 'open'
                   then coalesce(loops.context, '{}'::jsonb) - 'draft_save' - 'draft_request' - 'slack_post' - 'slack_post_error' - 'comment_post' - 'comment_post_error'
-                  else coalesce(loops.context, '{}'::jsonb) end) || excluded.context,
+                  else coalesce(loops.context, '{}'::jsonb) end) || excluded.context
+                -- Say who brought it back (lib/backline.ts). Something kept out was never in front of Kevin, so it isn't "back".
+                || (case when excluded.status = 'open' and (loops.status in ('waiting','snoozed') or (loops.status in ('closed','dropped') and coalesce(loops.closed_reason, '') not like 'Kept out%'))
+                  then jsonb_build_object('change', ${wroteBy}::text || case when loops.status = 'waiting' then ' wrote back' else ' wrote again' end, 'change_at', now())
+                  else '{}'::jsonb end),
       -- They answered: whatever was waiting on them comes back to Needs you.
       status = case when loops.status in ('closed','dropped','snoozed') then excluded.status
                     when loops.status = 'waiting' and excluded.status = 'open' then 'open'

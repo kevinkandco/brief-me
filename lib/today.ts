@@ -8,6 +8,7 @@ import { draftClaudeQuestions } from "@/lib/claudeanswer";
 import { getItem, getQueue, getWaiting, ungradedCalls, type QueueItem } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
 import { readableTitle } from "@/lib/readable";
+import { backLine } from "@/lib/backline";
 import { backTitle, waitOf } from "@/lib/comesback";
 import { focusRank, isSlipping, latestFocus, latestTime } from "@/lib/focus";
 import { sourcesPhrase } from "@/lib/handoff";
@@ -139,6 +140,15 @@ export async function loadToday() {
     if (it.source === "claude" || it.source === "codex") continue;
     const k = knownFor(it.counterparty);
     it.known = k && k.kind === "person" ? { note: k.note, priority: k.priority } : null;
+  }
+  // Why something is back, for triage. Only what Kevin moved to later needs a lookup: when he did it.
+  const due = queue.filter((l) => l.status === "snoozed").map((l) => l.id);
+  const moved = new Map((due.length ? await db<{ loop_id: string; at: Date }[]>`
+    select loop_id, max(created_at) as at from actions where user_id = ${USER_ID} and action = 'snooze' and loop_id = any(${due}::uuid[]) group by loop_id`.catch(() => []) : []).map((r) => [r.loop_id, r.at]));
+  const loops = new Map(queue.map((l) => [l.id, l]));
+  for (const it of all) {
+    const l = loops.get(it.id);
+    if (l) it.back = backLine({ status: l.status, snooze_until: l.snooze_until, context: it.context, snoozed_at: moved.get(l.id) });
   }
   // Agent work on these items: offered, under way, or done and waiting for Kevin's verdict.
   for (const it of all) {

@@ -144,7 +144,7 @@ export function ItemPanel({
 export function PanelSection({ label, aside, rule = false, children }: { label: ReactNode; aside?: ReactNode; rule?: boolean; children: ReactNode }) {
   return (
     <section className={`ip-sec${rule ? " rule" : ""}`}>
-      <div className="ip-sec-h"><span>{label}</span>{aside ? <span className="ip-sec-a">{aside}</span> : null}</div>
+      {label === null ? null : <div className="ip-sec-h"><span>{label}</span>{aside ? <span className="ip-sec-a">{aside}</span> : null}</div>}
       {children}
     </section>
   );

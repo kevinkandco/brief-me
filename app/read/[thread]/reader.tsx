@@ -1,5 +1,7 @@
 "use client";
 
+import { ReadMusicItem, ReadMusicLine, useReadMusic } from "../../readmusic";
+import type { Now } from "@/lib/spotify";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { keepFocus, noteAction, setMode } from "../../actions";
@@ -7,8 +9,6 @@ import { alwaysAction, forwardReadAction, moveOnAction, progressAction, readingO
 import { EmailFrame, ItemPanel } from "../../itempanel";
 import { MailComposer } from "../../mailcomposer";
 import { useNow } from "../../live";
-import { ReadMusicItem, ReadMusicLine, useReadMusic } from "../../readmusic";
-import type { Now } from "@/lib/spotify";
 import "../../reading.css";
 
 /**
@@ -33,6 +33,8 @@ export function Reader({ thread, title, from, sender, at, url, article, original
 }) {
   const router = useRouter();
   const now = useNow(15_000);
+  const mu = useReadMusic(music, !live);
+  const { leave } = mu;
   const [mounted, setMounted] = useState(false);
   const [pending, start] = useTransition();
   const [over, setOver] = useState<false | "done" | "later">(false);
@@ -44,8 +46,6 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   const [note, setNote] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [isAlways, setAlways] = useState(always);
-  const mu = useReadMusic(music, !live);
-  const { leave } = mu;
   const bar = useRef<HTMLDivElement>(null);
   const art = useRef<HTMLElement>(null);
   const at01 = useRef(progress);
@@ -108,11 +108,11 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   const open = (t: string, add = false) => start(async () => { if (add && live) await readingOnAction(t, true); if (!add || over) router.push(`/read/${t}`); else { if (!live) await readStateAction(t, "next"); router.refresh(); say(live ? "Added to this sitting" : "Added to Up next"); } });
   const end = () => { if (!live) { start(async () => { await progressAction(thread, at01.current).catch(() => null); await leave(); router.push(out); }); return; } start(async () => { await progressAction(thread, at01.current).catch(() => null); const f = new FormData(); f.set("mode", ""); await setMode(f); }); };
 
-  const busy = fwd !== null || note !== null || mu.open;
+  const busy = fwd !== null || note !== null;
   // Before the app's own keys, so E and L mean this newsletter here.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || busy || over) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || busy || mu.open || over) return;
       const a = e.target as HTMLElement | null;
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)) return;
       if (document.querySelector("[role=dialog][aria-modal=true]")) return;
@@ -125,7 +125,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [move, busy, list, aa, over, pause]);
+  }, [move, busy, mu.open, list, aa, over, pause]);
 
   const ends = live ? until : pause ? aside?.until ?? null : null;
   const minsLeft = ends ? Math.ceil((Date.parse(ends) - now) / 60_000) : null;

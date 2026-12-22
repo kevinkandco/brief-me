@@ -16,8 +16,10 @@ html[data-theme=dark] .rdm-pop{background:#1C1E21;box-shadow:0 12px 40px rgba(0,
 /* Triage's bar (Paper Pa25): the same line beside Exit. */
 .tri-r{display:inline-flex;align-items:center;gap:20px;min-width:0}
 .tri-top{gap:12px}
-.tri-top>.prov{white-space:nowrap}
+.tri-top>.prov{white-space:nowrap;flex:none}
 .tri-top .rdm{min-width:0}
+.tri-top .rdm-n i,.tri-x{flex:none}
+.tri-top .rdm-n span{min-width:0}
 .tri-top .rdm-n,.tri-top .rdm-p{all:unset;box-sizing:border-box;cursor:pointer}
 .tri-top .rdm-n{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:230px;font-size:13px;line-height:18px;color:var(--sub)}
 .tri-top .rdm-n:hover{color:var(--ink)}

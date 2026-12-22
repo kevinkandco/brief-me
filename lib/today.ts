@@ -8,6 +8,7 @@ import { draftClaudeQuestions } from "@/lib/claudeanswer";
 import { getItem, getQueue, getWaiting, ungradedCalls, type QueueItem } from "@/lib/triage";
 import type { RowCall, RowItem } from "@/app/rows";
 import { readableTitle } from "@/lib/readable";
+import { backTitle, waitOf } from "@/lib/comesback";
 import { focusRank, isSlipping, latestFocus, latestTime } from "@/lib/focus";
 import { sourcesPhrase } from "@/lib/handoff";
 import { AGENT_LABEL, currentTimebox, dispatchesFor, nextQuickCheck, runningDispatches, scorecard } from "@/lib/firewall";
@@ -44,9 +45,13 @@ export function toRow(l: QueueItem): RowItem {
   // A decision card Kevin already answered keeps "I choose ..." in draft_text only so the check-in can deliver it.
   // It isn't a draft for him to send, so the app never shows it as one (no composer, no Send...).
   const chose = !!ctx?.card_choice && ctx.card_choice_q === ctx.card?.question;
+  // Something you're waiting on carries its date. Once that's here it reads as a follow-up, with the one I wrote.
+  const wait = waitOf(l);
+  const sentBefore = !!wait && !(l as unknown as { context?: { check?: { wrote_at?: string | null } } }).context?.check?.wrote_at;
   return {
-    id: l.id, title: l.source === "claude" || l.source === "codex" ? readableTitle(l.title) : l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
-    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: chose ? null : l.draft_text,
+    wait: wait ?? undefined,
+    id: l.id, title: wait?.back ? backTitle(wait) : l.source === "claude" || l.source === "codex" ? readableTitle(l.title) : l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
+    source_url: l.source_url, why: l.why, summary: l.summary, draft_text: chose || (wait && (!wait.back || sentBefore)) ? null : l.draft_text,
     due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
     age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
     context: ctx,
@@ -69,7 +74,7 @@ export async function loadToday() {
     db<Brief[]>`
       select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
       from briefs where user_id = ${USER_ID} order by created_at desc limit 1`,
-    getQueue(20), getWaiting(12), ungradedCalls(5), awayState(), trustRecord(),
+    getQueue(20), getWaiting(60), ungradedCalls(5), awayState(), trustRecord(),
     // Kept out: every line, plus the email count the audio also uses (lib/kept.ts), so the two agree.
     keptOut(),
     db<{ summary: string; created_at: Date; loop_id: string | null }[]>`
@@ -115,15 +120,16 @@ export async function loadToday() {
   }).slice(0, 10);
 
   const all: RowItem[] = queue.map(toRow);
+  const onThem = waiting.map(toRow);
   // A Claude ask about a pull request that has since merged or closed is done: drop it now and close the
   // loop, instead of waiting for the next check-in to notice ("Say ship on PR 42" after PR 42 shipped).
-  const [shipped, newer, disp] = await Promise.all([mergedPulls(all), brief ? sinceBrief(brief.created_at) : Promise.resolve([]), dispatchesFor(all.map((i) => i.id))]);
+  const [shipped, newer, disp] = await Promise.all([mergedPulls([...all, ...onThem]), brief ? sinceBrief(brief.created_at) : Promise.resolve([]), dispatchesFor(all.map((i) => i.id))]);
   if (shipped.size) {
     for (let i = all.length - 1; i >= 0; i--) if (shipped.has(all[i].id)) all.splice(i, 1);
     after(async () => {
       for (const [id, why] of shipped) {
         await db`update loops set status = 'closed', closed_at = now(), closed_reason = ${why}
-          where id = ${id} and user_id = ${USER_ID} and status in ('open','snoozed')`.catch(() => null);
+          where id = ${id} and user_id = ${USER_ID} and status in ('open','waiting','snoozed')`.catch(() => null);
       }
     });
   }
@@ -193,16 +199,18 @@ export async function loadToday() {
         and finished_at > ${away.session.started_at} order by finished_at desc limit 5`.catch(() => [])).map((d) => d.result ?? d.title ?? d.task.split("\n")[0].replace(/^Do this for Kevin: /, ""))
     : [];
   // People and AI sessions Kevin is waiting on, in plain words.
+  const waitBy = new Map(onThem.map((i) => [i.id, i.wait]));
   const waitingRows = [
     ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: agentWhat(d), age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
-    ...waiting.map((w) => ({ id: w.id, who: w.counterparty ?? "Someone", what: readableTitle(w.title), age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString(), handoff: handoffOf((w as unknown as { context?: unknown }).context) })),
+    // Back today means it's in Needs you, so it isn't counted here too. A merged PR isn't waiting on anyone.
+    ...waiting.filter((w) => !shipped.has(w.id) && !waitBy.get(w.id)?.back).map((w) => ({ wait: waitBy.get(w.id), id: w.id, who: w.counterparty ?? "Someone", what: readableTitle(w.title), age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString(), handoff: handoffOf((w as unknown as { context?: unknown }).context) })),
     ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${readableTitle(m.title)}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
   ];
 
   const closedAll = closed;
 
   return {
-    versions, closedAll, agentMoving, ahead, slipping, focus, time, upNext, timebox, score, blind, agentDone,
+    shipped, waitingItems: onThem, versions, closedAll, agentMoving, ahead, slipping, focus, time, upNext, timebox, score, blind, agentDone,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
     filtered, keptEmails, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),
@@ -222,33 +230,48 @@ function handoffOf(ctx: unknown): { state: string; to: string; signal: string | 
 const PULL = /github\.com\/([\w.-]+)\/([\w.-]+)\/pull\/(\d+)/;
 const pullCache = new Map<string, { state: "merged" | "closed" | "open"; at: number }>();
 
-/** Items (Claude asks only) whose pull request has merged or closed, with the closing reason. */
+/**
+ * Claude items whose pull request has merged or closed, with the closing reason. An ask names one PR. A row that
+ * only says "Claude has draft #162 open" (lib/projectprs.ts) lists its PRs in context.prs and links to the thread
+ * instead, so it goes once every PR on it is settled. Work that merely mentions a PR stays.
+ */
 async function mergedPulls(items: RowItem[]): Promise<Map<string, string>> {
   const out = new Map<string, string>();
   const token = process.env.GITHUB_TOKEN;
   if (!token) return out;
-  const asks = items.filter((i) => i.source === "claude" || i.source === "codex").map((i) => {
-    const c = i.context as unknown as { artifact?: { url?: string }; page_url?: string } | null;
+  type Pull = { repo: string; n: number };
+  const asks = items.filter((i) => i.source === "claude" || i.source === "codex").map((i): { id: string; pulls: Pull[] } | null => {
+    const c = i.context as unknown as { artifact?: { url?: string }; page_url?: string; prs?: { repo?: string; number?: number; state?: string }[] } | null;
     const url = [c?.artifact?.url, c?.page_url, i.source_url].find((u) => u && PULL.test(u));
-    return url ? { id: i.id, m: url.match(PULL)! } : null;
-  }).filter(Boolean) as { id: string; m: RegExpMatchArray }[];
-  await Promise.all(asks.slice(0, 8).map(async ({ id, m }) => {
-    const key = `${m[1]}/${m[2]}#${m[3]}`;
-    let hit = pullCache.get(key);
-    if (!hit || Date.now() - hit.at > 5 * 60_000) {
-      try {
-        const r = await fetch(`https://api.github.com/repos/${m[1]}/${m[2]}/pulls/${m[3]}`, {
-          headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "brief-me" }, signal: AbortSignal.timeout(3000),
-        });
-        if (!r.ok) return;
-        const j = (await r.json()) as { merged_at?: string | null; state?: string };
-        hit = { state: j.merged_at ? "merged" : j.state === "closed" ? "closed" : "open", at: Date.now() };
-        pullCache.set(key, hit);
-      } catch { return; }
-    }
-    if (hit.state !== "open") out.set(id, `PR ${m[3]} ${hit.state}`);
+    const m = url?.match(PULL);
+    if (i.kind !== "they_owe") return m ? { id: i.id, pulls: [{ repo: `${m[1]}/${m[2]}`, n: Number(m[3]) }] } : null;
+    const open = (c?.prs ?? []).filter((p) => p.repo && p.number && p.state !== "merged" && p.state !== "closed").map((p) => ({ repo: p.repo!, n: p.number! }));
+    if (open.length) return { id: i.id, pulls: open.slice(0, 4) };
+    const named = i.title.match(/\bhas (?:a )?draft (?:PR )?#(\d+) open\b/i);
+    if (!named) return null;
+    return { id: i.id, pulls: [{ repo: m ? `${m[1]}/${m[2]}` : c?.prs?.[0]?.repo ?? "", n: Number(named[1]) }] };
+  }).filter((x): x is { id: string; pulls: Pull[] } => !!x && x.pulls.every((p) => /^[\w.-]+\/[\w.-]+$/.test(p.repo)));
+  await Promise.all(asks.slice(0, 12).map(async ({ id, pulls }) => {
+    const states = await Promise.all(pulls.map((p) => pullState(p.repo, p.n, token)));
+    if (states.every((s) => s === "merged" || s === "closed")) out.set(id, pulls.map((p, i) => `PR ${p.n} ${states[i]}`).join(", "));
   }));
   return out;
+}
+
+async function pullState(repo: string, n: number, token: string): Promise<"merged" | "closed" | "open" | null> {
+  const key = `${repo}#${n}`;
+  const hit = pullCache.get(key);
+  if (hit && Date.now() - hit.at <= 5 * 60_000) return hit.state;
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/pulls/${n}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "brief-me" }, signal: AbortSignal.timeout(3000),
+    });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { merged_at?: string | null; state?: string };
+    const state = j.merged_at ? "merged" as const : j.state === "closed" ? "closed" as const : "open" as const;
+    pullCache.set(key, { state, at: Date.now() });
+    return state;
+  } catch { return null; }
 }
 
 /** Which Mac a hand-off runs on, for the row (Paper Pb1J C): "Mac Studio · sound", and whether it's waiting for that Mac. */

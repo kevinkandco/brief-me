@@ -4,6 +4,7 @@ import { activeMode, getProfile, RANK, sql, USER_ID, type Loop } from "./db";
 import { pushToPhone } from "./notify";
 import { synthesize, attachAudio, VOICE_EAGERLY } from "./audio";
 import { classifyItems, DECISION_MODEL, BUCKETS } from "./classify";
+import { titleNow } from "./comesback";
 import { ACTIONS, addLesson, applyAction, forgetLesson, getLessons, getQueue, getWaiting, gradeCall, learningStats, ungradedCalls } from "./triage";
 import { TRIAGE_UI, triageWidgetHtml } from "./triage-widget";
 import { knowledgeText, listKnowledge, suggest, suggestFromSignals, type Suggestion } from "./knowledge";
@@ -511,10 +512,10 @@ export function registerTools(server: McpServer) {
     },
     async ({ limit }) => {
       const items = await getQueue(limit);
-      const waiting = await getWaiting(10);
+      const waiting = (await getWaiting(20)).filter((w) => !items.some((i) => i.id === w.id)).slice(0, 10);
       const calls = await ungradedCalls(5);
       const slim = items.map((l) => ({
-        id: l.id, title: l.title, kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
+        id: l.id, title: titleNow(l), kind: l.kind, urgency: l.urgency, counterparty: l.counterparty, source: l.source,
         source_url: l.source_url, why: l.why, summary: l.summary, draft_text: l.draft_text, draft_url: l.draft_url,
         due_at: l.due_at, category: l.category,
       }));

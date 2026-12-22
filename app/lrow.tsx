@@ -119,9 +119,9 @@ export function LRow(p: LRowProps) {
 }
 
 /** A small grey section label over a group of rows. */
-export function LGroup({ label, right, children }: { label: string; right?: ReactNode; children: ReactNode }) {
+export function LGroup({ label, right, now, children }: { label: string; right?: ReactNode; /** Orange heading. */ now?: boolean; children: ReactNode }) {
   return (
-    <section className="lg">
+    <section className={now ? "lg now" : "lg"}>
       <div className="lg-h"><span>{label}</span>{right ? <span className="lg-r">{right}</span> : null}</div>
       <ul className="lg-list">{children}</ul>
     </section>

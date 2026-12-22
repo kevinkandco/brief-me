@@ -119,12 +119,13 @@ function accountOf(context: Record<string, unknown> | null, url: string | null):
   return m ? decodeURIComponent(m[1]) : null;
 }
 
-export async function loadOriginal(loopId: string, mine = false): Promise<Original | null> {
+/** mine: his own last message. "last": whoever wrote last, for something he's waiting on. */
+export async function loadOriginal(loopId: string, mine: boolean | "last" = false): Promise<Original | null> {
   const [row] = await sql()<{ dedupe_key: string | null; context: Record<string, unknown> | null; source_url: string | null }[]>`
     select dedupe_key, context, source_url from loops where id = ${loopId} and user_id = ${USER_ID}`;
   const key = row?.dedupe_key ?? "";
   const account = accountOf(row?.context ?? null, row?.source_url ?? null);
-  if (key.startsWith("gmail:")) return loadThread(key.slice(6), account, null, mine, false, loopId);
+  if (key.startsWith("gmail:")) return loadThread(key.slice(6), account, mine === "last" ? "last" : null, mine === true, false, loopId);
   // Sign-in codes are keyed by message, not thread (lib/realtime.ts fileOtp).
   if (key.startsWith("otp:gmail:")) {
     const msgId = key.slice(10);

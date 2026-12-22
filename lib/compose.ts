@@ -4,6 +4,8 @@ import { briefFrame } from "./framing";
 import { awaySentence, calendarWhileAway, phrase, type Away } from "./calendar";
 import { ptAt, waitsForMonday, type Chapter, type ChapterKey } from "./week";
 import { waitingSpoken } from "./waiting";
+import { due } from "./checkback";
+import { backTitle, quietWords, waitOf } from "./comesback";
 import { keptOut } from "./kept";
 import { isAutoRun, knownProjects, placeOf } from "./where";
 import { focusRank, isSlipping, latestFocus, type FocusMark } from "./focus";
@@ -117,12 +119,20 @@ async function buildBrief() {
   const frame = await briefFrame();
   const m = frame.moment;
   const open = await db<L[]>`
-    select id, title, why, counterparty, source, kind, urgency, due_at, first_seen_at, last_seen_at, context from loops
-    where user_id = ${USER_ID} and kind <> 'they_owe' and (status = 'open' or (status = 'snoozed' and snooze_until <= now()))
+    select id, title, why, summary, category, counterparty, source, kind, status, urgency, due_at, first_seen_at, last_seen_at, draft_text, context from loops
+    where user_id = ${USER_ID} and ((kind <> 'they_owe' and (status = 'open' or (status = 'snoozed' and snooze_until <= now()))) or ${due()})
     order by case urgency when 'now' then 0 when 'today' then 1 else 2 end, due_at nulls last, first_seen_at limit 40`;
   const waiting = await db<L[]>`
     select id, title, why, counterparty, source, kind, urgency, due_at, first_seen_at, last_seen_at, context from loops
-    where user_id = ${USER_ID} and status in ('open','waiting') and kind = 'they_owe' order by first_seen_at limit 8`;
+    where user_id = ${USER_ID} and status in ('open','waiting') and kind = 'they_owe' and not ${due()} order by first_seen_at limit 8`;
+  // What you're waiting on that's back today reads as a follow-up, with how long it's been quiet.
+  for (const l of open) {
+    const w = waitOf(l as unknown as Parameters<typeof waitOf>[0]);
+    if (!w?.back) continue;
+    l.title = backTitle(w);
+    l.why = [`${quietWords(w.quietDays)}.`, w.deadline ? w.why : "", (l as unknown as { draft_text: string | null }).draft_text && !w.stuck ? "A follow-up is written." : ""].filter(Boolean).join(" ");
+    if (l.urgency === "later") l.urgency = "today";
+  }
   const finished = await db<Fin[]>`
     select counterparty, context->>'did' as did, context->>'asked' as asked, context->>'cwd' as cwd, closed_reason, context->>'stuck' as stuck, context->>'needs' as needs
     from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed'

@@ -53,8 +53,8 @@ button,.lr-btn,.rl-i,.ip-ic,.ip-open,.lr-main,.need,.chaplist button,.tri-pop bu
 @keyframes bmSheetUp{from{translate:0 100%}}
 @keyframes bmSheetDown{to{translate:0 100%}}
 @keyframes bmFadeOut{to{opacity:0}}
-@media (min-width:901px){body.has-ipanel{transition:padding-right .3s var(--ease-out),padding-left .3s var(--ease-out)}
-  .dock{transition:right .3s var(--ease-out)}}
+@media (min-width:901px){body.has-ipanel{transition:padding-right .3s var(--ease-out),padding-left .3s var(--ease-out)}}
+@media (min-width:900px){.dock{transition:left .3s var(--ease-out),right .3s var(--ease-out)}}
 /* .ip open/close animations live in itempanel.css (it loads after this file) */
 
 /* ---------- Rows in the brief / Needs you: Done fills the check, then the row folds away (JS in motion.ts) ---------- */

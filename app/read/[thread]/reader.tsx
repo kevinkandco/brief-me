@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { keepFocus, noteAction, setMode } from "../../actions";
-import { alwaysAction, forwardReadAction, moveOnAction, progressAction, readingOnAction } from "../../actions/reading";
+import { alwaysAction, forwardReadAction, moveOnAction, progressAction, readingOnAction, readStateAction } from "../../actions/reading";
 import { EmailFrame, ItemPanel } from "../../itempanel";
 import { MailComposer } from "../../mailcomposer";
 import { useNow } from "../../live";
@@ -19,11 +19,15 @@ type T = { thread: string; title: string; from: string; minutes: number | null }
 const SIZES = [17, 20, 23, 26];
 type Look = { size: number; sans: boolean };
 const LOOK = "bm_reader";
+/** Reading while a mode is on, without touching it: Away, Vacation, or a break from the task you're focusing on. */
+export type Aside = { mode: string; until: string | null; untilLabel: string | null; task: string | null };
+const NAME: Record<string, string> = { focus: "Focus", away: "Away", vacation: "Vacation" };
+const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m} min`);
 
-export function Reader({ thread, title, from, sender, at, url, article, original, webUrl, progress, tasks, more, always, live, until, inBlock, others }: {
+export function Reader({ thread, title, from, sender, at, url, article, original, webUrl, progress, tasks, more, always, live, until, inBlock, others, aside }: {
   thread: string; title: string; from: string; sender: string; at: string; url: string | null;
   article: { html: string; minutes: number } | null; original: string | null; webUrl: string | null; progress: number;
-  tasks: (T & { done: boolean })[]; more: T[]; always: boolean; live: boolean; until: string | null; inBlock: boolean; others: number;
+  tasks: (T & { done: boolean })[]; more: T[]; always: boolean; live: boolean; until: string | null; inBlock: boolean; others: number; aside: Aside | null;
 }) {
   const router = useRouter();
   const now = useNow(15_000);
@@ -83,19 +87,22 @@ export function Reader({ thread, title, from, sender, at, url, article, original
     return () => { window.removeEventListener("scroll", on); window.removeEventListener("resize", on); document.removeEventListener("visibilitychange", hide); clearInterval(t); if (raf) cancelAnimationFrame(raf); };
   }, [thread, progress]);
 
+  // Where closing goes: back to the mode you're in, or to Reading.
+  const out = aside ? "/" : "/read";
+  const pause = aside?.mode === "focus"; // a break from a task: one newsletter, then back to it
   const move = useCallback((how: "done" | "later", stop = false) => {
     if (pending) return;
     start(async () => {
       const r = await moveOnAction(thread, how);
       if (!r.ok) { say(r.error); return; }
-      if (stop) { if (live) { const f = new FormData(); f.set("mode", ""); await setMode(f); } else router.push("/read"); return; }
+      if (stop) { if (live) { const f = new FormData(); f.set("mode", ""); await setMode(f); } else router.push(out); return; }
       if (r.next) { window.scrollTo(0, 0); router.push(`/read/${r.next}`); }
       else if (r.others) router.push("/");
       else { window.scrollTo(0, 0); setOver(how); }
     });
-  }, [pending, thread, live, router]);
-  const open = (t: string, add = false) => start(async () => { if (add) await readingOnAction(t, true); if (!add || over) router.push(`/read/${t}`); else { router.refresh(); say("Added to this sitting"); } });
-  const end = () => { if (!live) { router.push("/read"); return; } start(async () => { await progressAction(thread, at01.current).catch(() => null); const f = new FormData(); f.set("mode", ""); await setMode(f); }); };
+  }, [pending, thread, live, router, out]);
+  const open = (t: string, add = false) => start(async () => { if (add && live) await readingOnAction(t, true); if (!add || over) router.push(`/read/${t}`); else { if (!live) await readStateAction(t, "next"); router.refresh(); say(live ? "Added to this sitting" : "Added to Up next"); } });
+  const end = () => { if (!live) { start(async () => { await progressAction(thread, at01.current).catch(() => null); router.push(out); }); return; } start(async () => { await progressAction(thread, at01.current).catch(() => null); const f = new FormData(); f.set("mode", ""); await setMode(f); }); };
 
   const busy = fwd !== null || note !== null;
   // Before the app's own keys, so E and L mean this newsletter here.
@@ -106,19 +113,26 @@ export function Reader({ thread, title, from, sender, at, url, article, original
       if (a && (a.tagName === "INPUT" || a.tagName === "TEXTAREA" || a.isContentEditable)) return;
       if (document.querySelector("[role=dialog][aria-modal=true]")) return;
       const k = e.key.toLowerCase();
-      if (k === "e") move("done");
-      else if (k === "l") move("later");
+      if (k === "e") move("done", pause);
+      else if (k === "l") move("later", pause);
       else if (k === "escape" && (list || aa)) { setList(false); setAa(false); }
       else return;
       e.preventDefault(); e.stopImmediatePropagation();
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [move, busy, list, aa, over]);
+  }, [move, busy, list, aa, over, pause]);
 
-  const minsLeft = live && until ? Math.ceil((Date.parse(until) - now) / 60_000) : null;
-  const clockLine = !mounted ? "" : minsLeft === null ? "" : minsLeft > 0 ? `${minsLeft} min left${inBlock ? " in this block" : ""}` : "";
+  const ends = live ? until : pause ? aside?.until ?? null : null;
+  const minsLeft = ends ? Math.ceil((Date.parse(ends) - now) / 60_000) : null;
+  const clockLine = !mounted ? "" : minsLeft === null || aside ? "" : minsLeft > 0 ? `${minsLeft} min left${inBlock ? " in this block" : ""}` : "";
   const timeUp = mounted && minsLeft !== null && minsLeft <= 0;
+  // Away ran out while you were reading: nothing interrupts, the label and the way out just say so.
+  const asideOver = mounted && !!aside?.until && !pause && Date.parse(aside.until) <= now;
+  const asideLine = !aside ? "" : asideOver ? `${NAME[aside.mode] ?? "Away"} ended ${aside.untilLabel}`
+    : pause ? `Focus${mounted && minsLeft && minsLeft > 0 ? ` · ${span(minsLeft)} left` : ""}`
+    : `${NAME[aside.mode] ?? "Away"}${aside.untilLabel ? ` · until ${aside.untilLabel}` : ""}`;
+  const back = !aside ? "Back to Reading" : asideOver ? "Close" : pause ? (aside.task ? "Back to your task" : "Back to Focus") : `Back to ${NAME[aside.mode] ?? "Away"}`;
   const more15 = () => start(async () => { const f = new FormData(); f.set("minutes", "15"); await keepFocus(f); router.refresh(); });
   const day = new Date(at).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Los_Angeles" }).replace(",", "");
   const read = tasks.filter((t) => t.done && t.thread !== thread).length + (over === "done" ? 1 : 0);
@@ -131,10 +145,10 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   );
 
   return (
-    <main className={`rd${look.sans ? " sans" : ""}`} style={{ "--rs": `${SIZES[look.size]}px` } as React.CSSProperties} aria-busy={pending || undefined}>
+    <main className={`rd${look.sans ? " sans" : ""}${aside ? ` as-${aside.mode}` : ""}`} style={{ "--rs": `${SIZES[look.size]}px` } as React.CSSProperties} aria-busy={pending || undefined}>
       <div className="rd-prog" ref={bar} aria-hidden />
       <header className="rd-top">
-        <button type="button" className="rd-eye rd-where" onClick={() => setList(!list)} aria-expanded={list}><span>Reading</span>{tasks.length > 1 && !over ? <><span> · </span>{i + 1} of {tasks.length}</> : null}</button>
+        <button type="button" className="rd-eye rd-where" onClick={() => setList(!list)} aria-expanded={list}>{aside ? <span>{asideLine}</span> : <><span>Reading</span>{tasks.length > 1 && !over ? <><span> · </span>{i + 1} of {tasks.length}</> : null}</>}</button>
         <div className="rd-tr">
           {timeUp && !over ? <span className="rd-up">Time&apos;s up<button type="button" disabled={pending} onClick={more15}>+15 min</button></span> : <span className="rd-left">{clockLine}</span>}
           <span className="rd-aaw">
@@ -148,7 +162,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
               </div>
             ) : null}
           </span>
-          <button type="button" className="rd-end" disabled={pending} onClick={end}>{live ? "End" : "Close"}</button>
+          <button type="button" className="rd-end" disabled={pending} onClick={end}>{live ? "End" : aside ? back : "Close"}</button>
         </div>
       </header>
 
@@ -167,7 +181,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
           <h1>That&apos;s everything you picked.</h1>
           <p>{[read ? `${read} read.` : "", minsLeft && minsLeft > 0 ? `${minsLeft} min left if you want more.` : ""].filter(Boolean).join(" ")}</p>
           {more.length ? <div className="rd-ol"><div className="rd-eye">If you want more</div>{more.map((t) => row(t, true))}</div> : null}
-          <button type="button" className="rd-pill p" disabled={pending} onClick={end}>{live ? "Stop here" : "Back to Reading"}</button>
+          <button type="button" className="rd-pill p" disabled={pending} onClick={end}>{live ? "Stop here" : back}</button>
         </section>
       ) : (
         <>
@@ -187,22 +201,27 @@ export function Reader({ thread, title, from, sender, at, url, article, original
               {isAlways || !sender ? null : <button type="button" onClick={() => start(async () => { const r = await alwaysAction(sender, from, null, true); if (r.ok) { setAlways(true); say(`Every issue from ${from} comes here now`); } else say(r.error); })}>Always bring me {from}</button>}
             </div>
             {note !== null ? (
-              <form className="rd-note" onSubmit={(e) => { e.preventDefault(); const v = note.trim(); if (!v) return setNote(null); start(async () => { const r = await noteAction({ text: `${v} (from “${title}”, ${from})`, via: "focus", at: null, line: null }); setNote(null); say(r.ok ? "Saved. It'll be on home when you're back." : "Couldn't save that. Try again."); }); }}>
+              <form className="rd-note" onSubmit={(e) => { e.preventDefault(); const v = note.trim(); if (!v) return setNote(null); start(async () => { const r = await noteAction({ text: `${v} (from “${title}”, ${from})`, via: aside && !pause ? "away" : "focus", at: null, line: null }); setNote(null); say(r.ok ? "Saved. It'll be on home when you're back." : "Couldn't save that. Try again."); }); }}>
                 <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); setNote(null); } }} placeholder="What do you want to remember?" aria-label="Note" />
                 <button type="submit" className="rd-pill s" disabled={pending}>Save</button>
               </form>
             ) : null}
-            <div className="rd-next">
+            {pause ? (
+              <div className="rd-next">
+                <div className="rd-eye">{aside!.task ? "You were working on" : "Back to"}</div><h2>{aside!.task ?? "Your focus"}</h2>{mounted && minsLeft && minsLeft > 0 ? <p>{span(minsLeft)} left in this focus</p> : null}
+                <div className="rd-na"><button type="button" className="rd-pill p" disabled={pending} onClick={() => move("done", true)}>Back to it</button>{next ? <button type="button" className="rd-pill" disabled={pending} title={next.title} onClick={() => move("done")}>Read another{next.minutes ? ` · ${next.minutes} min` : ""}</button> : null}</div>
+              </div>
+            ) : <div className="rd-next">
               {next ? (
                 <><div className="rd-eye">Next{next.minutes ? ` · ${next.minutes} min` : ""}</div><h2>{next.title}</h2><p>{next.from}</p></>
               ) : <><div className="rd-eye">Last one</div><h2>{others ? "Back to the rest of your focus" : "That's everything you picked"}</h2></>}
-              <div className="rd-na"><button type="button" className="rd-pill p" disabled={pending} onClick={() => move("done")}>{next ? "Read it" : others ? "Done, back to Focus" : "Done"}</button><button type="button" className="rd-pill" disabled={pending} onClick={() => move("done", true)}>Stop here</button></div>
-            </div>
+              <div className="rd-na"><button type="button" className="rd-pill p" disabled={pending} onClick={() => move("done")}>{next ? "Read it" : others ? "Done, back to Focus" : "Done"}</button><button type="button" className="rd-pill" disabled={pending} onClick={() => move("done", true)}>{aside ? back : "Stop here"}</button></div>
+            </div>}
           </footer>
           <div className="rd-fade" aria-hidden />
           <div className="rd-bot">
-            <button type="button" className="rd-pill" disabled={pending} onClick={() => move("done")}>{next ? "Done, next one" : "Done"} <kbd>E</kbd></button>
-            <button type="button" className="rd-pill" disabled={pending} onClick={() => move("later")}><span className="w">Keep for later</span><span className="n">Later</span> <kbd>L</kbd></button>
+            <button type="button" className="rd-pill" disabled={pending} onClick={() => move("done", pause)}>{next && !pause ? "Done, next one" : "Done"} <kbd>E</kbd></button>
+            <button type="button" className="rd-pill" disabled={pending} onClick={() => move("later", pause)}><span className="w">Keep for later</span><span className="n">Later</span> <kbd>L</kbd></button>
           </div>
         </>
       )}

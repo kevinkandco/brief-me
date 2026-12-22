@@ -23,7 +23,7 @@ import { clock as listTime, hm, hmFull } from "@/lib/day";
 import { focusRank } from "@/lib/focus";
 import { AwayLine, receiptLead } from "./receipt";
 import { vapidPublicKey } from "@/lib/notify";
-import { fmtTime } from "@/lib/away";
+import { fmtTime, untilLabelOf } from "@/lib/away";
 import { callAfter, focusPicks, todayRest, getWorking, smallThings, suggestSmallOn } from "@/lib/modes";
 import { runningDispatches } from "@/lib/firewall";
 import { ClaudeInPlace } from "./claudenow";
@@ -68,21 +68,18 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       if (at) redirect(`/read/${at}`);
     }
     const until = away.session.planned_until;
-    const untilLabel = until ? (away.session.mode === "vacation"
-      ? new Date(until).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "America/Los_Angeles" })
-      : new Date(until).getTime() - Date.now() > 20 * 3600_000
-        ? `${new Date(until).toLocaleDateString("en-US", { weekday: "long", timeZone: "America/Los_Angeles" })} ${fmtTime(until)}`
-        : fmtTime(until)) : null;
+    const untilLabel = untilLabelOf(away.session.mode, until);
     const m = away.session.mode;
     const left = until ? Math.round((new Date(until).getTime() - Date.now()) / 60000) : null;
     const { musicNow } = await import("@/lib/spotify");
     const { comingUp } = await import("@/lib/prep");
-    const [working, picksAll, small, smallOn, running, call, music, coming] = await Promise.all([
+    const [working, picksAll, small, smallOn, running, call, music, coming, reading] = await Promise.all([
       getWorking(), m === "focus" ? focusPicks(left) : Promise.resolve([]),
       m === "away" || m === "offline" ? smallThings() : Promise.resolve([]), suggestSmallOn(), runningDispatches(),
       m === "focus" && until ? callAfter(new Date(until)) : Promise.resolve(null),
       musicNow(m),
       comingUp().catch(() => ({ meetings: [], prepNext: null })),
+      import("@/lib/reading").then((r) => r.modeReading()).catch(() => null),
     ]);
     const { lastDone } = await import("@/lib/taskdone");
     const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
@@ -125,7 +122,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.
     const keep = m === "focus" ? await (await import("@/lib/leave")).keepGoingOffer(working).catch(() => null) : null;
     return (
-      <Guard keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
+      <Guard reading={reading} keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
         picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
         claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={setOnly.length + marks.list.length > 1 || (marks.list.length && picks.length > 1) ? { tasks: setOnly.length + marks.list.length > 1 ? blockPicks : picks.slice(0, marks.list.length + 3), done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}

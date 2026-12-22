@@ -50,3 +50,7 @@
 /* Write it in the Missive reply (Pb1W) */
 .mv-send button.mv-write{color:var(--green);font-weight:600}
 .mv-send button.mv-write kbd{font:inherit;font-weight:400;font-size:11px;color:var(--faint);margin-left:4px}
+/* Reply ▾ in the Missive reply box: same menu as the email composer's */
+.mv-top .mc-mode{all:unset;cursor:pointer;font-weight:600;color:var(--sub)}
+.mv-top .mc-mode:hover,.mv-top .mc-mode[aria-expanded=true]{color:var(--ink)}
+.mv-top .mc-mode:disabled{cursor:default}

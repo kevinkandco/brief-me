@@ -52,7 +52,9 @@ export type MConv = {
 type MMsg = {
   id: string; subject?: string | null; preview?: string | null; body?: string | null; delivered_at?: number; created_at?: number;
   from_field?: Field | null; to_fields?: Field[]; cc_fields?: Field[]; email_message_id?: string | null; author?: { id?: string } | null;
+  attachments?: MFile[];
 };
+export type MFile = { id: string; filename?: string | null; extension?: string | null; media_type?: string | null; sub_type?: string | null; size?: number | null; url?: string | null };
 type MComment = { id: string; body?: string | null; created_at: number; mentions?: { id: string }[]; author?: { id?: string; name?: string; email?: string } };
 
 /** What we keep between polls (integrations row "missive"). */
@@ -94,6 +96,13 @@ export async function whoAmI(): Promise<{ me: string | null; org: string | null;
 
 async function gmailAddrs(): Promise<Set<string>> {
   return new Set((await gmailAccounts().catch(() => [])).map((a) => low(a.email)).filter(Boolean));
+}
+
+/** Kevin's own addresses in Missive, in the order they were saved; Gmail's when none are. The first Gmail account leads. */
+async function myAddresses(): Promise<{ list: string[]; first: string | null }> {
+  const [st, gm] = [await state(), [...(await gmailAddrs())]];
+  const list = st.addresses?.length ? [...new Set(st.addresses.map(low))] : gm;
+  return { list, first: gm.find((a) => list.includes(a)) ?? list[0] ?? null };
 }
 
 async function convs(q: string): Promise<MConv[]> {
@@ -235,9 +244,12 @@ export async function missiveThread(convId: string): Promise<MThread | { ok: fal
   const lastIn = [...msgs].reverse().find((m) => !isMine(m)) ?? null;
   const subject = c.subject || c.latest_message_subject || lastIn?.subject || "(no subject)";
   let reply: MThread["reply"] = null;
+  let cameTo: string | null = null;
   if (lastIn) {
     const rcpt = [...(lastIn.to_fields ?? []), ...(lastIn.cc_fields ?? [])];
-    const from = rcpt.find((f) => mineAddr.has(low(f.address)))?.address ?? null;
+    cameTo = rcpt.find((f) => mineAddr.has(low(f.address)))?.address ?? null;
+    // Missive only sends from one of your own addresses. Mail that came to a teammate's goes from your main one.
+    const from = cameTo ?? (await myAddresses()).first;
     const cc = rcpt.filter((f) => f.address && !mineAddr.has(low(f.address)) && low(f.address) !== low(lastIn.from_field?.address));
     reply = {
       messageId: lastIn.id, ref: lastIn.email_message_id ?? null, to: lastIn.from_field ? [lastIn.from_field] : [], cc, from,
@@ -247,7 +259,7 @@ export async function missiveThread(convId: string): Promise<MThread | { ok: fal
   const newest = entries[entries.length - 1];
   const meUser = c.users?.find((u) => u.id === me);
   return {
-    ok: true, id: c.id, subject, where: c.team?.name ? `${c.team.name} inbox` : reply?.from ?? null, url: c.web_url ?? null,
+    ok: true, id: c.id, subject, where: c.team?.name ? `${c.team.name} inbox` : cameTo, url: c.web_url ?? null,
     assignees: (c.assignees ?? []).map((a) => ({ id: a.id, name: a.id === me ? "you" : a.name ?? a.email ?? "someone" })),
     assignedToMe: !!(meUser?.assigned || c.assignees?.some((a) => a.id === me)), closed: !!meUser?.closed,
     entries: entries.slice(-12), more: Math.max(0, (c.messages_count ?? msgs.length) - msgs.length),
@@ -303,11 +315,76 @@ export async function replyOn(loopId: string, input: { text: string; to: string[
         conversation: convId, ...(org ? { organization: org } : {}), subject: t.reply.subject, body: toHtml(input.text),
         ...(t.reply.ref ? { references: [t.reply.ref] } : {}), ...(t.reply.from ? { from_field: { address: t.reply.from } } : {}),
         to_fields: input.to.map(field), ...(input.all && input.cc.length ? { cc_fields: input.cc.map(field) } : {}),
-        send: true, ...(input.close ? { close: true } : {}),
+        add_default_signature: true, send: true, ...(input.close ? { close: true } : {}),
       },
     }),
   });
   return { ok: true as const };
+}
+
+// ---------- forward ----------
+
+/** Missive takes 10 MB for the whole request, files included, and 25 files. */
+const MAX_REQUEST = 10_000_000;
+const MAX_FILES = 25;
+const fileName = (f: MFile) => f.filename || `file${f.extension ? `.${f.extension}` : ""}`;
+
+/** What a forward needs: the latest email someone else sent, whole, and which of Kevin's addresses it can go from. */
+export async function forwardSource(loopId: string) {
+  const convId = await convIdOf(loopId);
+  const [{ me }, mine, ml] = await Promise.all([whoAmI(), myAddresses(), mapi<{ messages?: MMsg[] }>(`conversations/${convId}/messages?limit=10`)]);
+  const own = new Set([...mine.list, ...(await gmailAddrs())]);
+  const last = (ml.messages ?? []).sort((a, b) => (b.delivered_at ?? 0) - (a.delivered_at ?? 0))
+    .find((m) => m.author?.id !== me && !own.has(low(m.from_field?.address)) && (m.from_field?.address ?? "").includes("@"));
+  if (!last) throw new Error("There's no email here to forward.");
+  // Asked for again each time: the links to its files are signed, and only the message itself carries the words.
+  const r = await mapi<{ messages?: MMsg | MMsg[] }>(`messages/${last.id}`);
+  const m = (Array.isArray(r.messages) ? r.messages[0] : r.messages) ?? last;
+  const rcpt = [...(m.to_fields ?? []), ...(m.cc_fields ?? [])];
+  const cameTo = rcpt.map((f) => low(f.address)).find((a) => mine.list.includes(a));
+  return {
+    convId, addresses: mine.list, defaultFrom: cameTo ?? mine.first ?? "",
+    others: rcpt.filter((f) => f.address && !own.has(low(f.address)) && low(f.address) !== low(m.from_field?.address)).map(fmt),
+    from: fmt(m.from_field), to: (m.to_fields ?? []).map(fmt).join(", ") || null, cc: (m.cc_fields ?? []).map(fmt).join(", ") || null,
+    date: m.delivered_at ? new Date(m.delivered_at * 1000).toISOString() : null,
+    subject: m.subject ?? "", html: m.body ? safeHtml(m.body) : null, text: m.body ? plain(m.body) : m.preview ?? "",
+    files: (m.attachments ?? []).map((f) => ({ id: f.id, name: fileName(f), size: f.size ?? 0, mime: [f.media_type, f.sub_type].filter(Boolean).join("/") || "application/octet-stream", url: f.url ?? null })),
+  };
+}
+
+/** One of the original's files, as the API wants it back. */
+export async function forwardFile(f: { name: string; url: string | null }): Promise<{ filename: string; base64_data: string }> {
+  const r = f.url ? await fetch(f.url, { cache: "no-store" }).catch(() => null) : null;
+  if (!r?.ok) throw new Error(`Couldn't get ${f.name} from Missive`);
+  return { filename: f.name, base64_data: Buffer.from(await r.arrayBuffer()).toString("base64") };
+}
+
+/**
+ * Send a forward. Missive has no forward call, so this is a new email in the same conversation (as in Missive itself)
+ * with the original below the note and its files attached again. sendAt (ms) leaves it scheduled in Missive.
+ */
+export async function sendForward(d: {
+  convId: string; from: string; name?: string | null; to: string[]; cc: string[]; bcc: string[]; subject: string; html: string;
+  files: { filename: string; base64_data: string }[]; sendAt?: number | null;
+}) {
+  if (d.files.length > MAX_FILES) throw new Error(`Missive takes ${MAX_FILES} files at most. Leave some out`);
+  const { org } = await whoAmI();
+  const field = (a: string) => {
+    const address = a.match(/<([^>]+)>/)?.[1]?.trim() ?? a.trim();
+    const name = a.match(/^\s*"?([^"<]+?)"?\s*</)?.[1];
+    return { address, ...(name ? { name } : {}) };
+  };
+  const body = JSON.stringify({
+    drafts: {
+      conversation: d.convId, ...(org ? { organization: org } : {}), subject: d.subject, body: d.html,
+      from_field: { address: d.from, ...(d.name ? { name: d.name } : {}) }, to_fields: d.to.map(field),
+      ...(d.cc.length ? { cc_fields: d.cc.map(field) } : {}), ...(d.bcc.length ? { bcc_fields: d.bcc.map(field) } : {}),
+      ...(d.files.length ? { attachments: d.files } : {}),
+      ...(d.sendAt ? { send_at: Math.round(d.sendAt / 1000) } : { send: true }),
+    },
+  });
+  if (Buffer.byteLength(body) > MAX_REQUEST) throw new Error("The files are too big for Missive to take from here (about 7 MB). Leave one out, or forward it in Missive");
+  await mapi("drafts", { method: "POST", body });
 }
 
 export async function closeConv(loopId: string) { await patch(await convIdOf(loopId), { close: true }); return { ok: true as const }; }

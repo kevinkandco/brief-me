@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { sql, USER_ID } from "./db";
 import { waitingTitle } from "./waiting";
 import { sentQuietly } from "./checkback";
-import { acctFor, addrs, bare, draftsUrl, fullMessage, gmail, putDraft, replyHeaders, sendAsList, sendDraft, short, type Acct } from "./gmail";
+import { acctFor, addrs, bare, draftsUrl, fullMessage, gmail, gmailAccounts, putDraft, replyHeaders, sendAsList, sendDraft, short, type Acct } from "./gmail";
 import { assemble, buildMessage, cleanComposed, forwardBlock, htmlToPlain, quoteBlock, stripActive, type MailFile } from "./mime";
 
 /**
@@ -18,6 +18,8 @@ export type ComposeContext = {
   to: string[]; ccAll: string[]; subject: string;
   quoted: { from: string; date: string | null };
   files: { id: string; name: string; size: number; mime: string }[];
+  /** A Missive conversation: it can only be forwarded from this composer (replies have their own, app/missivepanel.tsx). */
+  via?: "missive";
 } | { ok: false; error: string };
 
 async function loopRow(loopId: string) {
@@ -29,6 +31,7 @@ async function loopRow(loopId: string) {
 /** Everything the composer needs before Kevin types: who it goes to, from which address, with which signature. */
 export async function composeContext(loopId: string): Promise<ComposeContext> {
   const row = await loopRow(loopId);
+  if (row?.dedupe_key?.startsWith("missive:")) return missiveContext(loopId);
   if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "Only email for now" };
   const account = (row.context?.account as string | undefined) ?? null;
   const acct = await acctFor(account);
@@ -40,6 +43,25 @@ export async function composeContext(loopId: string): Promise<ComposeContext> {
     ok: true, from, defaultFrom: def, to: h.toList, ccAll: h.ccList, subject: h.subject,
     quoted: { from: short(q?.from ?? h.toList[0] ?? ""), date: q?.date ?? null },
     files: (q?.files ?? []).filter((f) => !f.inline).map((f) => ({ id: f.id, name: f.name, size: f.size, mime: f.mime })),
+  };
+}
+
+/** Each of Kevin's Missive addresses, with the Gmail signature of the ones Brief Me also reads through Gmail. */
+async function missiveFrom(addresses: string[]) {
+  const accts = await gmailAccounts().catch(() => []);
+  const known = (await Promise.all(accts.map((a) => sendAsList(a.acct).catch(() => [])))).flat();
+  return addresses.map((email) => {
+    const s = known.find((x) => x.email.toLowerCase() === email);
+    return { email, name: s?.name ?? "", signature: s ? stripActive(s.signature) ?? "" : "" };
+  });
+}
+
+async function missiveContext(loopId: string): Promise<ComposeContext> {
+  const s = await (await import("./missive")).forwardSource(loopId);
+  return {
+    ok: true, via: "missive", from: await missiveFrom(s.addresses), defaultFrom: s.defaultFrom, to: [s.from], ccAll: s.others, subject: s.subject,
+    quoted: { from: short(s.from), date: s.date },
+    files: s.files.map(({ id, name, size, mime }) => ({ id, name, size, mime })),
   };
 }
 
@@ -73,6 +95,48 @@ function people(list: string[]) {
 }
 
 const shown = (list: string[]) => list.map(short).join(", ");
+const fwdSubject = (s: string) => (/^fwd?:/i.test(s) ? s : `Fwd: ${s}`);
+
+/** One send per tap, whatever the screen does (the Dec 9 lesson: one tap once sent 18 copies). False: it already went. */
+async function claimSend(loopId: string, parts: unknown[]) {
+  const db = sql();
+  const hash = createHash("sha1").update(JSON.stringify(parts)).digest("hex").slice(0, 16);
+  const [claim] = await db<{ id: string }[]>`
+    update loops set context = coalesce(context, '{}'::jsonb) || ${db.json({ send_claim: hash, send_claim_at: new Date().toISOString() })}
+    where id = ${loopId} and user_id = ${USER_ID}
+      and not (coalesce(context->>'send_claim', '') = ${hash} and (context->>'send_claim_at')::timestamptz > now() - interval '10 minutes')
+    returning id`;
+  return !!claim;
+}
+const dropClaim = (loopId: string) => sql()`update loops set context = context - 'send_claim' - 'send_claim_at' where id = ${loopId} and user_id = ${USER_ID}`.catch(() => null);
+
+/** Forward a Missive conversation's latest email. It goes out through Missive, from one of Kevin's addresses there. */
+async function forwardMissive(loopId: string, row: NonNullable<Awaited<ReturnType<typeof loopRow>>>, inp: SendMailInput) {
+  if (inp.mode !== "forward") return { ok: false, error: "Reply to this one from the Missive reply box" };
+  const to = people(inp.to), cc = people(inp.cc), bcc = people(inp.bcc);
+  if (!to.length) return { ok: false, error: "Add who it goes to" };
+  const body = cleanComposed(inp.html);
+  const at = inp.at && new Date(inp.at).getTime() > Date.now() + 60_000 ? new Date(inp.at).toISOString() : null;
+  const m = await import("./missive");
+  if (!(await claimSend(loopId, ["forward", to, cc, bcc, body, at]))) return { ok: true, to: shown(to), at };
+  try {
+    const s = await m.forwardSource(loopId);
+    const me = (await missiveFrom(s.addresses)).find((x) => x.email === inp.from.toLowerCase());
+    if (!me) throw new Error(`Missive can't send as ${inp.from}`);
+    const files = [
+      ...inp.files.map((f) => ({ filename: f.name, base64_data: f.b64 })),
+      ...(await Promise.all(s.files.filter((f) => inp.keep.includes(f.id)).map(m.forwardFile))),
+    ];
+    const html = assemble(body, me.signature || null, forwardBlock({ from: s.from, date: s.date, subject: s.subject, to: s.to, cc: s.cc, html: s.html, text: s.text }));
+    await m.sendForward({ convId: s.convId, from: me.email, name: me.name, to, cc, bcc, subject: fwdSubject(s.subject), html, files, sendAt: at ? new Date(at).getTime() : null });
+  } catch (e) {
+    await dropClaim(loopId);
+    throw e;
+  }
+  const who = shown(to) + (cc.length ? ` (cc ${shown(cc)})` : "");
+  await settle(loopId, row, "forward", who, !!at, "missive");
+  return { ok: true, to: who, at };
+}
 
 /**
  * Build the email, put it in Gmail drafts in the right thread, then send it now or keep it for Send later.
@@ -81,6 +145,7 @@ const shown = (list: string[]) => list.map(short).join(", ");
 export async function sendMail(loopId: string, inp: SendMailInput): Promise<{ ok: boolean; error?: string; to?: string; at?: string | null; url?: string }> {
   const db = sql();
   const row = await loopRow(loopId);
+  if (row?.dedupe_key?.startsWith("missive:")) return forwardMissive(loopId, row, inp);
   if (!row?.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   const thread = row.dedupe_key.slice(6);
   const account = (row.context?.account as string | undefined) ?? null;
@@ -91,15 +156,8 @@ export async function sendMail(loopId: string, inp: SendMailInput): Promise<{ ok
   if (!body.replace(/<[^>]+>/g, "").trim() && inp.mode !== "forward") return { ok: false, error: "Nothing to send" };
   const at = inp.at && new Date(inp.at).getTime() > Date.now() + 60_000 ? new Date(inp.at).toISOString() : null;
 
-  // One send per tap, whatever the screen does (the Dec 9 lesson: one tap once sent 18 copies).
-  const hash = createHash("sha1").update(JSON.stringify([inp.mode, to, cc, bcc, body, at])).digest("hex").slice(0, 16);
-  const [claim] = await db<{ id: string }[]>`
-    update loops set context = coalesce(context, '{}'::jsonb) || ${db.json({ send_claim: hash, send_claim_at: new Date().toISOString() })}
-    where id = ${loopId} and user_id = ${USER_ID}
-      and not (coalesce(context->>'send_claim', '') = ${hash} and (context->>'send_claim_at')::timestamptz > now() - interval '10 minutes')
-    returning id`;
-  if (!claim) return { ok: true, to: shown(to), at };
-  const unclaim = () => db`update loops set context = context - 'send_claim' - 'send_claim_at' where id = ${loopId} and user_id = ${USER_ID}`.catch(() => null);
+  if (!(await claimSend(loopId, [inp.mode, to, cc, bcc, body, at]))) return { ok: true, to: shown(to), at };
+  const unclaim = () => dropClaim(loopId);
 
   let went = false;
   try {
@@ -124,7 +182,7 @@ export async function sendMail(loopId: string, inp: SendMailInput): Promise<{ ok
     if (files.reduce((n, f) => n + f.data.length, 0) > MAX_BYTES) { await unclaim(); return { ok: false, error: "Files are over Gmail's 25 MB limit" }; }
 
     const subj = h.subject || q.subject;
-    const subject = fwd ? (/^fwd?:/i.test(subj) ? subj : `Fwd: ${subj}`) : /^re:/i.test(subj) ? subj : `Re: ${subj}`;
+    const subject = fwd ? fwdSubject(subj) : /^re:/i.test(subj) ? subj : `Re: ${subj}`;
     const raw = buildMessage({
       from: me.name ? `${me.name} <${me.email}>` : me.email, to, cc, bcc, subject,
       inReplyTo: fwd ? null : h.msgId || null, references: fwd ? null : h.refs || null, html, files,
@@ -160,7 +218,7 @@ export async function sendMail(loopId: string, inp: SendMailInput): Promise<{ ok
 }
 
 /** After a send (or a scheduled one): a reply waits on them; a forward is done. Says what Kevin did, in his name. */
-async function settle(loopId: string, row: { title: string; counterparty: string | null; context: Record<string, unknown> | null }, mode: SendMailInput["mode"], who: string, later: boolean) {
+async function settle(loopId: string, row: { title: string; counterparty: string | null; context: Record<string, unknown> | null }, mode: SendMailInput["mode"], who: string, later: boolean, source: "gmail" | "missive" = "gmail") {
   const db = sql();
   const verb = mode === "forward" ? "Forwarded" : "Replied";
   const note = later ? `You scheduled a ${mode === "forward" ? "forward" : "reply"} to ${who}` : `${verb} to ${who} from Brief Me`;
@@ -174,7 +232,7 @@ async function settle(loopId: string, row: { title: string; counterparty: string
       where id = ${loopId} and user_id = ${USER_ID}`;
     await db`insert into actions (user_id, loop_id, action, via, note, snapshot) values (${USER_ID}, ${loopId}, 'waiting', 'app', ${note}, ${db.json({ title: row.title, sent_to: who })})`.catch(() => null);
   }
-  if (!later) await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`${verb} to ${who}: ${row.title}`}, ${loopId}, 'gmail')`;
+  if (!later) await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`${verb} to ${who}: ${row.title}`}, ${loopId}, ${source})`;
 }
 
 /** Take back a Send later: the item returns as it was, and the email stays in Gmail drafts. */

@@ -1,3 +1,4 @@
+import { allReading } from "@/lib/readkey";
 import Link from "next/link";
 import { Nav } from "../nav";
 import { BlockMenu } from "../blockmenu";
@@ -111,7 +112,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <li key={`b-${h.id}`} className="lr wide held">
           <div className="lr-main">
             <span className="lr-when">{time(new Date(h.start).getTime())}</span>
-            <Link className="lr-t ev-open" href={(() => { const b = q(d.ymd, false); return `${b}${b.includes("?") ? "&" : "?"}blk=${encodeURIComponent(h.id)}`; })()}><span className="lr-text"><b>{h.mode === "focus" ? (h.tasks.length > 1 ? `Focus, ${h.tasks.length} tasks` : `Focus${h.title ? `: ${h.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">starts by itself</span></span></Link>
+            <Link className="lr-t ev-open" href={(() => { const b = q(d.ymd, false); return `${b}${b.includes("?") ? "&" : "?"}blk=${encodeURIComponent(h.id)}`; })()}><span className="lr-text"><b>{h.mode === "focus" && allReading(h.tasks) ? "Reading" : h.mode === "focus" ? (h.tasks.length > 1 ? `Focus, ${h.tasks.length} tasks` : `Focus${h.title ? `: ${h.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">starts by itself</span></span></Link>
             <span className="lr-acts"><UnblockButton id={h.id} /><span className="lr-btn ghost" aria-hidden /></span>
             <span className="lr-pill t-teal">{h.mode === "focus" ? "Auto focus" : "Auto away"}</span>
             <span className="lr-time">{dur(new Date(h.start).getTime(), new Date(h.end).getTime())}</span>
@@ -189,7 +190,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         <li key={`b-${r.held.id}`} className="lr wide held" data-blk={r.held.id}>
           <div className="lr-main">
             {lead}
-            <Link className="lr-t ev-open" href={blkHref(r.held.id)} scroll={false}><span className="lr-text"><b>{r.held.mode === "focus" ? (r.held.tasks.length > 1 ? `Focus, ${r.held.tasks.length} tasks` : `Focus${r.held.title ? `: ${r.held.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">{r.start <= now ? (t.away?.live && t.away.session.mode === r.held.mode ? "on now" : "not on right now") : `${r.held.event_id ? "on your calendar, " : ""}starts by itself`}</span></span></Link>
+            <Link className="lr-t ev-open" href={blkHref(r.held.id)} scroll={false}><span className="lr-text"><b>{r.held.mode === "focus" && allReading(r.held.tasks) ? "Reading" : r.held.mode === "focus" ? (r.held.tasks.length > 1 ? `Focus, ${r.held.tasks.length} tasks` : `Focus${r.held.title ? `: ${r.held.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">{r.start <= now ? (t.away?.live && t.away.session.mode === r.held.mode ? "on now" : "not on right now") : `${r.held.event_id ? "on your calendar, " : ""}starts by itself`}</span></span></Link>
             <span className="lr-acts"><UnblockButton id={r.held.id} /><span className="lr-btn ghost" aria-hidden /></span>
             <span className="lr-pill t-teal">{r.held.mode === "focus" ? "Auto focus" : "Auto away"}</span>
             <span className="lr-time">{dur(r.start, r.end)}</span>

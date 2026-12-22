@@ -3,6 +3,7 @@ import { accessToken } from "./gmail";
 import { forgetCalendar, type EvDetail } from "./calendar";
 import { dayShape, hm, hmFull, type DayShape } from "./day";
 import { focusPicks, type Pick } from "./modes";
+import { allReading } from "./readkey";
 
 /**
  * Blocked time (Paper "Simpler home + left nav", Dec 10). Kevin picks "Block it" on a free stretch and
@@ -58,7 +59,10 @@ function eventsOf(h: { event_id: string | null; acct: string | null }): CalEvent
 }
 const eventUrl = (id: string, cal = "primary") => `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(cal)}/events/${encodeURIComponent(id)}`;
 
-const label = (mode: BlockMode, title: string | null) => (mode === "focus" ? `Focus${title ? `: ${title}` : ""}` : title ? `Away: ${title}` : "Away, off your phone");
+const label = (mode: BlockMode, title: string | null, tasks: { key: string }[] = []) => (mode === "focus" && allReading(tasks) ? "Reading" : mode === "focus" ? `Focus${title ? `: ${title}` : ""}` : title ? `Away: ${title}` : "Away, off your phone");
+
+/** What a block is called: its first task and how many more, or how many newsletters. */
+const titleFor = (tasks: BlockTask[]) => (tasks.length > 1 ? (allReading(tasks) ? `Read ${tasks.length} newsletters` : `${tasks[0].title.slice(0, 120)} +${tasks.length - 1}`) : tasks[0]?.title ?? null);
 
 /** Put a block on the calendar (when allowed) and remember it, so the mode starts on time. */
 export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; title?: string | null; task_key?: string | null; task_url?: string | null; tasks?: BlockTask[] | null }) {
@@ -66,7 +70,7 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
   if (b.end.getTime() < Date.now()) return { ok: false as const, error: "That time has passed" };
   // Several tasks: one block, one calendar event titled after the first ("Focus: bold-vision notes +2").
   const tasks = (b.tasks ?? []).filter((t) => t?.title).slice(0, 12).map((t) => ({ key: String(t.key).slice(0, 200), title: String(t.title).slice(0, 200), url: t.url ?? null, minutes: t.minutes ?? null, source: t.source ?? null }));
-  if (tasks.length > 1) { b = { ...b, title: `${tasks[0].title.slice(0, 120)} +${tasks.length - 1}`, task_key: JSON.stringify(tasks), task_url: tasks[0].url }; }
+  if (tasks.length > 1) { b = { ...b, title: titleFor(tasks), task_key: JSON.stringify(tasks), task_url: tasks[0].url }; }
   else if (tasks.length === 1) { b = { ...b, title: tasks[0].title, task_key: tasks[0].key, task_url: tasks[0].url }; }
   const title = b.title?.trim().slice(0, 140) || null;
   const accts = await calendarWriters();
@@ -78,7 +82,7 @@ export async function holdBlock(b: { mode: BlockMode; start: Date; end: Date; ti
         method: "POST",
         headers: { Authorization: `Bearer ${await accessToken(acct)}`, "Content-Type": "application/json" },
         body: JSON.stringify({
-          summary: label(b.mode, title),
+          summary: label(b.mode, title, tasks),
           description: `Held by Brief Me. ${b.mode === "focus" ? "Focus" : "Away"} turns on at the start and holds pings that can wait. Delete this event to cancel.`,
           start: { dateTime: b.start.toISOString(), timeZone: TZ }, end: { dateTime: b.end.toISOString(), timeZone: TZ },
           transparency: "opaque", reminders: { useDefault: false },
@@ -162,7 +166,9 @@ export async function startDueBlock(now = new Date(), only?: string): Promise<He
   const { startAway } = await import("./away");
   await startAway(due.mode, until);
   // Marked in triage for this focus (Paper Pb1U): it opens on the first of those, unless Settings › Focus puts them after the picks.
-  const nf = due.mode === "focus" ? await import("./nextfocus").then(async (n) => {
+  // A reading block opens its first newsletter; what you marked waits for the next focus.
+  const reading = allReading(due.tasks);
+  const nf = due.mode === "focus" && !reading ? await import("./nextfocus").then(async (n) => {
     const prefs = await n.loadFocusPrefs();
     return prefs.order === "first" ? n.marksFor(await n.marked(), due.start)[0] ?? null : null;
   }).catch(() => null) : null;
@@ -285,6 +291,9 @@ export type DayRow =
   | { kind: "block"; start: number; end: number; held: Held; past: boolean }
   | { kind: "suggest"; start: number; end: number; s: Suggestion; past: false };
 
+/** Calendar events Brief Me made for a block (or Kevin named the same way): the block has its own row. */
+const BLOCK_TITLE = /^(Focus(:|$)|Reading$|Away(,|:))/;
+
 const dayAt = (d: Date, plusDays = 0) => {
   const ymd = new Date(d.getTime() + plusDays * 86_400_000).toLocaleDateString("en-CA", { timeZone: TZ });
   const off = new Date(`${ymd}T12:00:00Z`).toLocaleString("en-US", { timeZone: TZ, timeZoneName: "longOffset" }).match(/GMT([+-]\d{2}:\d{2})/)?.[1] ?? "-08:00";
@@ -322,7 +331,7 @@ export async function calendarDay(now = new Date(), ymd?: string) {
   ]);
   const t = now.getTime();
   const held = plan?.held ?? [];
-  const isHeld = (start: number, title: string) => held.some((h) => Math.abs(new Date(h.start).getTime() - start) < 60_000) || /^(Focus(:|$)|Away(,|:))/.test(title);
+  const isHeld = (start: number, title: string) => held.some((h) => Math.abs(new Date(h.start).getTime() - start) < 60_000) || BLOCK_TITLE.test(title);
   const rows: DayRow[] = [];
   const hidden: { title: string; start: number; every: boolean }[] = [];
   for (const e of evs.events) {
@@ -369,7 +378,7 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
     const mine = held.filter((h) => ymdOf(new Date(h.start).getTime()) === d);
     const meetings = evs.events
       .filter((e) => !e.allDay && e.kind !== "ooo" && e.kind !== "place" && e.end && ymdOf(e.start.getTime()) === d)
-      .filter((e) => !mine.some((h) => Math.abs(new Date(h.start).getTime() - e.start.getTime()) < 60_000) && !/^(Focus(:|$)|Away(,|:))/.test(e.title))
+      .filter((e) => !mine.some((h) => Math.abs(new Date(h.start).getTime() - e.start.getTime()) < 60_000) && !BLOCK_TITLE.test(e.title))
       .filter((e) => markOf(marks, e.title, e.start.getTime())?.how !== "hide")
       .map((e) => ({ start: e.start.getTime(), end: e.end!.getTime(), title: e.title, people: e.people ?? [], past: e.end!.getTime() <= t, location: e.location, detail: e.detail, ...(e.shown ? { free: true } : {}) }))
       .sort((a, b) => a.start - b.start);
@@ -437,7 +446,7 @@ export async function switchBlockMode(id: string) {
   if (await isLive(r)) return { ok: false as const, error: "It's on now. End it and start the other one instead." };
   const mode: BlockMode = r.mode === "focus" ? "away" : "focus";
   await sql()`update blocks set mode = ${mode} where id = ${id}`;
-  await patchEvents(r, { summary: label(mode, mode === "focus" ? r.title : null), extendedProperties: { private: { briefme: "block", briefme_mode: mode } } });
+  await patchEvents(r, { summary: label(mode, mode === "focus" ? r.title : null, tasksOf(r)), extendedProperties: { private: { briefme: "block", briefme_mode: mode } } });
   return { ok: true as const, mode };
 }
 
@@ -447,10 +456,10 @@ export async function setBlockTasks(id: string, keys: string[]) {
   if (!r) return { ok: false as const, error: "That block is gone" };
   const have = tasksOf(r);
   const tasks = keys.map((k) => have.find((t) => t.key === k)).filter((t): t is BlockTask => !!t);
-  const title = tasks.length > 1 ? `${tasks[0].title.slice(0, 120)} +${tasks.length - 1}` : tasks[0]?.title ?? null;
+  const title = titleFor(tasks);
   const task_key = tasks.length > 1 ? JSON.stringify(tasks) : tasks[0]?.key ?? null;
   await sql()`update blocks set title = ${title}, task_key = ${task_key}, task_url = ${tasks[0]?.url ?? null} where id = ${id}`;
-  if (title !== r.title && r.mode === "focus") await patchEvents(r, { summary: label("focus", title) });
+  if (title !== r.title && r.mode === "focus") await patchEvents(r, { summary: label("focus", title, tasks) });
   return { ok: true as const };
 }
 
@@ -461,10 +470,10 @@ export async function addBlockTask(id: string, task: BlockTask) {
   const have = tasksOf(r);
   if (have.some((t) => t.key === task.key || t.title === task.title)) return { ok: true as const };
   const tasks = [...have, task].slice(0, 12);
-  const title = tasks.length > 1 ? `${tasks[0].title.slice(0, 120)} +${tasks.length - 1}` : tasks[0]?.title ?? null;
+  const title = titleFor(tasks);
   const task_key = tasks.length > 1 ? JSON.stringify(tasks) : tasks[0]?.key ?? null;
   await sql()`update blocks set title = ${title}, task_key = ${task_key}, task_url = ${tasks[0]?.url ?? null} where id = ${id}`;
-  if (title !== r.title && r.mode === "focus") await patchEvents(r, { summary: label("focus", title) });
+  if (title !== r.title && r.mode === "focus") await patchEvents(r, { summary: label("focus", title, tasks) });
   return { ok: true as const };
 }
 

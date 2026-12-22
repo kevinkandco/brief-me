@@ -1,10 +1,12 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState, useTransition, type ReactNode } from "react";
 import { EmailFrame, ItemPanel, PanelSection } from "../itempanel";
 import { fyiArchive, fyiContext, fyiLike, fyiMail, fyiNextTime, fyiReview, fyiToBrief } from "../actions";
 import type { Fyi, KeptMail, NextTime, SenderGroup } from "@/lib/fyi";
 import type { Original } from "@/lib/original";
+import { readLater, readNow } from "../readlater";
 import "./fyi.css";
 
 /**
@@ -105,6 +107,8 @@ function MailPanel({ m, nav, onClose, onDone }: {
   const picked = choice ?? current;
   const dirty = picked !== current || note.trim().length > 0;
   const who = short(m.senderName);
+  const router = useRouter();
+  const news = m.provider === "gmail" && !!m.thread && (/newsletter/i.test(m.kind ?? "") || /@([\w-]+\.)*(substack|beehiiv)\.com$/i.test(m.sender));
 
   const save = () => start(async () => {
     if (picked !== current) { const r = await fyiNextTime(m.id, picked); if (!r.ok) return setErr(r.error); }
@@ -123,8 +127,12 @@ function MailPanel({ m, nav, onClose, onDone }: {
       lede={`From ${who} at ${when(m.at)}. ${m.state === "archived" ? "I archived it." : "Still in your inbox."}`}
       label={m.subject ?? "Kept-out email"}
       footer={<>
-        <button type="button" className="btn primary" onClick={save} disabled={pending || !dirty}>Save</button>
-        <button type="button" className="btn" onClick={toBrief} disabled={pending}>Put it in my brief</button>
+        {/* A newsletter is for reading, so that leads; Save shows up once you change something. */}
+        {news && !dirty ? <>
+          <button type="button" className="btn primary" onClick={() => { readLater({ mail: m.id }); onClose(); }}>Read later</button>
+          <button type="button" className="btn" onClick={() => start(async () => { const r = await readNow({ mail: m.id }); if (!r.ok) return setErr(r.error); router.push(`/read/${r.thread}`); })} disabled={pending}>Read now</button>
+        </> : <button type="button" className="btn primary" onClick={save} disabled={pending || !dirty}>Save</button>}
+        <button type="button" className={`btn${news ? " ghost" : ""}`} onClick={toBrief} disabled={pending}>Put it in my brief</button>
         {m.state !== "archived" && m.provider === "gmail" ? <button type="button" className="btn ghost" onClick={archive} disabled={pending}>Archive</button> : null}
         {err ? <span className="hint">{err}</span> : null}
       </>}

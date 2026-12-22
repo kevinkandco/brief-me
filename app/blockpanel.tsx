@@ -10,6 +10,7 @@ import { BlockMenu, type ListFrom, type ListTask } from "./blockmenu";
 import { HandOffMenu, TaskHandLine, TaskHandoff } from "./taskhand";
 import { blockTasksAction, endBlockAction, moveBlockAction, startNow, switchBlockAction, unblock } from "./actions/blocks";
 import { chooseWork } from "./actions";
+import { allReading, isReadKey } from "@/lib/readkey";
 import type { TaskHand } from "@/lib/taskhand";
 
 // Same lookup as lib/taskhand handFor (that file reads the database, so it stays on the server).
@@ -57,6 +58,7 @@ const mins = (a: number, b: number) => Math.round((b - a) / 60_000);
 const tool = (s: string | null) => (s ? s.charAt(0).toUpperCase() + s.slice(1) : null);
 const titleOf = (b: PanelBlock) => {
   if (b.mode === "away") return b.title && !b.tasks.length ? `Away: ${b.title}` : "Away, off your phone";
+  if (allReading(b.tasks)) return b.tasks.length > 1 ? `Reading, ${b.tasks.length} newsletters` : `Reading: ${b.tasks[0].title}`;
   if (b.tasks.length > 1) return `Focus, ${b.tasks.length} tasks`;
   if (b.tasks.length === 1) return `Focus: ${b.tasks[0].title}`;
   return b.title ? `Focus: ${b.title}` : "Focus";
@@ -105,7 +107,7 @@ export function BlockPanel({ b, shared, nav, onClose }: {
   const planned = tasks.reduce((a, t) => a + (t.minutes ?? 0), 0);
   const allTimed = tasks.length > 0 && tasks.every((t) => t.minutes);
   const fits = !allTimed ? null : planned === length ? "fits exactly" : planned < length ? `${len(length - planned)} to spare` : `runs over by ${len(planned - length)}`;
-  const toolName = tool(tasks.find((t) => t.source)?.source ?? null);
+  const toolName = tool(tasks.find((t) => t.source && !isReadKey(t.key))?.source ?? null);
 
   const act = (f: () => Promise<{ ok: boolean; error?: string } | unknown>, after?: () => void) => go(async () => {
     setErr(null);
@@ -143,7 +145,7 @@ export function BlockPanel({ b, shared, nav, onClose }: {
     <div className="pp-footbar bp-foot">
       {running ? (
         <>
-          <Link className="bp-go" href="/">{focus ? "Open Focus" : "Open Away"}</Link>
+          <Link className="bp-go" href="/">{focus ? (allReading(tasks) && tasks.length ? "Open Reading" : "Open Focus") : "Open Away"}</Link>
           <button type="button" className="bp-btn" disabled={pending} onClick={() => move(b.start, b.end + 15 * 60_000)}>+15 min</button>
           <button type="button" className="bp-btn" disabled={pending} onClick={() => go(async () => { await endBlockAction(b.id); })}>End now</button>
         </>
@@ -196,14 +198,14 @@ export function BlockPanel({ b, shared, nav, onClose }: {
                       {running ? (
                         <button type="button" className={`bp-ck${done ? " on" : ""}`} aria-label={done ? `${t.title} is done` : `Mark ${t.title} done`} disabled={done || pending} onClick={() => tick(t)}>{done ? "✓" : ""}</button>
                       ) : <><span className="bp-grip" aria-hidden>⋮⋮</span><span className="bp-n">{i + 1}</span></>}
-                      {t.url ? <a className="bp-tt" href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : <span className="bp-tt">{t.title}</span>}
+                      {isReadKey(t.key) ? <Link className="bp-tt" href={t.url ?? "/read"}>{t.title}</Link> : t.url ? <a className="bp-tt" href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : <span className="bp-tt">{t.title}</span>}
                       {current?.key === t.key ? <span className="bp-now">Now</span> : null}
                       {!running && t.source ? <span className="bp-src">{t.source}</span> : null}
                       {t.minutes ? <span className="bp-min">{len(t.minutes)}</span> : null}
                       {!done ? (
                         <span className="bp-hov">
-                          <ClaudeHand t={t} context={`In your ${hm(b.start)} focus block`} />
-                          <HandOffMenu task={t} variant="dots" context={`In your ${hm(b.start)} focus block`} />
+                          {isReadKey(t.key) ? null : <><ClaudeHand t={t} context={`In your ${hm(b.start)} focus block`} />
+                          <HandOffMenu task={t} variant="dots" context={`In your ${hm(b.start)} focus block`} /></>}
                           {!running ? <button type="button" className="bp-x" aria-label={`Take ${t.title} out of this block`} disabled={pending} onClick={() => saveOrder(order.filter((k) => k !== t.key))}>✕</button> : null}
                         </span>
                       ) : null}
@@ -217,7 +219,7 @@ export function BlockPanel({ b, shared, nav, onClose }: {
           {!running ? (
             <div className="bp-add">
               {shared.tasks.length ? <button type="button" className="bp-link" onClick={() => setAdding(true)}>+ Add from your list</button> : null}
-              {tasks.length ? <span className="bp-hint">On hover: drag · ✦ hand to Claude · ✕ remove</span> : null}
+              {tasks.length ? <span className="bp-hint">{allReading(tasks) ? "On hover: drag · ✕ remove" : "On hover: drag · ✦ hand to Claude · ✕ remove"}</span> : null}
             </div>
           ) : toolName ? <p className="bp-hint">Ticking one off also marks it done in {toolName}.</p> : null}
           {adding ? (

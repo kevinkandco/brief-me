@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { HandoffPanel } from "./handoff";
 import { DelegatePanel } from "./delegate";
 import { ItemPanel, PanelSection, PanelFacts, EmailFrame } from "./itempanel";
+import { readLater } from "./readlater";
 import { MailComposer, deliverMail, type MailSnap, type QueuedMail } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
 import { MissiveConvo, MissiveFoot, ReplyBox as MissiveReply, type MissiveKept } from "./missivepanel";
@@ -714,7 +715,7 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
 }
 
 /** Later, Missive-style: named times from Kevin's defaults, then "in N hours/days", then any date. */
-function LaterMenu({ defaults, onPick, onClose }: { defaults: LaterDefaults; onPick: (iso: string, label: string) => void; onClose: () => void }) {
+function LaterMenu({ defaults, onRead, onPick, onClose }: { defaults: LaterDefaults; onRead?: (() => void) | null; onPick: (iso: string, label: string) => void; onClose: () => void }) {
   const now = new Date();
   const [h, setH] = useState(2);
   const [d, setD] = useState(3);
@@ -726,6 +727,7 @@ function LaterMenu({ defaults, onPick, onClose }: { defaults: LaterDefaults; onP
   const dAt = inDays(d, defaults, now);
   return (
     <div className="tri-pop" ref={ref} role="menu" aria-label="Bring it back" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+      {onRead ? <><button role="menuitem" onClick={onRead}><span>Read later</span><small>goes to Reading</small></button><hr /></> : null}
       {laterOptions(defaults, now).map((o) => (
         <button key={o.key} role="menuitem" onClick={() => go(o.at, o.label.toLowerCase())}><span>{o.label}</span><small>{whenLabel(o.at, now)}</small></button>
       ))}
@@ -1067,6 +1069,19 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     setHanded((h) => [...h.filter((x) => x.id !== it.id), { id: it.id, who, title: it.title, how }]);
     foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "handed" })));
     setToast(msg); setTimeout(() => setToast(null), 3200);
+  };
+  /** Later ▾ › Read later: it moves to Reading and leaves this list. Undo is on the card that confirms it. */
+  const toReading = (it: RowItem) => {
+    if (isLeaving(it.id)) return;
+    setMenu(null); setReplying(null);
+    const back = () => setGone((g) => { const n = { ...g }; delete n[it.id]; return n; });
+    foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "reading" })));
+    setOpen((o) => {
+      if (o !== it.id) return o;
+      const at = items.findIndex((i) => i.id === it.id);
+      return items.find((i, n) => n > at && !gone[i.id])?.id ?? null;
+    });
+    readLater({ loop: it.id }, back);
   };
   /** Next focus (F): held for the next focus, up first. Leaves triage, isn't done. Z or Undo puts it back. */
   const markIt = (it: RowItem) => {
@@ -1425,7 +1440,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               {queue.length > 1 || leftOver.length ? <button className="tri-skip" onClick={skip}>Skip</button> : null}
             </div>
             {menu?.id === cur.id && menu.kind === "reply" ? <ReplyMenu it={cur} onClose={() => setMenu(null)} onReply={(a) => openReply(cur, a)} onForward={() => openForward(cur)} /> : null}
-            {menu?.id === cur.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(cur, "snooze", iso, undefined, label)} /> : null}
+            {menu?.id === cur.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onRead={cur.source === "gmail" ? () => toReading(cur) : null} onClose={() => setMenu(null)} onPick={(iso, label) => act(cur, "snooze", iso, undefined, label)} /> : null}
             {menu?.id === cur.id && menu.kind === "dismiss" ? <DismissMenu it={cur} onClose={() => setMenu(null)} onPick={(a, lesson) => act(cur, a, undefined, lesson)} /> : null}
             {menu?.id === cur.id && menu.kind === "handoff" ? (
               <HandOffMenu it={cur} hint={hint} onClose={() => setMenu(null)}
@@ -1516,7 +1531,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
     const laterPop = (
             <span className="ip-pop">
               <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
-              {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
+              {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onRead={it.source === "gmail" ? () => toReading(it) : null} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
             </span>
     );
     const morePop = (
@@ -1556,7 +1571,7 @@ export function Rows({ items, focus, triage: startTriage, triageable = true, can
               <button type="button" onClick={() => agentDone(it)}>✓ Done</button>
               <span className="ip-pop">
                 <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} onClick={() => toggle(it.id, "later")}>Later ▾</button>
-                {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
+                {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onRead={it.source === "gmail" ? () => toReading(it) : null} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
               </span>
             </AgentReply>
           )}

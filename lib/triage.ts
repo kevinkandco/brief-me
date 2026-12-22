@@ -149,6 +149,8 @@ export async function applyAction(
         title = case when kind = 'they_owe' and context ? 'your_part' then context->>'your_part' else title end,
         kind = case when kind = 'they_owe' and context ? 'your_part' then 'you_owe' else kind end
         where id = ${loopId}`;
+      // Undo right after Wrong call or Not mine takes the rule back too.
+      await db`update lessons set active = false where user_id = ${USER_ID} and loop_id = ${loopId} and source = 'triage' and created_at > now() - interval '10 minutes'`;
       break;
     case "waiting":
       // The ball is in their court now: it moves to "Waiting on others" and stops asking for you.

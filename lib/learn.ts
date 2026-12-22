@@ -12,6 +12,7 @@ export type Learned = { id: string; rule: string; kind: string; source: string; 
 /** Where a rule came from, in Kevin's words. */
 const FROM: Record<string, string> = {
   triage: "From triage",
+  kept_out: "From something I kept out",
   handoff: "From a Claude hand-off",
   check: "From a quick check",
   pattern: "From triage, a pattern",

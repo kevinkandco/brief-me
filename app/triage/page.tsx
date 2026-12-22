@@ -9,29 +9,14 @@ import { fmtTime } from "@/lib/away";
 import { sql, USER_ID } from "@/lib/db";
 import { ago, loadToday, plural } from "@/lib/today";
 import { focusRank } from "@/lib/focus";
-import { getProfile } from "@/lib/db";
-import { closeCallsToReview } from "@/lib/fyi";
-import { CloseCalls } from "../brief/fyi";
+import { asks as loadAsks } from "@/lib/calls";
 import { nextFocusInfo, loadFocusPrefs } from "@/lib/nextfocus";
 
 export const dynamic = "force-dynamic";
 
 /** Triage: always one by one. Decide each thing once, then What next leads into focus or away. The list of what needs you lives on home and in the brief. */
-export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string; only?: string; close?: string }> }) {
-  const { item, only, close } = await searchParams;
-  // End-of-triage offer: the close calls I kept out, one at a time (Paper Pa12, E).
-  if (close !== undefined) {
-    const [profile, mails] = await Promise.all([getProfile(), closeCallsToReview(null)]);
-    return (
-      <main className="shell">
-        <Nav on="today" profile={profile} crumb={[{ label: "Triage" }]} />
-        <div className="b-eyebrow">Close calls</div>
-        <h1 className="h-page">{mails.length ? `${plural(mails.length, "email")} I almost brought you` : "No close calls to check"}</h1>
-        <p className="sub">Each one scored 40 to 59. 60 reaches your brief. <Link className="teach" href="/learn#how">Each choice teaches me ›</Link></p>
-        <div style={{ marginTop: 18 }}><CloseCalls mails={mails} /></div>
-      </main>
-    );
-  }
+export default async function Triage({ searchParams }: { searchParams: Promise<{ item?: string; one?: string; only?: string }> }) {
+  const { item, only } = await searchParams;
   const t = await loadToday();
   const { profile, rowCalls, away } = t;
   // Opened from a Slipping or Coming up row in the brief: that item leads, then the usual queue.
@@ -48,7 +33,11 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
   const intr: InterruptEv | null = ev ? { id: ev.id, type: ev.type, summary: ev.summary, reason: ev.reason, when: ago(ev.created_at), grade: ev.grade } : null;
   const live = away?.live ? away.session : null;
   const canSend = !!(await gmailConnected().catch(() => null));
-  const [nfi, fprefs] = await Promise.all([nextFocusInfo().catch(() => null), loadFocusPrefs().catch(() => null)]);
+  // A few emails I wasn't sure about, asked after everything that needs you.
+  const [nfi, fprefs, asks] = await Promise.all([
+    nextFocusInfo().catch(() => null), loadFocusPrefs().catch(() => null),
+    queue.length && !urgentOnly ? loadAsks().catch((e) => { console.error("asks", (e as Error).message); return []; }) : [],
+  ]);
   const nf = nfi ? { ...nfi, files: !!fprefs?.task_tool } : null;
   return (
     <main className="shell">
@@ -62,7 +51,7 @@ export default async function Triage({ searchParams }: { searchParams: Promise<{
 
       <div style={{ marginTop: 18 }}>
         {/* Always mounted: the page refreshes itself during triage, and an empty queue must not wipe the end card. */}
-        {<Rows keepMounted items={queue} focus={item} triage={queue.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} nf={nf} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />}
+        {<Rows keepMounted items={queue} focus={item} asks={asks} triage={queue.length + asks.length > 1} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} nf={nf} end={live ? null : <WhatNext rest={urgentOnly ? items.length - queue.length : 0} prep={t.upNext ? { id: t.upNext.id, title: t.upNext.title } : null} />} />}
         <Calls calls={rowCalls} />
       </div>
 

@@ -51,6 +51,8 @@ export type RowItem = {
   badge?: "new" | "updated" | "rolled"; note?: string;
   /** What changed on this item since the last brief, in one line ("Sarah added revised numbers"). */
   change?: string | null;
+  /** Why it's back in triage, after "Back:" (lib/backline.ts). Null when it's new or the reason isn't known. */
+  back?: string | null;
   /** Days open, for "Rolled over 3d". */
   days?: number;
   /** How many connected sources arrived since the last brief. */
@@ -68,7 +70,7 @@ export type RowItem = {
     meeting?: { title?: string; start?: string; minutes?: number; attendees?: number; why?: string; prep?: string; url?: string };
     /** A sign-in code or link (lib/realtime.ts fileOtp): when it stops working. */
     otp?: boolean; expires_at?: string;
-    change?: string; change_at?: string; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; session_reply_error?: string; slack_post?: string; slack_post_error?: string; slack_permalink?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise" | "knock_on" | "quiet" | "drift" | "said";
+    change?: string; change_at?: string; claude_question?: boolean; did?: string; decided?: string; needs?: string; next?: string; last_active?: string; topic?: string; draft_save?: string; draft_request?: string; comment_post?: string; comment_post_error?: string; session_reply?: string; session_reply_error?: string; slack_post?: string; slack_post_error?: string; slack_permalink?: string; comment?: string; comment_on?: string; page_url?: string; ahead?: "meeting" | "conflict" | "promise" | "knock_on" | "quiet" | "drift" | "said";
     /** Looking around corners: what Brief Me inferred, and from what. */
     inferred?: { corner?: string; evidence?: string; norm_days?: number; silent_days?: number; rolled_days?: number; because?: string };
     /** Something Kevin said (widget, Claude, the Ask box, email to himself), and where Brief Me filed it. */
@@ -1582,9 +1584,10 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             </div>
           </div>
         ) : cur ? (
-          <><div className={`tri-card${dock ? " docked" : ""}`} key={cur.id}>
+          <><div className={`tri-card${dock ? " docked" : ""}${cur.back ? " is-back" : ""}`} key={cur.id}>
             <div className="prov">{prov(cur)}</div>
             <h2>{cur.title}</h2>
+            {cur.back ? <p className="tri-back"><b>Back:</b> {cur.back}</p> : null}
             <span className={`when ${cur.wait || cur.urgency === "now" || cur.due ? "now" : ""}`}>{when(cur)}</span>
             {cur.wait ? <p>{cur.wait.stuck ? stuckLine(cur.wait) : [`${quietWords(cur.wait.quietDays)}.`, cur.wait.sentLine, cur.wait.deadline ? cur.wait.why : null].filter(Boolean).join(" ")}</p>
             : cur.context && (cur.context.did || cur.context.needs) ? (
@@ -1596,8 +1599,8 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
               </dl>
             ) : (
               <>
-                <Quote it={cur} />{cur.summary ? <p>{cur.summary}</p> : null}
-                <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />
+                <Quote it={cur} />{cur.summary ? <p className="sum">{cur.summary}</p> : null}
+                {cur.back ? null : <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />}
               </>
             )}
             <PanelEmail it={cur} plain={!!dock} />

@@ -356,9 +356,11 @@ export async function sendDelegate(id: string): Promise<{ ok: true; to: string; 
   const now = new Date();
   await db`update people_handoffs set state = 'sent', sent_at = ${now}, thread_ref = ${ref.thread}, message_ref = ${ref.message}, error = null, checked_at = ${now} where id = ${id}`;
   const ctx: HandoffCtx = { id, to: d.person_name, channel: d.channel, state: "sent", signal: null, signal_at: null, question: null, answers: null, quiet_at: d.quiet_at ? new Date(d.quiet_at).toISOString() : null, sent_at: now.toISOString() };
+  // While it's with them, counterparty is them. from_was keeps who it came from, for takeBack and handoffHints.
+  const fromWas = loop.context && "from_was" in loop.context ? loop.context.from_was : loop.counterparty;
   await db`update loops set kind = 'they_owe', status = 'waiting', snooze_until = null, last_seen_at = now(),
     title = ${d.waiting_title ?? `Waiting on ${first(d.person_name)}: ${loop.title}`}, counterparty = ${d.person_name},
-    context = coalesce(context, '{}'::jsonb) || ${db.json({ your_part: loop.title, handoff: ctx, change: `You handed it to ${first(d.person_name)}`, change_at: now.toISOString() } as never)}
+    context = coalesce(context, '{}'::jsonb) || ${db.json({ your_part: loop.title, from_was: fromWas ?? null, handoff: ctx, change: `You handed it to ${first(d.person_name)}`, change_at: now.toISOString() } as never)}
     where id = ${loop.id} and user_id = ${USER_ID}`;
   await db`insert into events (user_id, loop_id, type, payload) values (${USER_ID}, ${loop.id}, 'handoff:sent', ${db.json({ id, to: d.person_name, channel: d.channel } as never)})`.catch(() => null);
   return { ok: true, to: first(d.person_name), channel: d.channel };
@@ -400,6 +402,15 @@ export async function waitLonger(id: string, until?: string) {
   return { ok: true as const };
 }
 
+/**
+ * Who a handed-off item came from, before counterparty became the person it was handed to. Items handed off before
+ * from_was existed fall back to the sender of the email itself (something Kevin typed came from nobody). Reads the loops row in scope.
+ */
+const cameFrom = (db: ReturnType<typeof sql>) => db`case when loops.context ? 'from_was' then loops.context->>'from_was'
+  else coalesce((select coalesce(nullif(s.sender_name, ''), s.sender) from seen_messages s
+    where s.user_id = loops.user_id and s.loop_id = loops.id order by s.created_at limit 1),
+    case when loops.source = 'capture' then null else loops.counterparty end) end`;
+
 /** Take it back: the item is Kevin's again, as it was. */
 export async function takeBack(id: string) {
   const db = sql();
@@ -407,7 +418,8 @@ export async function takeBack(id: string) {
   if (!d) return { ok: false as const };
   await db`update people_handoffs set state = 'taken_back', closed_at = now() where id = ${id}`;
   if (d.loop_id) await db`update loops set kind = 'you_owe', status = 'open', snooze_until = null, last_seen_at = now(),
-    title = coalesce(context->>'your_part', title), context = (coalesce(context, '{}'::jsonb) - 'handoff') || ${db.json({ change: `You took it back from ${first(d.person_name)}`, change_at: new Date().toISOString() } as never)}
+    counterparty = ${cameFrom(db)},
+    title = coalesce(context->>'your_part', title), context = (coalesce(context, '{}'::jsonb) - 'handoff' - 'from_was') || ${db.json({ change: `You took it back from ${first(d.person_name)}`, change_at: new Date().toISOString() } as never)}
     where id = ${d.loop_id} and user_id = ${USER_ID}`;
   return { ok: true as const };
 }
@@ -633,7 +645,7 @@ export async function delegateThreads(): Promise<Set<string>> {
 
 /**
  * Who Kevin handed things like this to before, for the triage Hand off menu (Paper "Hand off from triage (Dec 15)").
- * Plain history, no model call: the same sender (loops.counterparty) went to the same person at least once.
+ * Plain history, no model call: the same sender (cameFrom, since counterparty is the person once it's handed off) went to the same person at least once.
  * "You handed Kathleen the last 2 from City Light."
  */
 export type HandoffHint = { person: Person; n: number; from: string };
@@ -642,11 +654,13 @@ export async function handoffHints(loopIds: string[]): Promise<Record<string, Ha
   if (!ids.length) return {};
   const db = sql();
   const rows = await db<{ id: string; from: string; person_name: string; person_email: string | null; missive_user_id: string | null; n: number }[]>`
-    with cur as (select id, counterparty from loops where user_id = ${USER_ID} and id = any(${ids}::uuid[]) and coalesce(counterparty, '') <> '')
+    with cur as (select id, counterparty from loops where user_id = ${USER_ID} and id = any(${ids}::uuid[]) and coalesce(counterparty, '') <> ''),
+    handed as (select id, ${cameFrom(db)} as sender from loops where user_id = ${USER_ID}
+      and id in (select loop_id from people_handoffs where user_id = ${USER_ID} and loop_id is not null))
     select cur.id, cur.counterparty as "from", h.person_name, max(h.person_email) as person_email, max(h.missive_user_id) as missive_user_id, count(*)::int as n,
       max(h.sent_at) as last
     from cur
-    join loops l on l.user_id = ${USER_ID} and lower(l.counterparty) = lower(cur.counterparty) and l.id <> cur.id
+    join handed l on lower(l.sender) = lower(cur.counterparty) and l.id <> cur.id
     join people_handoffs h on h.loop_id = l.id and h.user_id = ${USER_ID} and h.person_name is not null
       and h.state not in ('draft', 'cancelled', 'taken_back')
     group by cur.id, cur.counterparty, h.person_name

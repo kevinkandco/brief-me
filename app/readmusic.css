@@ -13,12 +13,31 @@
 html[data-theme=dark] .rdm-pop{background:#1C1E21;box-shadow:0 12px 40px rgba(0,0,0,.45)}
 .rd-tr .rdm-pop .mp{margin:0}
 .rdm-pop .mp-list{max-height:min(360px,calc(100vh - 220px))}
+/* Triage's bar (Paper Pa25): the same line beside Exit. */
+.tri-r{display:inline-flex;align-items:center;gap:20px;min-width:0}
+.tri-top{gap:12px}
+.tri-top>.prov{white-space:nowrap}
+.tri-top .rdm{min-width:0}
+.tri-top .rdm-n,.tri-top .rdm-p{all:unset;box-sizing:border-box;cursor:pointer}
+.tri-top .rdm-n{display:inline-flex;align-items:center;gap:7px;min-width:0;max-width:230px;font-size:13px;line-height:18px;color:var(--sub)}
+.tri-top .rdm-n:hover{color:var(--ink)}
+.tri-top .rdm-p{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--ink);background:var(--mint2);border:1px solid var(--line2)}
+.tri-top .rdm-p:hover{border-color:var(--mute)}
+.tri-top .rdm-p:disabled{opacity:.6}
+.tri-top .rdm-n:focus-visible,.tri-top .rdm-p:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+.tri-top .rdm-pop{z-index:5;right:-46px;top:46px}
+.tri-top .rdm-pop .mp{margin:0}
+.tri-top .rdm-pop .mp-list{gap:0;margin:0}
+.tri-top .rdm-pop .mp-row{padding:6px;font-size:15px}
 /* The reader's bar flattens its buttons; the picker's rows keep their own shape. */
 .rd-tr .rdm-pop .mp-row{padding:6px;font-size:15px}
 .rd-tr .rdm-pop .mp-none{padding:8px 6px 2px;font-size:14px}
 .rd-tr .rdm-pop .mp-x{font-size:18px;padding:0 2px}
 .rd-menu .rdm-i{display:none}
 @media (max-width:760px){
+  .tri-r{gap:16px}
+  .tri-top .rdm-p{width:32px;height:32px}
+  .tri-top .rdm-pop{left:12px;right:12px;top:calc(72px + env(safe-area-inset-top))}
   .rd-tr .rdm-n{display:none}
   .rd-tr .rdm-p{width:32px;height:32px}
   .rd-tr{flex:none;gap:12px}

@@ -829,7 +829,7 @@ export async function musicPick(mode: string, choice: unknown) {
 
 /** Pick from Settings: just saves the default (null = no music). */
 export async function musicSet(which: string, choice: unknown) {
-  if (which !== "focus" && which !== "away" && which !== "reading") return;
+  if (which !== "focus" && which !== "away" && which !== "reading" && which !== "triage") return;
   const { cleanChoice, setDefault } = await import("@/lib/spotify");
   await setDefault(which, choice ? cleanChoice(choice) : null);
   revalidatePath("/settings");

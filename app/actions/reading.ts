@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { plainError } from "@/lib/plainerror";
 import * as reading from "@/lib/reading";
-import type { ReadRef } from "@/lib/reading";
+import type { ReadRef, WasRead } from "@/lib/reading";
 
 /** Reading (newsletters): what the page, the reader and Read later do. The work is in lib/reading.ts. */
 
@@ -32,6 +32,19 @@ export async function undoReadLater(thread: string, loop?: string | null) {
 }
 export async function readStateAction(thread: string, state: "new" | "next" | "hidden") {
   return run(async () => { if (state === "next") await reading.addToReading({ thread: good(thread) }); else await reading.setReadState(good(thread), state); return {}; });
+}
+/** The circle on a row: read here and in Gmail. The list keeps the row until it settles, so this doesn't refresh the page. */
+export async function markReadAction(thread: string) {
+  return run(() => reading.markRead(good(thread)), false);
+}
+export async function undoMarkReadAction(thread: string, was: WasRead) {
+  return run(() => {
+    const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    return reading.undoMarkRead(good(thread), {
+      state: was.state === "next" ? "next" : "new", by: was.by === "you" || was.by === "always" ? was.by : null,
+      position: n(was.position), progress: n(was.progress), unread: (Array.isArray(was.unread) ? was.unread : []).filter(reading.validThread).slice(0, 50),
+    });
+  }, false);
 }
 export async function alwaysAction(sender: string, name: string, account: string | null, on: boolean) {
   return run(async () => { if (!/^\S+@\S+$/.test(sender)) throw new Error("No sender on this one"); await reading.setAlways({ sender, name, account }, on); return {}; });

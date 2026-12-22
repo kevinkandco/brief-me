@@ -403,6 +403,21 @@ export async function unarchiveThread(threadId: string, account?: string | null)
   await gmail(acct, `threads/${threadId}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: ["INBOX"], removeLabelIds: [label] }) });
 }
 
+/** Mark a thread read. Comes back with the messages that were unread, so Undo only changes those. */
+export async function markThreadRead(threadId: string, account?: string | null): Promise<string[]> {
+  const acct = await acctFor(account);
+  const t = await gmail<{ messages?: { id: string; labelIds?: string[] }[] }>(acct, `threads/${encodeURIComponent(threadId)}?format=minimal`);
+  const ids = (t.messages ?? []).filter((m) => m.labelIds?.includes("UNREAD")).map((m) => m.id);
+  if (ids.length) await gmail(acct, `threads/${encodeURIComponent(threadId)}/modify`, { method: "POST", body: JSON.stringify({ removeLabelIds: ["UNREAD"] }) });
+  return ids;
+}
+
+/** Undo of markThreadRead. */
+export async function markMessagesUnread(ids: string[], account?: string | null) {
+  const acct = await acctFor(account);
+  await Promise.all(ids.map((id) => gmail(acct, `messages/${encodeURIComponent(id)}/modify`, { method: "POST", body: JSON.stringify({ addLabelIds: ["UNREAD"] }) })));
+}
+
 /** A Gmail search link that shows everything Brief Me cleared in an account. */
 export const clearedSearchUrl = (email?: string | null) =>
   `https://mail.google.com/mail/${email ? `?authuser=${encodeURIComponent(email)}` : "u/0/"}#search/${encodeURIComponent('label:"brief-me-cleared"')}`;

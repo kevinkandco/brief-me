@@ -1,5 +1,6 @@
+import { after } from "next/server";
 import { sql, USER_ID, activeMode, getProfile } from "./db";
-import { acctFor, gmail, gmailAccounts, threadUrl } from "./gmail";
+import { acctFor, gmail, gmailAccounts, markMessagesUnread, markThreadRead, threadUrl } from "./gmail";
 import { extractArticle, type Article } from "./article";
 import { partsOf, textToHtml } from "./mime";
 import { safeHtml } from "./original";
@@ -324,12 +325,38 @@ export async function setReadState(thread: string, state: "new" | "next" | "hidd
 
 export async function finishRead(thread: string, done: boolean) {
   const db = sql();
-  if (done) await db`update reading set state = 'done', done_at = now(), progress = 1 where user_id = ${USER_ID} and thread_id = ${thread}`;
-  else {
+  if (done) {
+    const [r] = await db<{ account: string | null }[]>`update reading set state = 'done', done_at = now(), progress = 1 where user_id = ${USER_ID} and thread_id = ${thread} returning account`;
+    // Read here is read in Gmail too. After the answer, so the next one opens right away.
+    if (r) after(() => markThreadRead(thread, r.account).catch((e) => console.error("reading gmail", (e as Error).message)));
+  } else {
     // Keep for later: it stays picked, behind the others.
     const [last] = await db<{ p: number | null }[]>`select max(position) as p from reading where user_id = ${USER_ID} and state = 'next'`;
     await db`update reading set state = 'next', added_by = coalesce(added_by, 'you'), position = ${(last?.p ?? 0) + 1} where user_id = ${USER_ID} and thread_id = ${thread}`;
   }
+}
+
+/** What a newsletter was before it was marked read from a list, so Undo puts it back exactly there. */
+export type WasRead = { state: "new" | "next"; by: ReadItem["by"]; position: number | null; progress: number | null; unread: string[] };
+/** The circle on a row: read, without opening it. Gmail follows; when it can't, it's still read here. */
+export async function markRead(thread: string): Promise<{ was: WasRead; gmail: boolean }> {
+  const db = sql();
+  const [r] = await db<Row[]>`select ${db.unsafe(COLS)} from reading where user_id = ${USER_ID} and thread_id = ${thread}`;
+  if (!r) throw new Error("That one is gone");
+  await db`update reading set state = 'done', done_at = now(), progress = 1 where user_id = ${USER_ID} and thread_id = ${thread}`;
+  const s = await sitting();
+  if (s.tasks.some((t) => t.key === READ + thread)) await (await import("./modes")).workingAlsoDone(READ + thread, null);
+  const unread = await markThreadRead(thread, r.account).catch((e) => { console.error("reading gmail", (e as Error).message); return null; });
+  return { was: { state: r.state === "next" ? "next" : "new", by: r.added_by, position: r.position, progress: r.progress, unread: unread ?? [] }, gmail: !!unread };
+}
+export async function undoMarkRead(thread: string, was: WasRead): Promise<{ gmail: boolean }> {
+  const [r] = await sql()<{ account: string | null }[]>`
+    update reading set state = ${was.state}, added_by = ${was.by}, position = ${was.position}, progress = ${was.progress}, done_at = null
+    where user_id = ${USER_ID} and thread_id = ${thread} returning account`;
+  if (!r) throw new Error("That one is gone");
+  await (await import("./modes")).workingUndo(READ + thread, null);
+  const gmail = await markMessagesUnread(was.unread, r.account).then(() => true).catch((e) => { console.error("reading gmail", (e as Error).message); return false; });
+  return { gmail };
 }
 
 export async function saveProgress(thread: string, p: number) {
@@ -360,7 +387,10 @@ export async function sitting(): Promise<Sitting> {
   const all: PickedTask[] = [...(block?.tasks ?? [])];
   for (const t of w?.picked ?? []) if (!all.some((x) => x.key === t.key)) all.push(t);
   if (w?.key && isReadKey(w.key) && !all.some((x) => x.key === w.key)) all.push({ key: w.key, title: w.title, url: w.url ?? null, minutes: null, source: w.source ?? null });
-  const done = w?.done ?? [];
+  // Marked read from a list before its block came up: it's done here too.
+  const reads = all.filter((t) => isReadKey(t.key)).map((t) => threadOfKey(t.key));
+  const read = reads.length ? await sql()<{ thread_id: string }[]>`select thread_id from reading where user_id = ${USER_ID} and state = 'done' and thread_id = any(${reads})`.catch(() => []) : [];
+  const done = [...new Set([...(w?.done ?? []), ...read.map((r) => READ + r.thread_id)])];
   const left = (t: PickedTask) => !done.includes(t.key) && !done.includes(t.title);
   return { live: true, until: s.planned_until ? new Date(s.planned_until).toISOString() : null, block: block?.id ?? null, tasks: all.filter((t) => isReadKey(t.key)), done, others: all.filter((t) => !isReadKey(t.key) && left(t)).length };
 }

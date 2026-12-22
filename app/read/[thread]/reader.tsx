@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { memo, useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { keepFocus, noteAction, setMode } from "../../actions";
 import { alwaysAction, forwardReadAction, moveOnAction, progressAction, readingOnAction, readStateAction } from "../../actions/reading";
 import { EmailFrame, ItemPanel } from "../../itempanel";
@@ -23,6 +23,15 @@ const LOOK = "bm_reader";
 export type Aside = { mode: string; until: string | null; untilLabel: string | null; task: string | null };
 const NAME: Record<string, string> = { focus: "Focus", away: "Away", vacation: "Vacation" };
 const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m} min`);
+
+/**
+ * The writing itself. Rebuilt from the email by lib/article.ts: only plain text tags, every value escaped, no scripts or styles.
+ * Memoized because React rewrites innerHTML on every render, even when it's the same: the reader's clock ticks
+ * every 15 seconds, and each tick threw the article away and loaded its pictures again, which showed as a flicker.
+ */
+const Body = memo(function Body({ html }: { html: string }) {
+  return <div className="rd-body" dangerouslySetInnerHTML={{ __html: html }} />;
+});
 
 export function Reader({ thread, title, from, sender, at, url, article, original, webUrl, progress, tasks, more, always, live, until, inBlock, others, aside }: {
   thread: string; title: string; from: string; sender: string; at: string; url: string | null;
@@ -190,8 +199,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
             <h1>{title}</h1>
             <div className="rd-by">{article ? `${article.minutes} min read` : original ? "As it was sent. This one doesn't read well as plain text." : ""}</div>
             {full ? (original ? <EmailFrame html={original} /> : <p className="rd-fail">I couldn&apos;t open this one here.{url ? <> <a href={url} target="_blank" rel="noreferrer">Open it in Gmail</a>.</> : null}</p>)
-              // Rebuilt from the email by lib/article.ts: only plain text tags, every value escaped, no scripts or styles.
-              : <div className="rd-body" dangerouslySetInnerHTML={{ __html: article!.html }} />}
+              : <Body html={article!.html} />}
           </article>
           <footer className="rd-foot">
             <div className="rd-links">

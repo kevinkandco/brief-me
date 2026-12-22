@@ -1,0 +1,30 @@
+/* Music in the reader (Dec 22): quiet, beside Aa. */
+.rdm{position:relative;display:inline-flex;align-items:center;gap:8px}
+.rd-tr .rdm-n{display:inline-flex;align-items:center;gap:7px;color:var(--sub);max-width:230px}
+.rd-tr .rdm-n:hover{color:var(--ink);background:transparent}
+.rdm-n span,.rdm-i span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rdm-n i{font-style:normal;color:var(--mute);line-height:10px;margin-top:-5px}
+.rdm svg,.rdm-i svg{flex:none}
+.rdm.on .rdm-n .mu-ic,.rdm-i.on .mu-ic{color:var(--as,var(--green))}
+.rd-tr .rdm-p{width:26px;height:26px;padding:0;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex:none;color:var(--ink);background:var(--mint2);border:1px solid var(--line2)}
+.rd-tr .rdm-p:hover{border-color:var(--mute)}
+.rd-tr .rdm-p:disabled{opacity:.6}
+.rdm-pop{position:absolute;right:-60px;top:36px;width:360px;padding:10px;border:1px solid var(--line2);border-radius:18px;background:var(--card);box-shadow:0 12px 40px rgba(0,0,0,.2);color:var(--ink);text-align:left}
+html[data-theme=dark] .rdm-pop{background:#1C1E21;box-shadow:0 12px 40px rgba(0,0,0,.45)}
+.rd-tr .rdm-pop .mp{margin:0}
+.rdm-pop .mp-list{max-height:min(360px,calc(100vh - 220px))}
+/* The reader's bar flattens its buttons; the picker's rows keep their own shape. */
+.rd-tr .rdm-pop .mp-row{padding:6px;font-size:15px}
+.rd-tr .rdm-pop .mp-none{padding:8px 6px 2px;font-size:14px}
+.rd-tr .rdm-pop .mp-x{font-size:18px;padding:0 2px}
+.rd-menu .rdm-i{display:none}
+@media (max-width:760px){
+  .rd-tr .rdm-n{display:none}
+  .rd-tr .rdm-p{width:32px;height:32px}
+  .rd-tr{flex:none;gap:12px}
+  .rd-where{min-width:0;overflow:hidden;letter-spacing:.03em;text-overflow:ellipsis;display:block}
+  .rd-menu .rdm-i{display:flex;gap:10px;border-top:1px solid var(--line2);border-radius:0 0 8px 8px;margin-top:4px;padding-top:12px;color:var(--ink)}
+  .rdm-i span{flex:1;text-align:left}
+  .rdm-i i{font-style:normal;color:var(--mute)}
+  .rdm-pop{position:fixed;left:12px;right:12px;top:calc(56px + env(safe-area-inset-top));width:auto}
+}

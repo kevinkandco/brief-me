@@ -59,20 +59,22 @@ export async function setAlways(a: { sender: string; name: string; account: stri
   if (on) {
     // The newest issue that's already here comes along; older ones stay where they are.
     await db`update reading set state = 'next', added_by = 'always' where id = (
-      select id from reading where user_id = ${USER_ID} and sender = ${sender} and state in ('new', 'next') order by received_at desc limit 1) and state = 'new'`;
+      select id from reading where user_id = ${USER_ID} and sender = ${sender} and state in ('new', 'next') and received_at > now() - interval '7 days' order by received_at desc limit 1) and state = 'new'`;
   }
 }
 
 // ---- Which mail is a newsletter ---------------------------------------------------------------------------
 
-const PLATFORM = /@([\w-]+\.)*(substack\.com|beehiiv\.com|ghost\.io|buttondown\.(email|com)|kit\.com|convertkit\.com|every\.to)$/i;
+export const PLATFORM = /@([\w-]+\.)*(substack\.com|beehiiv\.com|ghost\.io|buttondown\.(email|com)|kit\.com|convertkit\.com|every\.to)$/i;
 // Bulk mail that isn't something to sit and read: automated senders, jobs, listings, shops, accounts.
 const ROBOT = /^([\w.+-]*no-?reply|do-?not-?reply|notifications?|notify|alerts?|jobs?|jobalerts?|careers|billing|invoices?|receipts?|orders?|support|accounts?|service|security|updates-noreply|calendar|events?|reservations?)([+._-].*)?@/i;
 const NOT_READING = /\b(job alerts?|new jobs?|jobs? for you|is hiring|open roles?|new listings?|price (drop|cut)|homes? for you|job listings?|opening at|remote jobs|for sale|recommendations for you|deal alert|\d+% off|sale ends|free shipping|your (order|receipt|invoice|statement|trip|booking|subscription)|payment|webinar|verify|password|release notes|changelog|product updates?|cloud updates)\b/i;
+/** A reply, a receipt, a sale: mail from a newsletter's address that isn't an issue. */
+export const notAnIssue = (subject: string | null, name?: string | null) => /^\s*(re|fwd?):/i.test(subject ?? "") || NOT_READING.test(`${name ?? ""} ${subject ?? ""}`);
 export function looksLikeReading(m: { sender: string; name?: string | null; subject?: string | null; knownNewsletter?: boolean }) {
   if (ROBOT.test(m.sender) && !/@.*\bsubstack\.com$/i.test(m.sender)) return false;
   if (/^no-?reply@substack\.com$/i.test(m.sender)) return false;
-  if (/^\s*(re|fwd?):/i.test(m.subject ?? "") || NOT_READING.test(`${m.name ?? ""} ${m.subject ?? ""}`)) return false;
+  if (notAnIssue(m.subject ?? null, m.name)) return false;
   return PLATFORM.test(m.sender) || !!m.knownNewsletter;
 }
 /** Less writing than this is an announcement, not an issue. */
@@ -80,8 +82,8 @@ const MIN_WORDS = 200;
 
 // ---- Reading the mail itself --------------------------------------------------------------------------------
 
-type GMsg = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: { headers?: { name: string; value: string }[] } };
-const hdr = (m: GMsg, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? null;
+export type GMsg = { id: string; threadId: string; labelIds?: string[]; internalDate?: string; payload?: { headers?: { name: string; value: string }[] } };
+export const hdr = (m: GMsg, n: string) => m.payload?.headers?.find((h) => h.name.toLowerCase() === n)?.value ?? null;
 
 export type Loaded = Article & { original: string | null; from: string | null; sender: string | null; subject: string | null; at: string | null; msgId: string | null };
 /** One issue, as clean text to read, plus the email as sent for "See the original". Nothing changes in Gmail. */
@@ -98,12 +100,12 @@ export async function loadArticle(thread: string, account: string | null, msgId?
   const a = extractArticle(html, { subject: subject ?? hint?.subject, sender: name ?? hint?.from });
   return { ...a, original: safeHtml(html), from: name, sender: from ? bare(from) : null, subject, at: m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null, msgId: m.id };
 }
-const bare = (from: string) => (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
+export const bare = (from: string) => (from.match(/<([^>]+)>/)?.[1] ?? from).trim().toLowerCase();
 
 // ---- Keeping the list current ---------------------------------------------------------------------------------
 
 type New = { thread: string; msgId: string | null; account: string | null; sender: string; name: string | null; subject: string | null; url: string | null; at: Date };
-async function put(n: New, state: "new" | "next", by: "you" | "always" | null) {
+export async function put(n: New, state: "new" | "next", by: "you" | "always" | null) {
   await sql()`
     insert into reading (user_id, thread_id, msg_id, account, sender, sender_name, subject, source_url, received_at, state, added_by)
     values (${USER_ID}, ${n.thread}, ${n.msgId}, ${n.account}, ${n.sender}, ${n.name}, ${n.subject?.slice(0, 300) ?? null}, ${n.url}, ${n.at}, ${state}, ${by})
@@ -251,6 +253,19 @@ export async function readingPage() {
   }
   const rows = scored.filter((s) => !might.some((m) => m.thread === s.thread)).map((s) => ({ ...s, why: whenCame(s.at) }));
   return { next, might, rest: rows as Suggested[], always, minutes: next.reduce((n, i) => n + (i.minutes ?? 0), 0) };
+}
+
+/** Everything that came this week, picked or not, newest first. The same issue sent to two of your inboxes shows once. */
+export async function weekList(): Promise<ReadItem[]> {
+  const rows = await sql()<Row[]>`
+    select ${sql().unsafe(COLS)} from reading where user_id = ${USER_ID} and state <> 'hidden' and received_at > now() - interval '7 days'
+    order by received_at desc limit 200`.catch(() => []);
+  const same = (r: Row) => `${r.sender}|${(r.subject ?? r.thread_id).trim().toLowerCase()}`;
+  // Read or picked in one inbox counts for its copy in the other.
+  const best = new Map<string, Row>();
+  const rank = { done: 3, next: 2, new: 1, hidden: 0 };
+  for (const r of rows) { const b = best.get(same(r)); if (!b || rank[r.state] > rank[b.state]) best.set(same(r), r); }
+  return rows.filter((r) => best.get(same(r)) === r && r.state !== "done").map(toItem);
 }
 
 /** What Focus and Away offer to read: the one to open first, then your picks and a few you might like. */
@@ -436,7 +451,7 @@ export async function startSitting(threads: string[]) {
     const until = new Date(Math.min(focus.until.getTime(), Date.now() + Math.max(15, Math.ceil((need * 1.15) / 5) * 5) * 60_000));
     await sql()`update profiles set mode = 'focus', mode_until = ${until} where user_id = ${USER_ID}`;
     const { startAway } = await import("./away");
-    await startAway("focus", until);
+    await startAway("focus", until, true);
     await import("./slackstatus").then((m) => m.slackGoQuiet("focus", until)).catch(() => null);
     await setPicked(tasks);
   }

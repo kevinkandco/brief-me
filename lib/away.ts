@@ -46,23 +46,23 @@ export function heartbeat(p: Profile) {
 
 type Session = { id: string; mode: string; started_at: Date; planned_until: Date | null; ended_at: Date | null };
 
-export async function startAway(mode: string, until: Date | null) {
+export async function startAway(mode: string, until: Date | null, reading = false) {
   try {
     const db = sql();
     await db`update away_sessions set ended_at = now() where user_id = ${USER_ID} and ended_at is null`;
     await db`insert into away_sessions (user_id, mode, planned_until) values (${USER_ID}, ${mode}, ${until})`;
   } catch { /* migration not applied yet */ }
-  // Optional music for the mode (only if Spotify is connected and a default is set).
-  await import("./spotify").then((m) => m.musicStart(mode)).catch(() => null);
+  // Optional music for the mode (only if Spotify is connected and a default is set). A reading block has its own.
+  await import("./spotify").then((m) => m.musicStart(mode, reading)).catch(() => null);
 }
 
-export async function endAway() {
+export async function endAway(expired = false) {
   try {
     await sql()`update away_sessions set ended_at = least(now(), coalesce(planned_until, now())) where user_id = ${USER_ID} and ended_at is null`;
   } catch { /* migration not applied yet */ }
   // A held block that was running ends with the mode, so its row stops saying "on now".
   await import("./blocks").then((m) => m.endRunningBlocks()).catch(() => null);
-  await import("./spotify").then((m) => m.musicStop()).catch(() => null);
+  await import("./spotify").then((m) => m.musicStop(expired)).catch(() => null);
 }
 
 async function windowCounts(from: Date, to: Date) {

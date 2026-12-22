@@ -1,9 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { MarkRead, useMarkRead } from "./markread";
+import { AddButton, IssueLink, SearchField, SearchResults, SenderIssues, Wait, byDay, dayOf, searching, useAdds, useMore, type Who } from "./readmore";
+import type { Issue } from "@/lib/readmore";
 import type { ModeReading, ReadItem } from "@/lib/reading";
 import "./listpeek.css";
 import "./readpeek.css";
@@ -51,25 +53,74 @@ export function ReadLine({ item, onMore }: { item: ReadItem; onMore: () => void 
   );
 }
 
-/** The rows, shared by Away's card and the Reading filter in Focus's list. */
-export function ReadRows({ reading }: { reading: ModeReading }) {
+type View = { at: "home" } | { at: "week" } | ({ at: "sender" } & Who);
+export type ReadNav = ReturnType<typeof useReadNav>;
+/** Where you are in the card: your list, the week, one sender, or a search over any of them. `pin` keeps it open. */
+export function useReadNav(open: boolean, pin: () => void) {
+  const [trail, setTrail] = useState<View[]>([]);
+  const [q, setQ] = useState("");
+  const [typing, setTyping] = useState(false);
+  // Once it has slid away it's your list again.
+  useEffect(() => { if (open) return; const t = setTimeout(() => { setTrail([]); setQ(""); setTyping(false); }, 300); return () => clearTimeout(t); }, [open]);
+  const view: View = trail.at(-1) ?? { at: "home" };
+  return {
+    view, q, typing, pin, deep: view.at !== "home" || typing || searching(q),
+    title: view.at === "week" ? "This week" : view.at === "sender" ? view.name : null,
+    go: (v: View) => { pin(); setTrail((t) => [...t, v]); },
+    back: () => setTrail((t) => t.slice(0, -1)),
+    find: (v: string) => { setQ(v); setTyping(!!v); },
+  };
+}
+export function ReadBack({ nav }: { nav: ReadNav }) {
+  return <button type="button" className="rm-back" onClick={nav.back}><span aria-hidden>‹ </span>{nav.title}</button>;
+}
+
+/** Everything in the card, shared by Away's and the Reading filter in Focus's list. */
+export function ReadRows({ reading, nav }: { reading: ModeReading; nav: ReadNav }) {
   const mark = useMarkRead();
-  const row = (i: ReadItem) => (
-    <div key={i.thread} className={`lpk-r rdk-r${mark.read.has(i.thread) ? " read" : ""}`}>
-      <MarkRead item={i} mark={mark} />
-      <Link href={`/read/${i.thread}`} className="rdk-l" title={i.title}>
-        <span className="rdk-t"><b>{i.title}</b><span>{i.from}</span></span>
-        <small className={started(i) ? "on" : ""}>{!i.minutes ? "" : started(i) ? `${leftOf(i)}m left` : `${i.minutes}m`}</small>
-      </Link>
-    </div>
-  );
+  const adds = useAdds();
+  const { view } = nav;
+  const found = view.at !== "sender" && searching(nav.q);
+  const row = (i: ReadItem | Issue, o: { up?: boolean; date?: boolean } = {}) => {
+    const half = "progress" in i && started(i);
+    return (
+      <div key={i.thread} className={`lpk-r rdk-r rm-r${mark.read.has(i.thread) ? " read" : ""}`}>
+        {o.date ? null : <MarkRead item={i} mark={mark} />}
+        <span className="rdk-t">
+          <IssueLink i={i} adds={adds} className="rm-l"><b>{i.title}</b></IssueLink>
+          <span>{i.sender ? <button type="button" className="rm-by" title={`More from ${i.from}`} onClick={() => nav.go({ at: "sender", sender: i.sender, name: i.from })}>{o.date ? `${i.from} · ${dayOf(i.at)}` : i.from}</button> : i.from}</span>
+        </span>
+        <small className={half ? "on" : ""}>{!i.minutes ? "" : half ? `${leftOf(i as ReadItem)}m left` : `${i.minutes}m`}</small>
+        {!o.up ? <AddButton i={i} adds={adds} word /> : half || i.state !== "next" ? null
+          : <button type="button" className="rm-x" aria-label={`Take ${i.title} off`} title="Take it off" onClick={() => { mark.clear(); adds.drop(i); }}>×</button>}
+      </div>
+    );
+  };
+  const group = (h: string, rows: React.ReactNode[]) => <div className="lpk-g" key={h}><div className="lpk-h">{h}</div>{rows}</div>;
+  const next = reading.next.filter((i) => !adds.dropped(i.thread));
   return (
     <>
-      {reading.next.length ? <div className="lpk-g"><div className="lpk-h">Up next</div>{reading.next.map(row)}</div> : null}
-      {reading.might.length ? <div className="lpk-g"><div className="lpk-h">You might like</div>{reading.might.map(row)}</div> : null}
-      {mark.toast}
+      {view.at !== "sender" ? <SearchField value={nav.q} onChange={nav.find} onFocus={nav.pin} onEmptyEsc={view.at === "week" ? nav.back : undefined} /> : null}
+      <div className="lpk-body" key={found ? "find" : view.at === "sender" ? view.sender : view.at}>
+        {view.at === "sender" ? <SenderIssues who={view} adds={adds} look="card" />
+          : found ? <SearchResults q={nav.q} row={(i) => row(i, { date: true })} group={group} />
+          : view.at === "week" ? <Week row={(i) => row(i)} group={group} />
+          : <>
+              {next.length ? group("Up next", next.map((i) => row(i, { up: true }))) : null}
+              {reading.might.length ? group("You might like", reading.might.map((i) => row(i))) : null}
+            </>}
+      </div>
+      {view.at === "home" && !found ? <button type="button" className="rm-wk" onClick={() => nav.go({ at: "week" })}>Everything from this week<span aria-hidden>›</span></button> : null}
+      {view.at === "week" && !found ? <p className="lpk-note">What you add stays until you read it.</p> : null}
+      {mark.toast ?? adds.toast}
     </>
   );
+}
+function Week({ row, group }: { row: (i: ReadItem) => React.ReactNode; group: (h: string, rows: React.ReactNode[]) => React.ReactNode }) {
+  const { data, error, retry } = useMore<{ items: ReadItem[] }>("week");
+  if (!data) return <Wait error={error} retry={retry} say="One moment…" />;
+  if (!data.items.length) return <p className="rm-say">No newsletters this week yet.</p>;
+  return <>{byDay(data.items).map((g) => group(g.day, g.items.map(row)))}</>;
 }
 
 /** Away: the same card on the left edge that Focus has, with only Reading in it. A sheet from the bottom on a phone. */
@@ -81,27 +132,28 @@ export function ReadPeek({ reading, mode, open, setOpen }: { reading: ModeReadin
   useEffect(() => { setMounted(true); return () => { if (hide.current) clearTimeout(hide.current); }; }, []);
   useEffect(() => {
     if (!open) return;
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); } };
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); setHover(false); } };
     const tap = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".mr-toast")) setOpen(false); };
     window.addEventListener("keydown", key);
     window.addEventListener("pointerdown", tap);
     return () => { window.removeEventListener("keydown", key); window.removeEventListener("pointerdown", tap); };
   }, [open, setOpen]);
-  if (!mounted) return null;
   const on = open || hover;
+  const pin = useCallback(() => setOpen(true), [setOpen]);
+  const nav = useReadNav(on, pin);
+  if (!mounted) return null;
   return createPortal(
     <div ref={box} className={`lpk rdk m-${mode === "offline" ? "away" : mode}${on ? " on" : ""}${open ? " pinned" : ""}`}
       onMouseEnter={() => { if (hide.current) clearTimeout(hide.current); setHover(true); }} onMouseLeave={() => { hide.current = setTimeout(() => setHover(false), 250); }}>
       <button type="button" className="lpk-trig" aria-label="Reading" aria-expanded={on} onClick={() => { setOpen(!open); setHover(false); }}>
         <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden><path d={on ? "M15 6l-6 6 6 6" : "M9 6l6 6-6 6"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
-      <div className="lpk-card" role="dialog" aria-label="Reading" inert={!on}>
+      <div className={`lpk-card rdc${nav.deep ? " deep" : ""}`} role="dialog" aria-label="Reading" inert={!on}>
         <div className="lpk-head">
-          <span className="lpk-eb">Reading</span>
+          {nav.title ? <ReadBack nav={nav} /> : <span className="lpk-eb">Reading</span>}
           <span className="lpk-f"><button type="button" className="lpk-x" aria-label="Close (Esc)" onClick={() => { setOpen(false); setHover(false); }}>×</button></span>
         </div>
-        <div className="lpk-body"><ReadRows reading={reading} /></div>
-        <p className="lpk-note">Nothing here needs an answer.</p>
+        <ReadRows reading={reading} nav={nav} />
       </div>
     </div>,
     document.body,

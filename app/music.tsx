@@ -5,7 +5,7 @@ import { musicAction, musicPick } from "./actions";
 import { MusicPicker } from "./musicpick";
 import type { Now } from "@/lib/spotify";
 
-const Note = () => (
+export const Note = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden className="mu-ic">
     <path d="M9 18V6l11-2v12" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
     <circle cx="6.5" cy="18" r="2.5" fill="none" stroke="currentColor" strokeWidth="1.8" />
@@ -26,8 +26,8 @@ function Change({ mode, now, close }: { mode: string; now: Now; close: () => voi
   );
 }
 
-const Play = () => <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" /></svg>;
-const Pause = () => <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d="M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.5z" fill="currentColor" /></svg>;
+export const Play = () => <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d="M7 4.5v15l12.5-7.5z" fill="currentColor" /></svg>;
+export const Pause = () => <svg width="12" height="12" viewBox="0 0 24 24" aria-hidden><path d="M7 4.5h3.5v15H7zM13.5 4.5H17v15h-3.5z" fill="currentColor" /></svg>;
 
 /**
  * One small line about music in a mode: note, the playlist name (tap to change), and a play/pause button.

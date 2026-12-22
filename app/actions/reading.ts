@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { plainError } from "@/lib/plainerror";
 import * as reading from "@/lib/reading";
+import * as more from "@/lib/readmore";
 import type { ReadRef, WasRead } from "@/lib/reading";
 
 /** Reading (newsletters): what the page, the reader and Read later do. The work is in lib/reading.ts. */
@@ -68,4 +69,18 @@ export async function progressAction(thread: string, p: number) {
 }
 export async function forwardReadAction(thread: string) {
   return run(async () => ({ loop: await reading.forwardItem(good(thread)) }), false);
+}
+
+/** More to read (Dec 22). These don't refresh the page themselves: several taps in a row settle into one refresh. */
+/** + on any issue, however old: it's in Up next until you read it. */
+export async function addIssueAction(i: { thread: string; account: string | null }) {
+  return run(async () => { await more.ensureIssue(good(i.thread), i.account); await reading.addToReading({ thread: i.thread }); return {}; }, false);
+}
+export async function dropIssueAction(thread: string) { return run(async () => { await reading.setReadState(good(thread), "new"); return {}; }, false); }
+/** Opening an old issue to read it now. It isn't picked, only here so the reader can show it. */
+export async function openIssueAction(i: { thread: string; account: string | null }) {
+  return run(async () => { await more.ensureIssue(good(i.thread), i.account); return {}; }, false);
+}
+export async function alwaysQuietAction(sender: string, name: string, on: boolean) {
+  return run(async () => { if (!more.validSender(sender)) throw new Error("No sender on this one"); await reading.setAlways({ sender, name, account: null }, on); return {}; }, false);
 }

@@ -26,10 +26,10 @@ export type Aside = { mode: string; until: string | null; untilLabel: string | n
 const NAME: Record<string, string> = { focus: "Focus", away: "Away", vacation: "Vacation" };
 const span = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m} min`);
 
-export function Reader({ thread, title, from, sender, at, url, article, original, webUrl, progress, tasks, more, always, live, until, inBlock, others, aside }: {
+export function Reader({ thread, title, from, sender, at, url, article, original, webUrl, progress, tasks, more, always, live, until, inBlock, others, aside, mac }: {
   thread: string; title: string; from: string; sender: string; at: string; url: string | null;
   article: { html: string; minutes: number } | null; original: string | null; webUrl: string | null; progress: number;
-  tasks: (T & { done: boolean })[]; more: T[]; always: boolean; live: boolean; until: string | null; inBlock: boolean; others: number; aside: Aside | null;
+  tasks: (T & { done: boolean })[]; more: T[]; always: boolean; live: boolean; until: string | null; inBlock: boolean; others: number; aside: Aside | null; /** In the Mac app's window. */ mac: boolean;
 }) {
   const router = useRouter();
   const now = useNow(15_000);
@@ -151,7 +151,7 @@ export function Reader({ thread, title, from, sender, at, url, article, original
   );
 
   return (
-    <main className={`rd${look.sans ? " sans" : ""}${aside ? ` as-${aside.mode}` : ""}`} style={{ "--rs": `${SIZES[look.size]}px` } as React.CSSProperties} aria-busy={pending || undefined}>
+    <main className={`rd${mac ? " mac" : ""}${look.sans ? " sans" : ""}${aside ? ` as-${aside.mode}` : ""}`} style={{ "--rs": `${SIZES[look.size]}px` } as React.CSSProperties} aria-busy={pending || undefined}>
       <div className="rd-prog" ref={bar} aria-hidden />
       <header className="rd-top">
         <button type="button" className="rd-eye rd-where" onClick={() => setList(!list)} aria-expanded={list}>{aside ? <span>{asideLine}</span> : <><span>Reading</span>{tasks.length > 1 && !over ? <><span> · </span>{i + 1} of {tasks.length}</> : null}</>}</button>

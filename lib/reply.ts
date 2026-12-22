@@ -4,6 +4,7 @@ import { sql, USER_ID } from "./db";
 import { waitingTitle } from "./waiting";
 import { sentQuietly } from "./checkback";
 import { getItem } from "./triage";
+import { noReplyLine } from "./noreply";
 import { gmailConnected, replyRecipient, sendDraft, upsertReplyDraft } from "./gmail";
 import { commentTarget, isTool, postComment, TOOL_NAME, toolReady, type Tool } from "./comments";
 import { answerMac, macAskLive, type MacAsk } from "./claudeanswer";
@@ -265,6 +266,7 @@ export async function sendTarget(loopId: string): Promise<Target> {
   if (!row.dedupe_key?.startsWith("gmail:")) return { ok: false, error: "This one can't be sent from here yet" };
   if (!(await gmailConnected())) return { ok: false, error: "Connect Gmail in Settings first" };
   const r = await replyRecipient(row.dedupe_key.slice(6), (row.context?.account as string | undefined) ?? null).catch(() => null);
+  if (r && !r.to) return { ok: false, error: noReplyLine(r.noReply, []) ?? "Couldn't find who to reply to" };
   return r ? { ok: true, channel: "gmail", to: r.to, toAll: r.toAll, cc: r.cc } : { ok: false, error: "Couldn't find who to reply to" };
 }
 

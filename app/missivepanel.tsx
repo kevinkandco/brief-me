@@ -14,6 +14,7 @@ import { MailComposer } from "./mailcomposer";
 import "./mailcomposer.css";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
+import { noReplyLine } from "@/lib/noreply";
 import "./missive.css";
 
 /**
@@ -120,7 +121,7 @@ function useDelayedSend(flush = false) {
 type Mode = "idle" | "comment" | "reply" | "forward";
 
 /** There's an email here to forward (a text message or a comment on its own can't be). */
-export const canForwardMissive = (t: MThread | null | undefined) => !!t?.reply?.to[0]?.address?.includes("@");
+export const canForwardMissive = (t: MThread | null | undefined) => !!t?.reply?.sender?.address?.includes("@");
 
 /** The panel's footer for a Missive item. children = the shared Later and ··· menus. */
 export function MissiveFoot({ loopId, t, draft, dock, kept, onKeep, canWrite, onDone, onFailed, children }: { loopId: string; t: MThread | null; /** waits: false when nobody owes an answer (a forward). */ onDone: (msg: string, waits?: boolean) => void; children?: ReactNode;
@@ -135,7 +136,7 @@ export function MissiveFoot({ loopId, t, draft, dock, kept, onKeep, canWrite, on
 
   const others = t?.assignees.filter((a) => a.name !== "you") ?? [];
   const effect = effectLine(t, others);
-  const replyTo = t?.reply?.to[0] ? first(t.reply.to[0].name || t.reply.to[0].address || "") : null;
+  const replyTo = t?.reply?.sender ? first(t.reply.sender.name || t.reply.sender.address || "") : null;
   const commentFirst = !!t?.askedBy || !t?.reply;
   const hint = !t ? null
     : t.askedBy ? `${first(t.askedBy)} asked you, so a comment back is likely all this needs.`
@@ -230,7 +231,7 @@ function CommentBox({ loopId, t, others, onCancel, onDone }: { loopId: string; t
   };
   return (
     <div className="mv-box">
-      <div className="mv-top"><b>Comment</b><span>only your team sees it{t.reply?.to[0] ? ` · ${first(t.reply.to[0].name || t.reply.to[0].address || "")} won't` : ""}</span><button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button></div>
+      <div className="mv-top"><b>Comment</b><span>only your team sees it{t.reply?.sender ? ` · ${first(t.reply.sender.name || t.reply.sender.address || "")} won't` : ""}</span><button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button></div>
       <textarea ref={ref} className="mv-text" rows={3} value={text} disabled={busy || d.left !== null} placeholder="Write a note for your team…" aria-label="Comment"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if (e.key === "Escape") onCancel(); }} />
@@ -272,6 +273,8 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
   const [menu, setMenu] = useState(false);
   const pickAll = (v: boolean) => { setMenu(false); if (v !== all) { dirty.current = true; setAll(v); } };
   const [text, setText] = useState(kept?.text ?? draft ?? (r.to[0] ? `Hi ${first(r.to[0].name || "")},\n\n` : ""));
+  // A no-reply address, and what To holds instead (Paper Pa28).
+  const deadLine = noReplyLine(r.noReply, to.trim() ? [to] : []);
   const [close, setClose] = useState(kept?.close ?? false);
   const [note, setNote] = useState<string | null>(null);
   // Draft from a note (Pb1W): what the last Write it wrote from, and a pending "Send this as is?".
@@ -306,7 +309,7 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
     else setNote(x && "queued" in x && x.queued ? "Claude will write it at the next check-in." : "Couldn't write it right now.");
   };
   const send = (sure = false) => {
-    if (!text.trim() || busy || writing || d.left !== null) return;
+    if (!text.trim() || !to.trim() || busy || writing || d.left !== null) return;
     setErr(null);
     if (!sure && !wrote && looksLikeNote(noteOf(text), "mail")) { setAsIs({ blank: null }); return; }
     if (!sure && blankIn(text)) { setAsIs({ blank: blankIn(text) }); return; }
@@ -345,7 +348,8 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
         </span>
       ) : <b>Reply{r.cc.length ? (all ? " all" : "") : ""}</b>}{r.from ? <span>from {r.from}</span> : null}{dock ? <><i className="sp" /><DockButtons dock={dock} busy={d.left !== null} onClose={onCancel} closeLabel="Cancel" /></> : <button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button>}</div>
       <DockPeek dock={dock} />
-      <label className="mv-row"><span>To</span><input value={to} disabled={busy || d.left !== null} onChange={(e) => { dirty.current = true; setTo(e.target.value); }} aria-label="To" /></label>
+      <label className="mv-row"><span>To</span><input value={to} disabled={busy || d.left !== null} onChange={(e) => { dirty.current = true; setTo(e.target.value); }} aria-label="To" placeholder="Name or email" /></label>
+      {deadLine ? <p className="mc-dead">{deadLine}</p> : null}
       {r.cc.length ? (
         <label className="mv-row"><span>Cc</span><em className={all ? "" : "off"}>{r.cc.map((c) => c.name || c.address).join(", ")}</em>
           <button type="button" className="link" onClick={() => { dirty.current = true; setAll(!all); }}>{all ? "Just them" : "Reply all"}</button></label>

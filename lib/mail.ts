@@ -3,6 +3,7 @@ import { sql, USER_ID } from "./db";
 import { waitingTitle } from "./waiting";
 import { sentQuietly } from "./checkback";
 import { acctFor, addrs, bare, draftsUrl, fullMessage, gmail, gmailAccounts, putDraft, replyHeaders, sendAsList, sendDraft, short, type Acct } from "./gmail";
+import type { NoReply } from "./noreply";
 import { assemble, buildMessage, cleanComposed, forwardBlock, htmlToPlain, quoteBlock, stripActive, type MailFile } from "./mime";
 
 /**
@@ -18,6 +19,8 @@ export type ComposeContext = {
   to: string[]; ccAll: string[]; subject: string;
   quoted: { from: string; date: string | null };
   files: { id: string; name: string; size: number; mime: string }[];
+  /** It came from an address that doesn't take replies: what To holds instead (lib/noreply.ts). */
+  noReply?: NoReply | null;
   /** A Missive conversation: it can only be forwarded from this composer (replies have their own, app/missivepanel.tsx). */
   via?: "missive";
 } | { ok: false; error: string };
@@ -40,7 +43,7 @@ export async function composeContext(loopId: string): Promise<ComposeContext> {
   const from = list.length ? list.map((x) => ({ email: x.email, name: x.name, signature: stripActive(x.signature) ?? "" })) : [{ email: h.me, name: "", signature: "" }];
   const def = list.find((x) => x.isDefault)?.email ?? from[0].email;
   return {
-    ok: true, from, defaultFrom: def, to: h.toList, ccAll: h.ccList, subject: h.subject,
+    ok: true, from, defaultFrom: def, to: h.toList, ccAll: h.ccList, subject: h.subject, noReply: h.noReply,
     quoted: { from: short(q?.from ?? h.toList[0] ?? ""), date: q?.date ?? null },
     files: (q?.files ?? []).filter((f) => !f.inline).map((f) => ({ id: f.id, name: f.name, size: f.size, mime: f.mime })),
   };

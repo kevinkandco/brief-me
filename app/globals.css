@@ -503,7 +503,7 @@ html[data-theme=dark] .ent{background:rgba(255,255,255,.05);border-color:rgba(25
 .ent.agent i{background:rgba(217,119,87,.15);color:#d97757}
 .ent.topic i{background:transparent;color:var(--faint);font-size:11px}
 .ent.src{padding-left:8px;font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);background:transparent;border-color:transparent}
-.ents .mv{font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.ents .mv{font:500 9.5px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:inline;padding:0;border:0;border-radius:0;background:none}
 .ents .badge{margin:0}
 .badge{border:1px solid transparent}
 .badge.new{border-color:rgba(16,185,129,.2)}
@@ -2168,3 +2168,15 @@ html[data-theme=dark] .tri-fwd .mc p.mc-err{color:#F87415}
   .tri-fwd .mc-send button.primary:first-child{flex:1;text-align:center;padding:12px 16px}
 }
 @media (prefers-reduced-motion:reduce){.tri-fwd{animation:none}}
+
+/* "Catch me up" (Paper Pa21): the one filled button on Away and Vacation, and the brief it opens. */
+.guard .g-pair form button.catchup,html[data-theme=dark] .guard .g-pair form button.catchup{background:#fff;border-color:#fff;color:#0E1214;font-weight:600}
+.guard .g-pair form button.catchup:hover,html[data-theme=dark] .guard .g-pair form button.catchup:hover{background:rgba(255,255,255,.88)}
+.guard:not(.m-focus) .g-foot{color:rgba(255,255,255,.7);text-wrap:balance}
+.brief-page .b-focus.cu-line{font-size:18px;line-height:27px;text-wrap:pretty}
+.brief-page .cu-line b{font-weight:600;color:var(--ink)}
+.cu .grp.fold{margin-bottom:0}
+.cu-rest{margin-top:34px;border-top:1px solid var(--line)}
+.cu-rest .b-focus{margin-bottom:0}
+.cu-rest:not(:has(.b-focus))+*{border-top:0;margin-top:0;padding-top:4px}
+@media (max-width:640px){.guard:not(.m-focus) .g-pair{gap:10px;flex-wrap:nowrap}.guard:not(.m-focus) .g-pair .g-hold,.guard:not(.m-focus) .g-pair form button{min-width:0;width:164px;padding:0 10px}}

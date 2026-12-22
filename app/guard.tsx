@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { BackButton } from "./back";
+import { BackButton, CATCH_UP } from "./back";
+import { awayFoot } from "@/lib/catchup";
 import { autoRefresh, extendMode, keepFocus, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 import { useNow } from "./live";
@@ -21,7 +22,6 @@ import { ReadLine, ReadPeek, useReadKey } from "./readpeek";
 import type { ModeReading } from "@/lib/reading";
 
 const TITLE: Record<string, string> = { focus: "You're in focus", away: "You're away", offline: "You're away", vacation: "Enjoy the time off" };
-const END: Record<string, string> = { focus: "End focus", away: "I'm back", offline: "Go online now", vacation: "End vacation now" };
 
 const fmt = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
@@ -33,7 +33,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null, reading = null }: { reading?: ModeReading | null; mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
+export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null, reading = null, worth = false }: { /** Something came in that a catch-up would tell you. */ worth?: boolean; reading?: ModeReading | null; mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -125,7 +125,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
           <div className="g-pair">
             <HoldButton mode={mode} start={start} stop={stop} />
             {focus ? <EndFocusSplit keep={keep} place={place} onPick={() => setLeaving(true)} />
-              : <form action={setMode} onSubmit={() => setLeaving(true)}><input type="hidden" name="mode" value="" /><BackButton label={END[mode] ?? "I'm back"} /></form>}
+              : <form action={setMode} onSubmit={() => setLeaving(true)}><input type="hidden" name="mode" value="" />{worth ? <input type="hidden" name="then" value="brief" /> : null}<BackButton label={worth ? CATCH_UP : "I'm back"} /></form>}
           </div>
           {/* Extend only makes sense for a timed mode; "until I return" has no end time to push. */}
           {focus && (until || toRead) ? (
@@ -151,7 +151,7 @@ export function Guard({ mode, startedAt, until, untilLabel, held, peek, picks = 
         </div>}
         {asking ? null : focus
           ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}{andNoted}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
-          : <p className="g-foot">{held ? `Since ${since.replace(/ [AP]M$/, "")} I've held ${held} ${held === 1 ? "thing" : "things"}${andNoted}. ` : noted ? `You noted ${noted}. ` : ""}{mode === "vacation" ? "I'll keep things from slipping." : "When you're back, your brief will be ready."}</p>}
+          : <p className="g-foot">{awayFoot({ mode, startedAt, held, worth, came: watched > 0 || peek.keptN > 0, noted, now })}</p>}
       </div>
       {mode !== "vacation" && !asking ? <NoteLine mode={mode} until={until} evening={evening} meetings={meetings} onCount={bumpNoted} /> : null}
       {!focus && reading && toRead && stage === "idle" ? <ReadPeek reading={reading} mode={mode} open={readOpen} setOpen={setReadOpen} /> : null}

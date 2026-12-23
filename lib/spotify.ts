@@ -46,7 +46,11 @@ export type MusicData = {
   scope?: string;
   /** Spotify's repeat setting from before an album made us change it. Null = nothing to put back. */
   repeat_was?: Repeat | null;
+  /** The volume is being turned down or up right now, or was when we lost track of it: what to put it back to. */
+  fade?: Fade | null;
 };
+/** `level` is the last volume we set, `vol` yours. `back` is the spot the mode's music is on its way back to. */
+type Fade = { id: string; device: string; vol: number; level: number; at: number; back?: Back | null };
 type Repeat = "off" | "track" | "context";
 
 const SCOPES = "user-modify-playback-state user-read-playback-state playlist-read-private playlist-read-collaborative user-library-read";
@@ -111,9 +115,11 @@ async function reason(r: Response): Promise<"no_device" | "premium" | "other"> {
   return "other";
 }
 
-/** Play a choice, and keep an album going round. */
+/** Play a choice at once, and keep an album going round. */
 async function play(d: MusicData, c: Choice, at?: Back | null) {
+  const f = await release(d);
   const r = await start(d, c, at);
+  await restore(d, f);
   if (r === "ok") await loop(d, c);
   return r;
 }
@@ -152,7 +158,7 @@ const start = (d: MusicData, c: Choice, at?: Back | null) =>
 
 const modeKey = (mode: string) => (mode === "focus" ? "focus" : mode === "away" || mode === "offline" ? "away" : null);
 
-type Player = { is_playing?: boolean; repeat_state?: Repeat; progress_ms?: number | null; item?: { uri?: string } | null; context?: { uri?: string } | null; device?: { name?: string } | null };
+type Player = { is_playing?: boolean; repeat_state?: Repeat; progress_ms?: number | null; item?: { uri?: string } | null; context?: { uri?: string } | null; device?: { id?: string | null; name?: string; supports_volume?: boolean; volume_percent?: number | null } | null };
 /** What Spotify is doing now. Null = nothing open, or it couldn't say. */
 async function player(d: MusicData): Promise<Player | null> {
   const r = await api(d, "/me/player").catch(() => null);
@@ -160,6 +166,12 @@ async function player(d: MusicData): Promise<Player | null> {
 }
 /** Playing, and it's this choice. Spotify leaves the context out for some playlists; then we go by what we started. */
 const isOn = (p: Player | null, c: Choice | null | undefined) => !!p?.is_playing && (!p.context?.uri || p.context.uri === c?.uri);
+
+/** Mid-fade Spotify can still be on the last playlist, so what we saved is what counts. */
+const fading = (d: MusicData) => !!d.fade && Date.now() - d.fade.at < 12_000;
+/** The mode's song and how far in it is, to come back to. */
+const spot = (d: MusicData, p: Player | null, key: "focus" | "away"): Back =>
+  fading(d) && p?.context?.uri !== d[key]?.uri ? { key, track: d.fade?.back?.track ?? null, ms: d.fade?.back?.ms ?? 0 } : { key, track: p?.item?.uri ?? null, ms: p?.progress_ms ?? 0 };
 
 const setRepeat = async (d: MusicData, state: Repeat) => !!(await api(d, `/me/player/repeat?state=${state}`, { method: "PUT" }).catch(() => null))?.ok;
 
@@ -185,6 +197,122 @@ async function unloop(d: MusicData) {
   await saveIntegration("spotify", { repeat_was: null });
 }
 
+// ---- Fading --------------------------------------------------------------------------------------------------------------
+// Going from one mode to another turns the music down before it stops or changes, and the next playlist comes up from quiet.
+// Spotify has no fade, so we step its volume and put yours back after. Your own taps on play and pause stay instant, and
+// so does everything on a device whose volume Spotify can't set (iPhones).
+
+const FADE_MS = 1800, STEP_MS = 250;
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const setVolume = async (d: MusicData, device: string, v: number) =>
+  !!(await api(d, `/me/player/volume?volume_percent=${v}&device_id=${encodeURIComponent(device)}`, { method: "PUT" }).catch(() => null))?.ok;
+
+/** Save only while this fade is still the one going on. False = something newer took over, so leave the music alone. */
+async function saveIf(f: Fade, patch: Partial<MusicData>) {
+  const rows = await sql()`
+    update integrations set data = data || ${sql().json(patch as never)}, updated_at = now()
+    where user_id = ${USER_ID} and provider = 'spotify' and data->'fade'->>'id' = ${f.id} returning 1`;
+  return rows.length > 0;
+}
+
+/** Step the volume to a level. By the clock, so a slow answer means fewer steps, not a longer fade. */
+async function glide(d: MusicData, f: Fade, to: number) {
+  const from = f.level, t0 = Date.now() - STEP_MS;
+  for (;;) {
+    const at = Date.now(), t = Math.min(1, (at - t0) / FADE_MS);
+    f.level = Math.round(from + (to - from) * t);
+    if (!(await saveIf(f, { fade: f }))) return false;
+    await setVolume(d, f.device, f.level);
+    if (t >= 1) return true;
+    await wait(Math.max(0, STEP_MS - (Date.now() - at)));
+  }
+}
+
+/** Stop a fade that's going on. Follow with restore() once the music has changed or stopped, so it never jumps up first. */
+async function release(d: MusicData): Promise<Fade | null> {
+  const f = d.fade ?? null;
+  if (f) { d.fade = null; await saveIntegration("spotify", { fade: null }); }
+  return f;
+}
+
+/** Put your volume back. If Spotify won't take it now, remember it for next time. */
+async function restore(d: MusicData, f: Fade | null) {
+  if (!f) return;
+  if (Date.now() - f.at > 12_000) {
+    // Left over from before: only if it's still where we left it.
+    const dev = (await player(d))?.device;
+    if (dev?.id === f.device && Math.abs((dev.volume_percent ?? f.level) - f.level) > 3) return;
+  }
+  for (let i = 0; i < 3; i++) {
+    if (await setVolume(d, f.device, f.vol)) return;
+    await wait(600);
+  }
+  const now = await getMusic();
+  if (now && !now.fade) await saveIntegration("spotify", { fade: { ...f, at: 0 } });
+}
+
+/** Pause at once. */
+async function hush(d: MusicData) {
+  const f = await release(d);
+  await unloop(d);
+  await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+  if (f) { await wait(300); await restore(d, f); }
+}
+
+/** What to fade into. If it won't start, `failed` is saved, and the old music stops or comes back up. */
+type Next = { c: Choice; at?: Back | null; failed: (r: "no_device" | "premium" | "other") => Partial<MusicData>; stop: boolean };
+
+/**
+ * Turn down what's playing, then pause it or go on with the next choice. It runs on after this returns, so no screen waits
+ * for it: save the new state as if it's done. False = can't fade here, nothing was changed.
+ */
+async function fade(d: MusicData, p: Player | null, next: Next | null): Promise<boolean> {
+  const dev = p?.device;
+  if (!p?.is_playing || !dev?.id || dev.supports_volume === false || dev.volume_percent == null) return false;
+  const old = d.fade?.device === dev.id && (fading(d) || Math.abs(dev.volume_percent - d.fade.level) <= 3) ? d.fade : null;
+  const f: Fade = { id: crypto.randomUUID(), device: dev.id, vol: old?.vol ?? dev.volume_percent, level: old?.level ?? dev.volume_percent, at: Date.now(), back: next?.at ?? null };
+  if (f.vol < 3) return false;
+  // The first small step also tells whether this device takes it.
+  const first = Math.round(f.level * 0.9);
+  if (!(await setVolume(d, f.device, first))) return false;
+  f.level = first;
+  d.fade = f;
+  await saveIntegration("spotify", { fade: f });
+
+  const run = async () => {
+    if (next && p.context?.uri === next.c.uri) {
+      // Turned back before the last switch got anywhere: this is already the right music.
+      if (await glide(d, f, f.vol)) await saveIf(f, { fade: null });
+      return;
+    }
+    if (!(await glide(d, f, 0))) return;
+    if (!next) {
+      await unloop(d);
+      if (!(await saveIf(f, { fade: f }))) return;
+      await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+      await wait(300);
+      if (await saveIf(f, { fade: null })) await restore(d, f);
+      return;
+    }
+    let r = await start(d, next.c, next.at);
+    // A song that isn't in the playlist any more: start the playlist instead.
+    if (r === "other" && next.at?.track) r = await start(d, next.c);
+    if (!(await saveIf(f, r === "ok" ? { fade: f } : { fade: f, ...next.failed(r) }))) {
+      // You stopped the music just as this started it.
+      const now = await getMusic();
+      if (r === "ok" && now && !now.ours && !now.fade) await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+      return;
+    }
+    if (r !== "ok" && next.stop) { await hush(d); return; }
+    if (await glide(d, f, f.vol)) await saveIf(f, { fade: null });
+    if (r === "ok") await loop(d, next.c);
+  };
+  const going = run().catch((e) => console.error("spotify fade", e));
+  // Starts now; this only keeps the server up until it's done, after the page has been sent.
+  try { (await import("next/server")).after(going); } catch { await going; }
+  return true;
+}
+
 /** The choice we last started for this key. */
 const started = (d: MusicData, k: MusicKey | null | undefined): Choice | null => (!k ? null : k === "triage" ? d.borrowed ?? d.triage ?? d.focus ?? null : d[k] ?? null);
 
@@ -196,21 +324,23 @@ export async function musicStart(mode: string, reading = false) {
     const k: MusicKey | null = reading && d.reading ? "reading" : modeKey(mode);
     const c = k ? d[k] : null;
     if (!c) { await musicStop(); return; }
+    const failed: Next["failed"] = (r) => ({ ours: false, problem: r === "other" ? null : r });
+    const p = d.auto || (d.ours && d.playing === "triage") ? await player(d) : null;
     // Straight from triage into Focus with music on: the Focus playlist takes over, or simply plays on if it's the same one.
-    if (k === "focus" && d.ours && d.playing === "triage" && isOn(await player(d), started(d, "triage"))) {
-      const r = started(d, "triage")?.uri === c.uri ? "ok" : await play(d, c);
+    if (k === "focus" && d.ours && d.playing === "triage" && (isOn(p, started(d, "triage")) || fading(d))) {
+      const r = started(d, "triage")?.uri === c.uri || (await fade(d, p, { c, failed, stop: true })) ? "ok" : await play(d, c);
       if (r === "ok") { await saveIntegration("spotify", { ours: true, problem: null, paused: false, playing: "focus", back: null, aside: false }); return; }
     }
     // Not automatic: stop anything we started for the last mode and wait for a tap.
     if (!d.auto) { await musicStop(); await saveIntegration("spotify", { ours: false, paused: false, problem: null, playing: null, back: null, aside: false }); return; }
-    const r = await play(d, c);
+    const r = (await fade(d, p, { c, failed, stop: true })) ? "ok" : await play(d, c);
     const recent = bump(d.recent ?? [], c);
     await saveIntegration("spotify", { ours: r === "ok", problem: r === "ok" || r === "other" ? null : r, paused: false, recent, playing: k, back: null, aside: false });
   } catch (e) { console.error("spotify start", e); }
 }
 
 /**
- * The mode ended: pause, but only if the music is ours. Never throws.
+ * The mode ended: fade out and pause, but only if the music is ours. Never throws.
  * When Away runs out while you're reading or triaging, that music plays on, and there's no mode music to go back to.
  */
 export async function musicStop(expired = false) {
@@ -220,9 +350,9 @@ export async function musicStop(expired = false) {
     if (expired && (d.playing === "reading" || d.playing === "triage") && d.aside) { await saveIntegration("spotify", { back: null }); return; }
     if (!d.ours) { if (d.playing || d.back) await saveIntegration("spotify", { playing: null, back: null, aside: false }); return; }
     // Something you put on yourself since then keeps playing.
-    const p = d.playing ? await player(d) : null;
-    await unloop(d);
-    if (!p?.is_playing || isOn(p, started(d, d.playing))) await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+    const p = await player(d);
+    if (d.playing && p?.is_playing && !fading(d) && !isOn(p, started(d, d.playing))) await unloop(d);
+    else if (!(await fade(d, p, null))) await hush(d);
     await saveIntegration("spotify", { ours: false, problem: null, paused: false, playing: null, back: null, aside: false });
   } catch (e) { console.error("spotify stop", e); }
 }
@@ -230,9 +360,9 @@ export async function musicStop(expired = false) {
 export async function musicPause() {
   const d = await getMusic();
   if (!d) return;
-  await unloop(d);
-  await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+  // Saved first, so a fade that's just starting the next playlist sees it.
   await saveIntegration("spotify", { ours: false, paused: true, problem: null });
+  await hush(d);
 }
 
 /** Play now (resume, retry, or a new pick). A new pick becomes the default for this mode. */
@@ -243,8 +373,12 @@ export async function musicPlay(mode: string, pick?: Choice, borrow?: Choice | n
   const c = pick ?? borrow ?? d[k];
   if (!c) return;
   // Unpausing goes on with the song you paused, not from the top.
-  const p = !pick && d.paused ? await player(d) : null;
-  const again = p && !p.is_playing && p.context?.uri === c.uri ? await put(d).catch(() => null) : null;
+  const p = !pick && (d.paused || fading(d)) ? await player(d) : null;
+  const same = p?.context?.uri === c.uri;
+  // Caught it fading out: it only has to come back up.
+  const f = same ? await release(d) : null;
+  const again = p && same ? (p.is_playing && f ? "ok" : !p.is_playing ? await put(d).catch(() => null) : null) : null;
+  await restore(d, f);
   if (again === "ok") await loop(d, c);
   const r = again === "ok" ? "ok" : await play(d, c);
   await saveIntegration("spotify", { ...(pick ? { [k]: pick, recent: bump(d.recent ?? [], pick) } : {}), ours: r === "ok", paused: false, problem: r === "ok" || r === "other" ? null : r, playing: k, ...(k === "triage" ? { borrowed: c } : {}), ...(k === "reading" || k === "triage" ? {} : { back: null, aside: false }) });
@@ -287,7 +421,7 @@ export async function musicNow(mode: string): Promise<Now | null> {
     // Reading or triage took over from this mode (say its tab was closed): this one isn't playing.
     if (d.playing && d.playing !== k && started(d, d.playing)?.uri !== c.uri) return { choice: c, state: "paused", device: null, recent };
     const p = await player(d);
-    return { choice: c, state: isOn(p, c) ? "playing" : "paused", device: p?.device?.name ?? null, recent };
+    return { choice: c, state: fading(d) || isOn(p, c) ? "playing" : "paused", device: p?.device?.name ?? null, recent };
   } catch { return null; }
 }
 
@@ -318,7 +452,7 @@ async function sideNow(side: Side, mode: string | null): Promise<Now | null> {
   const now = await sideMusic(side, mode);
   if (!d || now?.state !== "playing") return now;
   const p = await player(d);
-  return { ...now, state: isOn(p, now.choice) ? "playing" : "paused", device: p?.device?.name ?? null };
+  return { ...now, state: fading(d) || isOn(p, now.choice) ? "playing" : "paused", device: p?.device?.name ?? null };
 }
 
 /** The mode whose music is on, or would be. Null while the other side has it. */
@@ -339,10 +473,12 @@ export async function sideOpen(side: Side, mode: string | null, aside: boolean):
   const own = d[side];
   if (own && d.ours && from && was && was.uri !== own.uri) {
     const p = await player(d);
-    if (isOn(p, was)) {
-      const r = await play(d, own);
+    if (fading(d) || isOn(p, was)) {
+      const back = spot(d, p, from);
+      const undo: Partial<MusicData> = { playing: d.playing ?? null, borrowed: d.borrowed ?? null, aside: !!d.aside, back: d.back ?? null };
+      const r = (await fade(d, p, { c: own, failed: () => undo, stop: false })) ? "ok" : await play(d, own);
       // Couldn't switch: what was playing still is.
-      if (r === "ok") await saveIntegration("spotify", { playing: side, borrowed: null, aside, back: { key: from, track: p?.item?.uri ?? null, ms: p?.progress_ms ?? 0 }, ours: true, paused: false, problem: null });
+      if (r === "ok") await saveIntegration("spotify", { playing: side, borrowed: null, aside, back, ours: true, paused: false, problem: null });
     }
   }
   return sideNow(side, mode);
@@ -356,7 +492,7 @@ export async function sidePlay(side: Side, mode: string | null, aside: boolean, 
     const from = modeMusic(d, mode);
     // Picking for the first time while the mode's own music plays is a switch too, so that comes back after.
     const p = s.key === side && d.ours && from ? await player(d) : null;
-    const back: Back | null = p && from && isOn(p, d[from]) ? { key: from, track: p.item?.uri ?? null, ms: p.progress_ms ?? 0 } : null;
+    const back: Back | null = p && from && (fading(d) || isOn(p, d[from])) ? spot(d, p, from) : null;
     await musicPlay(s.key, pick, s.c);
     if (s.key === side) await saveIntegration("spotify", { aside, ...(back ? { back } : {}) });
   }
@@ -375,17 +511,16 @@ export async function sideClose(side: Side, mode: string | null): Promise<void> 
   const done = { playing: null, back: null, aside: false, borrowed: null, problem: null };
   const p = d.ours ? await player(d) : null;
   // Paused here or in Spotify, or you put something else on: leave it.
-  if (!isOn(p, started(d, side))) { await unloop(d); await saveIntegration("spotify", { ...done, ours: false, paused: true }); return; }
+  if (!d.ours || !(fading(d) || isOn(p, started(d, side)))) { await unloop(d); await saveIntegration("spotify", { ...done, ours: false, paused: true }); return; }
   // Only if that mode is still on: Away may have run out in the meantime.
   const c = d.back && mode && modeKey(mode) === d.back.key ? d[d.back.key] : null;
   if (d.back && c) {
-    let r = await play(d, c, d.back);
+    let r = (await fade(d, p, { c, at: d.back, failed: () => ({ ours: false, paused: true, playing: null }), stop: true })) ? "ok" : await play(d, c, d.back);
     // A song that isn't in the playlist any more: start the playlist instead.
     if (r === "other" && d.back.track) r = await play(d, c);
     if (r === "ok") { await saveIntegration("spotify", { ...done, ours: true, paused: false, playing: d.back.key }); return; }
   }
-  await unloop(d);
-  await api(d, "/me/player/pause", { method: "PUT" }).catch(() => null);
+  if (!(await fade(d, p, null))) await hush(d);
   await saveIntegration("spotify", { ...done, ours: false, paused: true });
 }
 

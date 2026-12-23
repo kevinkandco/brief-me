@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { PopMenu } from "./popmenu";
 import { createPortal } from "react-dom";
 import { personAction, personThread, setPersonPriority } from "./actions";
 import { EmailFrame, ItemPanel, PanelSection } from "./itempanel";
@@ -167,10 +168,10 @@ function PersonPanel({ who, over, onClose }: { who: PersonRef; over: boolean; on
         <span className="ip-pop">
           <button type="button" className={`ghost${menu === "more" ? " on" : ""}`} aria-label="More" aria-haspopup="menu" aria-expanded={menu === "more"} onClick={() => setMenu(menu === "more" ? null : "more")}>···</button>
           {menu === "more" ? (
-            <div className="tri-pop" role="menu">
+            <PopMenu onClose={() => setMenu(null)}>
               <button role="menuitem" onClick={() => { setMenu(null); window.open(claude, "_blank", "noopener"); }}><span>Ask Claude about {first}</span><small>↗</small></button>
               <button role="menuitem" onClick={() => { setMenu(null); window.location.href = "/settings"; }}><span>Edit what I know</span><small>Settings</small></button>
-            </div>
+            </PopMenu>
           ) : null}
         </span>
       </div>
@@ -202,11 +203,11 @@ function PersonPanel({ who, over, onClose }: { who: PersonRef; over: boolean; on
                   {saving ? "Saving…" : levelLabel} <i>▾</i>
                 </button>
                 {menu === "level" ? (
-                  <div className="tri-pop right" role="menu">
+                  <PopMenu className="right" onClose={() => setMenu(null)}>
                     {LEVELS.map((l) => (
                       <button key={l.v} role="menuitem" onClick={() => pick(l.v)}><span>{l.label}</span><small>{(level ?? "normal") === l.v && ok.known ? "✓" : l.hint}</small></button>
                     ))}
-                  </div>
+                  </PopMenu>
                 ) : null}
               </span>
             </div>

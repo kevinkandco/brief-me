@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { PopMenu } from "./popmenu";
 import "./nextfocus.css";
 import type { NextFocusInfo } from "@/lib/nextfocus";
 
@@ -15,7 +16,7 @@ export function MarkedLine({ title, label, open, onChange, onUndo }: { title: st
   return (
     <p className="nf-line" role="status">
       <i className="nf-dot" /><span><b>{title}</b> is up first in {where(label)}</span>
-      <span className="nf-sep">·</span><button type="button" className="nf-link" aria-expanded={open} onClick={onChange}>Change ▾</button>
+      <span className="nf-sep">·</span><button type="button" className="nf-link" aria-haspopup="menu" aria-expanded={open} onClick={onChange}>Change ▾</button>
       <span className="nf-sep">·</span><button type="button" className="nf-link" onClick={onUndo}>Undo</button>
     </p>
   );
@@ -23,16 +24,14 @@ export function MarkedLine({ title, label, open, onChange, onUndo }: { title: st
 
 /** Change ▾: another focus, or start one now with it. */
 export function NextFocusMenu({ options, onPick, onStartNow, onClose }: { options: NextFocusInfo["options"]; onPick: (target: string | null, label: string) => void; onStartNow: () => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.querySelector("button")?.focus({ preventScroll: true }); }, []);
   return (
-    <div className="tri-pop tri-dismiss nf-pop" ref={ref} role="menu" aria-label="Which focus" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <PopMenu className="tri-dismiss nf-pop" label="Which focus" onClose={onClose}>
       {options.map((o) => (
         <button key={o.label} role="menuitem" onClick={() => onPick(o.target, o.label)}><span><b>{o.label}</b><small>{o.sub}</small></span></button>
       ))}
       <hr />
       <button role="menuitem" onClick={onStartNow}><span><b>Start a focus now with it</b><small>Focus until your next meeting, on this first.</small></span></button>
-    </div>
+    </PopMenu>
   );
 }
 

@@ -76,10 +76,6 @@ export function notedEyebrow(n: Noted, now: number) {
 }
 export function notedReason(n: Noted) {
   const before = n.line?.match(/before (?:your )?(.+?)\.?$/i)?.[1];
-  // Where and when already sit in the eyebrow; only say something new here.
-  return before ? `You wanted it before ${before}.` : null;
-}
-export function notedChips(n: Noted) {
-  // Where it's saved, named like the app ("Sunsama"), not the raw source id.
-  return n.filed ? [{ label: `In ${n.filed.replace(/^\w/, (c) => c.toUpperCase())}` }] : [];
+  // Where and when are already said; only say something new here.
+  return before ? `You wanted it before ${before}` : null;
 }

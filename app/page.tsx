@@ -17,6 +17,7 @@ import { allReading } from "@/lib/readkey";
 import { EventMenu, HeldRow, HiddenLine } from "./heldrow";
 import { ModeDock } from "./dock";
 import { StartHere } from "./starthere";
+import { IDEAS_COOKIE } from "@/lib/ideatime";
 import { briefName as briefNameOf, listenLength } from "@/lib/briefname";
 import { calendarDay, heldToday, startDueBlock, type DayRow } from "@/lib/blocks";
 import { clock as listTime, hm, hmFull } from "@/lib/day";
@@ -211,7 +212,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
 
   const homeClaude = await (await import("@/lib/claudenow")).claudeNow().catch(() => null);
 
-  // Start here (Paper Pa1I): two or three places to start, each with why and one button. Replaces the single card.
+  // Ideas for right now (Paper Pa1I, Pa2E): two or three, each with why and one button. Replaces the single card.
   const { startPoints, freeLine } = await import("@/lib/starthere");
   const freeEnd = free ? free.end : null;
   const [{ focus: fdef }, startPicks] = await Promise.all([
@@ -234,14 +235,22 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     first: { id: allMarks[0].id, title: allMarks[0].title, source: allMarks[0].source, url: allMarks[0].url },
     slot: openStretch ? { start: Math.max(Math.ceil(openStretch.start / 300_000) * 300_000, Math.ceil(now / 300_000) * 300_000), end: Math.min(openStretch.end, Math.max(Math.ceil(openStretch.start / 300_000) * 300_000, Math.ceil(now / 300_000) * 300_000) + Math.max(30, Math.ceil(markMin / 5) * 5) * 60_000) } : null,
   } : null;
-  const points = await startPoints({
+  const ideas = await startPoints({
+    more: listTasks.filter((t) => t.key.startsWith("task:") || t.key.startsWith("loop:")).map((t) => ({ ...t, why: null })),
+    held: rest.flatMap((r) => (r.kind === "block" ? r.held.tasks.map((t) => t.key) : [])),
     marked: markedIn,
     notes: dueNotes,
     now, freeUntil: freeEnd, nextMeeting: meet, preps: todayPreps, claude: homeClaude, picks: startPicks, focusUntil: fdef.until,
     // The brief already has its Listen pill under the greeting, so it isn't a starting point too.
     brief: null,
     week: lookCard ? { range: lookCard.data.range, headline: lookCard.headline, minutes: listenMinutes(lookCard.spoken_text) } : null,
-  }).catch((e) => { console.error("start here", e); return []; });
+  }).catch((e) => { console.error("start here", e); return { points: [], pool: [] }; });
+  const points = ideas.points;
+  // Times an idea can move to: now (when there is room before the next call) and the open stretches ahead.
+  const times = {
+    now: fdef.until.getTime() - now >= 15 * 60_000 ? fdef.until.getTime() : null,
+    slots: rest.flatMap((r) => (r.kind === "suggest" && r.s.mode === "focus" ? [{ start: r.start, end: r.end }] : [])),
+  };
   // "After my calls": the first free stretch once the next run of meetings is over.
   const afterCalls = nextMeeting ? rest.find((r) => r.kind === "suggest" && r.start > nextMeeting.start) : undefined;
   const later = afterCalls
@@ -262,8 +271,9 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : null}
         {homeClaude ? <ClaudeInPlace now={homeClaude} where="home" /> : null}
 
-        {/* Start here, or else the one next step: the only dark card on the page. */}
-        {points.length ? <StartHere points={points} free={freeLine(now, freeEnd, meet)} later={later} /> : next ? (
+        {/* A few ideas, or else the one next step: the only dark card on the page. */}
+        {points.length ? <StartHere points={points} pool={ideas.pool} times={times} free={freeLine(now, freeEnd, meet)} later={later}
+          away={jar.get(IDEAS_COOKIE)?.value === "away"} awayFor={freeEnd ? Math.max(30 * 60, Math.round((freeEnd - now) / 1000)) : 3 * 3600} /> : next ? (
           <Link className="h2-next" href={next.href}>
             <span className="e">{next.eyebrow}</span>
             <span className="t">{next.title}</span>

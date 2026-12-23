@@ -109,6 +109,8 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
     ? { key: cur.key, title: cur.title, source: cur.source, url: cur.url, minutes: cur.minutes ?? null } : null;
   const handId = cur?.key.startsWith("task:") ? cur.key.slice(5) : null;
   const hand = handTask ? (handId ? hands[`id:${handId}`] : null) ?? hands[`t:${handTask.title.trim().toLowerCase()}`] ?? null : null;
+  // Already in Claude: handing it to Claude says nothing, and its own panel is where you answer (Paper Pa2D).
+  const inClaude = !!(cur?.key ?? working?.key)?.startsWith("loop:") && /^claude/i.test(cur?.source ?? working?.source ?? "");
   const meta = saved ? [cur?.source ? `From ${cur.source}` : null]
     : [cur?.source ? `From ${cur.source}` : null, why ? why.charAt(0).toLowerCase() + why.slice(1) : cur?.minutes ? `${cur.minutes} min` : null];
 
@@ -180,6 +182,12 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
     );
   }
 
+  const after = inClaude && list.length > 1 ? list[(Math.max(0, i) + 1) % ring] ?? null : null;
+  const context = title && !working?.none && !own && !hand ? (
+    <FocusContext taskKey={cur?.key ?? working?.key ?? null} title={title} next={after && after.key !== cur?.key ? (
+      <form action={chooseWork} className="ca-next"><input type="hidden" name="op" value="pick" /><Hidden p={after} /><button type="submit">Next: {after.title}</button></form>
+    ) : null} />
+  ) : null;
   return (
     <div className="ft">
       <div className="ft-label">{label}</div>
@@ -201,13 +209,14 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
             </form>
           ) : null}
           {meta.filter(Boolean).map((m, k) => <span key={k}>{m}</span>)}
-          {handTask && !hand ? <HandOffMenu task={handTask} /> : null}
+          {handTask && !hand && !inClaude ? <HandOffMenu task={handTask} /> : null}
           <button type="button" className="fp-link" aria-expanded={lp} onClick={() => setLp(true)}><span className="fp-u">{working?.none ? "Pick something" : "Your list"}</span></button>
         </div>
       ) : null}
+      {inClaude ? context : null}
       {chips}
       {!own ? setListEl : null}
-      {title && !working?.none && !own && !hand ? <FocusContext taskKey={cur?.key ?? working?.key ?? null} title={title} /> : null}
+      {inClaude ? null : context}
       {hand && handTask && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
       {checked && recent && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} tool={tool} /> : null}
       {own || (!title && !working?.none) ? <OwnForm cancel={title ? () => setOwn(false) : null} /> : null}

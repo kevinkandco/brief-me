@@ -1,3 +1,4 @@
+import { lightContext } from "./askclip";
 import { sql, USER_ID } from "./db";
 import { getItem } from "./triage";
 import { calendarWhileAway } from "./calendar";
@@ -147,7 +148,7 @@ export async function gather(item: Item, note = "") {
     item.source ? `Where: ${item.source}` : "",
     item.summary ? `Short summary (may miss things, the conversation wins): ${item.summary}` : "",
     item.why ? `Why it reached him: ${item.why}` : "",
-    Object.keys(ctx).length ? `Notes: ${JSON.stringify(ctx).slice(0, 3000)}` : "",
+    Object.keys(ctx).length ? `Notes: ${JSON.stringify(lightContext(ctx)).slice(0, 3000)}` : "",
   ].filter(Boolean).join("\n");
   const text = [
     `THE ITEM\n${facts}`, rc.text,

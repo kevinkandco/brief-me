@@ -1,6 +1,7 @@
 import { sql, USER_ID } from "@/lib/db";
 import { readable } from "@/lib/readable";
 import { isAutoRun, knownProjects, placeOf } from "@/lib/where";
+import { keepAsk } from "@/lib/askclip";
 
 /**
  * Live feed from Claude Code (and Codex, ?agent=codex) on Kevin's Mac. A global HTTP hook in ~/.claude/settings.json posts
@@ -137,6 +138,7 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
       await upsert("you_owe", "open", `Answer ${AG}: ${clip(q, 110)}`, {
         needs: clip(q, 280), did: firstSentences(msg), change: `${AG} asked you something`, change_at: now,
         next: hold ? `${AG} waits a few minutes for your reply here, then asks on your Mac` : ask ? `${AG} waits for you. Reply here any time and it picks up on your Mac` : `${AG} waits for your answer in ${TOOL} on your Mac`,
+        ask: keepAsk(msg, now),
         ...(ask ? { mac_ask: ask } : {}),
       }, clip(msg, 600));
       if (!hold) return { ok: true, did: ask ? "question (reply any time)" : "question" };
@@ -147,7 +149,7 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
     if (!cur) await upsert("they_owe", "waiting", auto ? runName : workTitle(e.session_title, undefined, asked ?? "", `${TOOL} in ${name}`), {}, null);
     else if (!auto && cur.context?.work) await db`update loops set title = ${String(cur.context.work)} where id = ${cur.id}`;
     await db`update loops set status = 'closed', closed_reason = 'finished', closed_at = now(), last_seen_at = now(),
-      context = coalesce(context, '{}'::jsonb) || ${db.json({ ...base, did: firstSentences(msg) || "Finished what you asked", needs: "" } as Record<string, string>)}
+      context = coalesce(context, '{}'::jsonb) || ${db.json({ ...base, did: firstSentences(msg) || "Finished what you asked", needs: "", ...(msg.trim() ? { ask: keepAsk(msg, now) } : {}) } as never)}
       where user_id = ${USER_ID} and dedupe_key = ${key} and status <> 'dropped'`;
     return { ok: true, did: "finished" };
   }

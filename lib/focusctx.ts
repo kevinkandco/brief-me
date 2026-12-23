@@ -33,6 +33,9 @@ const firstSentences = (s: string, max = 220) => {
   return end > 60 ? cut.slice(0, end + 1) : `${cut.slice(0, max - 1).trimEnd()}…`;
 };
 
+/** An item's summary carries the ask itself (Kevin, Dec 23: the end of Claude's questions was cut off), so it gets room. */
+const ASK_MAX = 700;
+
 /** The task's own verb ("Upgrade Vercel…", "Renew the domain") also marks a link as the one to act on. */
 function verbOf(title: string): RegExp | null {
   const w = title.trim().split(/\s+/)[0]?.toLowerCase().replace(/[^a-z]/g, "") ?? "";
@@ -60,7 +63,7 @@ async function loopCtx(key: string, id: string): Promise<FocusCtx | null> {
     if (o.otp?.link && !links.some((l) => l.url === o.otp!.link!.url)) links.unshift({ ...o.otp.link, kind: "action" });
   }
   return {
-    key, about: r.summary ? firstSentences(r.summary) : r.why ? firstSentences(r.why) : null,
+    key, about: r.summary ? firstSentences(r.summary, ASK_MAX) : r.why ? firstSentences(r.why, ASK_MAX) : null,
     links: links.slice(0, 3), emailLoop: o && r.source === "gmail" ? id : null,
     source: r.source ? SRC[r.source] ?? r.source : null, sourceUrl: r.source_url, title: r.title, why: r.why,
   };

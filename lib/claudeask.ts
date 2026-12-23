@@ -63,7 +63,7 @@ const READ_SYSTEM =
   "Answer with one JSON object and nothing else:\n" +
   '{"lead": "one or two sentences: what is ready or done, and what waits on his answer (max 220 characters)",\n' +
   ' "link": {"url": "the one link he should look at before answering, copied exactly from the message", "label": "e.g. See the designs"} or null,\n' +
-  ' "questions": [{"q": "each thing Claude asks him to answer, decide or approve, in its order, in Claude's own words, only trimmed (max 200 characters)", "hint": "anything Claude guessed or recommends for it, or null", "options": ["only when Claude offered a choice or it is a yes/no: 2 to 4 short answers, written as Kevin would say them"]}],\n' +
+  ' "questions": [{"q": "each thing Claude asks him to answer, decide or approve, in its order, in the words Claude used, only trimmed (max 200 characters)", "hint": "anything Claude guessed or recommends for it, or null", "options": ["only when Claude offered a choice or it is a yes/no: 2 to 4 short answers, written as Kevin would say them"]}],\n' +
   ' "asked": "what Kevin asked for, or null", "did": "what Claude did", "open": "what is not done yet, or null", "part": "the one thing Kevin has to do, or null",\n' +
   ' "chips": ["when there are no questions: up to 3 short replies Kevin might send, max 40 characters each"]}\n' +
   "A polite closing offer (\"want me to also...?\") is a question only when nothing else is asked. Leave questions empty when Claude asks nothing. " +

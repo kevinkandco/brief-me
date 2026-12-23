@@ -295,6 +295,8 @@ const sendLabel = (it: RowItem) =>
   it.source === "claude" ? `Send "${short(it.draft_text ?? "")}"`
   : isTool(it.source) || it.source === "slack" ? "Post it"
   : firstName(it.counterparty) ? `Send to ${firstName(it.counterparty)}` : "Send";
+/** A follow-up Brief Me can't send itself (it came up in a meeting, say): he copies it and sends it his way. */
+const copyOnly = (it: RowItem, canSend: boolean) => !!it.wait && !!it.draft_text && !canSendIt(it, canSend) && it.source !== "missive";
 const replyable = (it: RowItem) => ["gmail", "slack", "claude", "codex"].includes(it.source ?? "") || isTool(it.source);
 const where = (it: RowItem) => (it.source === "slack" || it.source === "gmail" || isTool(it.source) ? SRC[it.source!] : null);
 /** A confirmed reply on its way (no error yet): the page looks again every few seconds until it lands. */
@@ -1132,6 +1134,10 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
       openReply(it);
     });
   };
+  const copyDraft = (it: RowItem) => {
+    navigator.clipboard.writeText(it.draft_text ?? "").then(() => setToast("Copied. Tap Sent it once it's gone."), () => setToast("Couldn't copy it. Tap the text to open it."));
+    setTimeout(() => setToast(null), 3200);
+  };
   /** Your answer to a question. The email stays out unless you wanted it; then its card carries on with the usual buttons. */
   const [asking, setAsking] = useState<string | null>(null);
   const answer = (it: RowItem, how: "yes" | "no" | "skip") => {
@@ -1519,6 +1525,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
               {dock || mvWait ? <button onClick={() => act(cur, "done")}>Done</button>
                       : cur.draft_text && canSendIt(cur, canSend)
                       ? <button className={fwd ? "" : "primary"} onClick={() => { setSendNow(cur.id); openReply(cur); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
+                      : copyOnly(cur, canSend) ? <><button className={off ? "" : "primary"} onClick={() => copyDraft(cur)}>Copy it</button><button onClick={() => act(cur, "approve_draft")}>Sent it</button></>
                       : <button className={off ? "" : "primary"} onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
               {dock || macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null
                 : mailable ? <button className={fwd || (menu?.id === cur.id && menu.kind === "reply") ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "reply"} onClick={() => toggle(cur.id, "reply")}>Reply ▾</button>
@@ -1619,7 +1626,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                   onHandoff={canPerson(cur) ? () => { closeForward(); toPerson(cur); } : undefined} />
               </div>
             ) : mvWait || dock ? null : replying === cur.id ? (
-              <Reply key={`${cur.id}|${startAll}`} it={askText[cur.id] ? { ...cur, draft_text: askText[cur.id] } : cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} startAll={startAll} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a)} />
+              <Reply key={`${cur.id}|${startAll}`} it={askText[cur.id] ? { ...cur, draft_text: askText[cur.id] } : cur} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === cur.id} startAll={startAll} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(cur, a === "waiting" && cur.wait ? "approve_draft" : a)} />
             ) : cur.draft_text ? (
               <button type="button" className="draft" onClick={() => openReply(cur)}><div className="h">{cur.wait ? "Follow-up" : "Draft"}{where(cur) ? ` · ${where(cur)}` : ""} · tap to edit</div><pre>{cur.draft_text}</pre></button>
             ) : null}
@@ -1846,7 +1853,8 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         ) : replying === it.id ? null : w ? (
           <>
             {prim === "send" ? <button type="button" className="primary" onClick={() => quickSend(it)} disabled={pend?.id === it.id}>{sendLabel(it)}</button>
-              : replyable(it) ? <button type="button" disabled={chasing === it.id} onClick={() => followUp(it)}>{chasing === it.id ? "Writing…" : "Follow up now"}</button> : null}
+              : copyOnly(it, canSend) ? <><button type="button" className="primary" onClick={() => copyDraft(it)}>Copy it</button><button type="button" onClick={() => act(it, "approve_draft")}>Sent it</button></>
+              : it.counterparty ? <button type="button" disabled={chasing === it.id} onClick={() => followUp(it)}>{chasing === it.id ? "Writing…" : "Follow up now"}</button> : null}
             {prim === "send" ? <button type="button" className="ghost" onClick={() => openReply(it)}>Edit</button> : null}
             {w.back ? waitPop : w.deadline ? <button type="button" className="ghost" onClick={() => start(async () => { await moveBackAction(it.id, { deadline: null }); router.refresh(); })}>No deadline</button> : null}
             <button type="button" className="ghost" onClick={() => act(it, "dismiss")}>Let it go</button>
@@ -1883,7 +1891,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         {it.source === "slack" ? <SlackConvo key={`${it.id}|${it.context?.live_reply?.at ?? ""}`} loopId={it.id} since={justReplied(it) ? it.context?.slack_ts : undefined} onDone={() => act(it, "done")} onInfo={(i) => setSlackInfo((s) => ({ ...s, [it.id]: i }))} /> : null}
         {it.context?.move ? <MoveCard key={`${it.id}|move`} loopId={it.id} move={it.context.move} slack={it.source === "slack"} onAsk={it.source === "slack" ? (text) => { delete slackKept.current[it.id]; setAskText((a) => ({ ...a, [it.id]: text })); openReply(it); } : undefined} /> : null}
         {docked || (it.source === "missive" && (mThreads[it.id] === undefined || mThreads[it.id]?.reply)) ? null : replying === it.id ? (
-          <Reply it={askText[it.id] ? { ...it, draft_text: askText[it.id] } : it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a)} />
+          <Reply it={askText[it.id] ? { ...it, draft_text: askText[it.id] } : it} canWrite={canWrite} canSend={canSend} autoAsk={sendingId === it.id} onClose={() => { setReplying(null); setSendNow(null); }} onFinish={(a) => act(it, a === "waiting" && it.wait ? "approve_draft" : a)} />
         ) : it.draft_text ? (
           <PanelSection label={w ? "Follow-up" : "My draft"} aside={where(it) ?? undefined}>
             <button type="button" className="draft" onClick={() => openReply(it)}><pre>{it.draft_text}</pre></button>

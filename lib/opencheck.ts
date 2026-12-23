@@ -144,7 +144,10 @@ export async function fastText(loopId: string): Promise<string | null> {
 export async function undoDelivery(loopId: string): Promise<{ ok: boolean; error?: string }> {
   const db = sql();
   const [r] = await db<{ id: string }[]>`
-    update loops set context = coalesce(context, '{}'::jsonb)
+    update loops set
+      -- A decision card pick writes "I choose ..." as the text to deliver; undone, the card is open again.
+      draft_text = case when context->>'card_choice_q' = context->'card'->>'question' then null else draft_text end,
+      context = (case when context->>'card_choice_q' = context->'card'->>'question' then context - 'card_choice' - 'card_choice_q' else coalesce(context, '{}'::jsonb) end)
       - 'session_reply' - 'session_reply_confirmed_at' - 'session_reply_error'
       - 'slack_post' - 'slack_post_confirmed_at' - 'slack_post_error' - 'slack_direct_error'
       - 'comment_post' - 'comment_confirmed_at' - 'comment_post_error'

@@ -1,0 +1,80 @@
+/* What Claude is waiting on, beside Focus (Paper Pa2D, Dec 23). */
+.ca-links{display:flex;flex-wrap:wrap;gap:6px 18px;margin:-14px 0 20px;font-size:14px;line-height:20px}
+.ca-links a,.ca-links button{all:unset;cursor:pointer;color:var(--green)}
+.ca-links a:hover,.ca-links button:hover{text-decoration:underline;text-underline-offset:3px}
+.ca-qs{list-style:none;margin:0;padding:0}
+.ca-qs>li{display:flex;gap:14px;border-top:1px solid var(--line);padding:14px 0 16px}
+.ca-qs>li>i{flex:0 0 12px;font-style:normal;font-size:14px;line-height:22px;color:var(--hi,#C5590F)}
+html[data-theme=dark] .ca-qs>li>i{color:#F0A07A}
+.ca-qs>li>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:9px}
+.ca-qs p{margin:0;font-size:14.5px;line-height:22px;font-weight:500;color:var(--ink);text-wrap:pretty}
+.ca-qs small{white-space:pre-line;font-size:13px;line-height:19px;color:var(--mute)}
+.ca-chips{display:flex;flex-wrap:wrap;gap:8px}
+.ca-chips button,.ca-whole{all:unset;box-sizing:border-box;cursor:pointer;min-height:34px;padding:7px 15px;border:1px solid var(--line2);border-radius:18px;font-size:13.5px;line-height:18px;color:var(--ink)}
+.ca-chips button:hover,.ca-whole:hover{background:var(--mint2)}
+.ca-chips button[aria-pressed=true]{background:var(--mint);border-color:var(--green);font-weight:600}
+html[data-theme=dark] .ca-chips button[aria-pressed=true]{background:#17383A}
+.ca-in{display:flex;flex:1;min-width:0}
+.ca-in textarea{all:unset;box-sizing:border-box;width:100%;font-size:14px;line-height:20px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:auto;cursor:text}
+.ca-in textarea::placeholder{color:var(--mute)}
+.ca-in.boxed,.ca-reply{border:1px solid var(--line2);border-radius:12px;background:var(--bg2);padding:10px 14px}
+html[data-theme=dark] .ca-in.boxed,html[data-theme=dark] .ca-reply{background:rgba(255,255,255,.035)}
+.ca-in.boxed:focus-within,.ca-reply:focus-within{border-color:var(--ring)}
+.ca-foot{display:flex;flex-direction:column;gap:12px;width:100%}
+.ca-foot.row,.ca-send{display:flex;flex-direction:row;align-items:center;gap:14px}
+.ca-foot .primary{flex:none;padding:9px 18px;font-size:14px;border-radius:999px;margin:0}
+.ca-foot .primary:disabled{opacity:.5;cursor:default}
+.ca-send span{font-size:13px;line-height:18px;color:var(--mute)}
+.ca-reply{display:flex;align-items:flex-end;gap:10px;padding:7px 7px 7px 15px}
+.ca-reply textarea{padding:5px 0}
+.ca-reply>button{all:unset;flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;cursor:pointer;background:var(--green);color:var(--bg)}
+.ca-reply>button:disabled{background:var(--mint2);color:var(--mute);cursor:default}
+.ca-note{margin:0;font-size:12.5px;line-height:18px;color:var(--mute)}
+.ca-quiet{margin:0;font-size:14px;line-height:22px;color:var(--sub);text-wrap:pretty}
+.ca-now{font-size:13px;line-height:19px;color:var(--mute);margin-top:14px}
+/* The whole message */
+.ca-msg{display:flex;flex-direction:column;gap:14px}
+.ca-by{display:flex;justify-content:space-between;gap:12px;font:500 11px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.ca-by span:first-child{color:var(--hi,#C5590F)}
+html[data-theme=dark] .ca-by span:first-child{color:#F0A07A}
+.ca-msg .md,.ca-fold .md{color:var(--ink)}
+/* Where it left off */
+.ca-h{margin:0;padding-bottom:10px;font:500 11px/14px var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.ca-left{margin:0}
+.ca-left>div{display:flex;gap:16px;border-top:1px solid var(--line);padding:12px 0}
+.ca-left>div:last-child{border-bottom:1px solid var(--line)}
+.ca-left dt{flex:0 0 96px;font-size:14px;line-height:21px;color:var(--mute)}
+.ca-left dd{margin:0;font-size:14.5px;line-height:21px;color:var(--ink)}
+.ca-left dd.strong{font-weight:600}
+.ca-whole{display:inline-block;margin-top:20px}
+/* After you send */
+.ca-fold{border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ca-fold>button{all:unset;box-sizing:border-box;width:100%;cursor:pointer;display:flex;justify-content:space-between;gap:12px;padding:12px 0;font-size:14px;line-height:20px;color:var(--sub)}
+.ca-fold>button i{font-style:normal;transition:transform .2s}
+.ca-fold>button[aria-expanded=true] i{transform:rotate(90deg)}
+.ca-fold>.md{padding:2px 0 16px}
+.ca-list{margin:0;padding:0 0 14px 20px;font-size:14px;line-height:22px;color:var(--ink)}
+.ca-sent{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.ca-bub{box-sizing:border-box;max-width:min(420px,88%);padding:13px 16px;border-radius:16px 16px 3px 16px;background:var(--mint);color:var(--ink);display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:21px}
+html[data-theme=dark] .ca-bub{background:#1D3236}
+.ca-bub p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ca-bub small{display:block;font-size:12.5px;line-height:18px;color:var(--mute)}
+html[data-theme=dark] .ca-bub small{color:rgba(255,255,255,.6)}
+.ca-sent>p{margin:0;font-size:13px;line-height:18px;color:var(--mute);text-align:right}
+.ca-sent>p button{all:unset;cursor:pointer;margin-left:14px;color:var(--green)}
+.ca-sent>p button:hover{text-decoration:underline;text-underline-offset:3px}
+.ca-next{display:block;min-width:0}
+.ca-next button{all:unset;cursor:pointer;display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px;line-height:18px;color:var(--mute)}
+.ca-next button:hover{color:var(--ink)}
+/* Reading */
+.ca-wait{display:flex;flex-direction:column;gap:14px}
+.ca-wait i{height:14px;border-radius:7px;background:var(--mint2);animation:caWait 1.4s ease-in-out infinite}
+.ca-wait i:nth-child(2){width:82%;animation-delay:.12s}
+.ca-wait i:nth-child(3){width:56%;animation-delay:.24s}
+@keyframes caWait{50%{opacity:.45}}
+.ca-links button:focus-visible,.ca-links a:focus-visible,.ca-chips button:focus-visible,.ca-whole:focus-visible,.ca-fold>button:focus-visible,.ca-reply>button:focus-visible,.ca-sent button:focus-visible{outline:2px solid var(--ring);outline-offset:2px}
+@media (max-width:900px){.ca-in textarea{font-size:16px;line-height:22px}}
+@media (prefers-reduced-motion:reduce){.ca-wait i{animation:none}}
+/* The button in Focus */
+.fx.fx-ca{margin-top:16px}
+@media (max-width:640px){.guard .fx-pill.ca-open{background:#206C6B;border-color:#206C6B;height:44px;padding:0 22px}.guard .fx-pill.ca-open b{color:#fff;font-weight:600;font-size:15px}}

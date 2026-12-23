@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { focusContext } from "./actions";
+import { ClaudeAskPanel } from "./claudeask";
 import { ItemPanel } from "./itempanel";
 import { PanelEmail, type RowItem } from "./rows";
 import { NotionPanel } from "./notionpanel";
@@ -18,7 +19,7 @@ const cache = new Map<string, FocusCtx | null>();
  * then the links you'd act on (the email's Upgrade or Pay button, the doc a task links to) and the email itself,
  * which opens in the right panel. Shows nothing when there's nothing beyond the title.
  */
-export function FocusContext({ taskKey, title }: { taskKey: string | null; title: string | null }) {
+export function FocusContext({ taskKey, title, next }: { taskKey: string | null; title: string | null; /** What to go to once a Claude question is answered. */ next?: ReactNode }) {
   const [ctx, setCtx] = useState<FocusCtx | null>(() => (taskKey ? cache.get(taskKey) ?? null : null));
   const [reading, setReading] = useState(false);
   const [doc, setDoc] = useState<{ url: string; label: string } | null>(null);
@@ -32,6 +33,7 @@ export function FocusContext({ taskKey, title }: { taskKey: string | null; title
     return () => { on = false; };
   }, [taskKey, title]);
   if (!ctx || ctx.key !== taskKey) return null;
+  if (ctx.claude) return <ClaudeContext key={ctx.key} ctx={ctx} claude={ctx.claude} next={next} />;
   // The title already opens a task in its task tool, so a bare "Open in Sunsama" would say nothing new.
   const openSource = !ctx.emailLoop && ctx.sourceUrl && ctx.source !== "Sunsama" && !ctx.links.length;
   if (!ctx.about && !ctx.links.length && !ctx.emailLoop && !openSource) return null;
@@ -57,6 +59,25 @@ export function FocusContext({ taskKey, title }: { taskKey: string | null; title
       {doc && typeof document !== "undefined" ? createPortal(<NotionPanel url={doc.url} label={doc.label} onClose={() => setDoc(null)} />, document.body) : null}
       {reading && ctx.emailLoop && typeof document !== "undefined" ? createPortal(<EmailPanel ctx={ctx} onClose={() => setReading(false)} />, document.body) : null}
     </div>
+  );
+}
+
+/** Panels you closed yourself stay closed for the rest of this visit. */
+const closed = new Set<string>();
+
+/**
+ * A Claude chat (Paper Pa2D): what it asked opens beside Focus by itself on a wide screen, since the title alone never
+ * says what to do. Closed, or on a phone, one button opens it.
+ */
+function ClaudeContext({ ctx, claude, next }: { ctx: FocusCtx; claude: { id: string; asks: boolean }; next?: ReactNode }) {
+  const [open, setOpen] = useState(() => !closed.has(claude.id) && typeof window !== "undefined" && window.matchMedia("(min-width:901px)").matches);
+  const close = useCallback(() => { closed.add(claude.id); setOpen(false); }, [claude.id]);
+  return (
+    <>
+      {open ? createPortal(<ClaudeAskPanel id={claude.id} title={ctx.title ?? "Claude"} url={ctx.sourceUrl} onClose={close} next={next} />, document.body) : (
+        <div className="fx fx-ca"><button type="button" className="fx-pill act ca-open" onClick={() => setOpen(true)}><b>{claude.asks ? "See what Claude asked" : "See where it left off"}</b></button></div>
+      )}
+    </>
   );
 }
 

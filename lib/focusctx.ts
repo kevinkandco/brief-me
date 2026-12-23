@@ -1,6 +1,7 @@
 import { sql, USER_ID } from "./db";
 import { actionLinks, loadOriginal, type ActionLink } from "./original";
 import { todaysPlans } from "./firewall";
+import { claudeAsks } from "./claudeask";
 
 /**
  * What Focus shows under the task you're on (Kevin, Dec 15): the parts you can act on and where it came from.
@@ -21,6 +22,8 @@ export type FocusCtx = {
   /** Item title and why, for the email panel's header. */
   title: string | null;
   why: string | null;
+  /** A Claude chat: its panel shows what it asked, or where it left off. */
+  claude?: { id: string; asks: boolean } | null;
 };
 
 const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", sunsama: "Sunsama", claude: "Claude", missive: "Missive" };
@@ -50,8 +53,8 @@ export async function focusContext(key: string, title?: string | null): Promise<
 }
 
 async function loopCtx(key: string, id: string): Promise<FocusCtx | null> {
-  const [r] = await sql()<{ title: string; why: string | null; summary: string | null; source: string | null; source_url: string | null; dedupe_key: string | null }[]>`
-    select title, why, summary, source, source_url, dedupe_key from loops where id = ${id} and user_id = ${USER_ID}`.catch(() => []);
+  const [r] = await sql()<{ title: string; why: string | null; summary: string | null; source: string | null; source_url: string | null; dedupe_key: string | null; context: Parameters<typeof claudeAsks>[0]["context"] }[]>`
+    select title, why, summary, source, source_url, dedupe_key, context from loops where id = ${id} and user_id = ${USER_ID}`.catch(() => []);
   if (!r) return null;
   const mail = r.source === "gmail" || (r.dedupe_key ?? "").startsWith("missive:");
   const o = mail ? await loadOriginal(id).catch(() => null) : null;
@@ -66,6 +69,7 @@ async function loopCtx(key: string, id: string): Promise<FocusCtx | null> {
     key, about: r.summary ? firstSentences(r.summary, ASK_MAX) : r.why ? firstSentences(r.why, ASK_MAX) : null,
     links: links.slice(0, 3), emailLoop: o && r.source === "gmail" ? id : null,
     source: r.source ? SRC[r.source] ?? r.source : null, sourceUrl: r.source_url, title: r.title, why: r.why,
+    claude: r.source === "claude" ? { id, asks: claudeAsks(r) } : null,
   };
 }
 

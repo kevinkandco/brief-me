@@ -1311,6 +1311,11 @@ export async function focusContext(key: string, title?: string | null) {
   try { return await (await import("@/lib/focusctx")).focusContext(key, title); } catch (e) { console.error("focusContext", (e as Error).message); return null; }
 }
 
+/** What a Claude chat is waiting on: its questions, its whole message, or where it left off (Paper Pa2D). */
+export async function claudeAsk(id: string) {
+  try { return await (await import("@/lib/claudeask")).loadClaudeAsk(id); } catch (e) { console.error("claudeAsk", (e as Error).message); return null; }
+}
+
 /** A Notion page to read in the panel, and its comments (Paper Pa1P F). */
 export async function notionPageView(url: string) {
   try { return await (await import("@/lib/notionpage")).loadNotionPage(url); } catch (e) { console.error("notionPageView", (e as Error).message); return { ok: false as const, reason: "error" as const, url }; }

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { sql, USER_ID } from "./db";
+import { keepAsk } from "./askclip";
 
 /**
  * Claude work Brief Me can't list from outside: regular claude.ai chats, Cowork tasks, threads in Kevin's other
@@ -20,6 +21,8 @@ export type WorkReport = {
   did?: string | null;
   needs?: string | null;
   next?: string | null;
+  /** The message Claude is about to send or just sent, word for word, so Kevin can read all of it in Brief Me. */
+  message?: string | null;
   where?: "chat" | "cowork" | "project" | "cloud" | "code" | null;
   place?: string | null;
   chat_title?: string | null;
@@ -77,7 +80,9 @@ export async function reportWork(r: WorkReport) {
     : r.status === "working"
       ? { kind: "they_owe", status: "waiting", title, ctx: { needs: "", did, next: r.next ? clip(r.next, 200) : "Claude is working on it", ...(cur ? { change: did ? clip(did, 140) : "Claude picked it back up", change_at: now } : {}) } }
       : { kind: "they_owe", status: "closed", title, ctx: { needs: "", did: did || "Finished", next: r.next ? clip(r.next, 200) : "", change: `Claude finished: ${clip(did || title, 120)}`, change_at: now } };
-  const ctx = { ...base, ...shape.ctx };
+  const ask = keepAsk(r.message, now);
+  // A new question without its message must not sit under the last one's words.
+  const ctx = { ...base, ...shape.ctx, ...(ask || r.status === "needs_you" ? { ask } : {}) };
   const summary = did || needs || null;
 
   const [row] = await db<{ id: string }[]>`

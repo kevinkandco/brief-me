@@ -1,3 +1,4 @@
+import { lightContext } from "./askclip";
 import { after } from "next/server";
 import { synthesize, VOICE_EAGERLY } from "@/lib/audio";
 import { sinceBrief } from "@/lib/compose";
@@ -55,7 +56,7 @@ export function toRow(l: QueueItem): RowItem {
     source_url: l.source_url, why: l.why, summary: l.summary, draft_text: chose || (wait && (!wait.back || sentBefore)) ? null : l.draft_text,
     due: l.due_at ? new Date(l.due_at).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: TZ }) : null,
     age: ago(l.first_seen_at), first: new Date(l.first_seen_at).toISOString(), last: new Date(l.last_seen_at).toISOString(),
-    context: ctx,
+    context: lightContext(ctx),
   };
 }
 

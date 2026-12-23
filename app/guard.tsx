@@ -42,8 +42,11 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
   const [readOpen, setReadOpen] = useState(false);
   const toRead = reading?.first ?? null;
   // Ending the mode: everything but the button settles back while the brief loads, so the tap reads as taken.
-  const [leaving, setLeaving] = useState(false);
-  useEffect(() => { if (!leaving) return; const t = setTimeout(() => setLeaving(false), 8000); return () => clearTimeout(t); }, [leaving]);
+  const [leaving, setLeaving] = useState<false | "end" | "away">(false);
+  // Stepping away takes about a second. Still here after 8 means the screen is stuck, not the step: load it fresh.
+  useEffect(() => { if (!leaving) return; const t = setTimeout(() => { if (leaving === "away") window.location.reload(); else setLeaving(false); }, 8000); return () => clearTimeout(t); }, [leaving]);
+  // Focus to Away is the same screen with a new session, so it has to come back into view.
+  useEffect(() => { setLeaving(false); }, [startedAt]);
   const focus = mode === "focus";
   const left = until ? new Date(until).getTime() - now : null;
   // When the time runs out with the app open, come back online: close out the mode, refresh the brief and open it.
@@ -124,8 +127,8 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
         {asking ? null : <div className="g-acts">
           <div className="g-pair">
             <HoldButton mode={mode} start={start} stop={stop} />
-            {focus ? <EndFocusSplit keep={keep} place={place} onPick={() => setLeaving(true)} />
-              : <form action={setMode} onSubmit={() => setLeaving(true)}><input type="hidden" name="mode" value="" />{worth ? <input type="hidden" name="then" value="brief" /> : null}<BackButton label={worth ? CATCH_UP : "I'm back"} /></form>}
+            {focus ? <EndFocusSplit keep={keep} place={place} onPick={setLeaving} />
+              : <form action={setMode} onSubmit={() => setLeaving("end")}><input type="hidden" name="mode" value="" />{worth ? <input type="hidden" name="then" value="brief" /> : null}<BackButton label={worth ? CATCH_UP : "I'm back"} /></form>}
           </div>
           {/* Extend only makes sense for a timed mode; "until I return" has no end time to push. */}
           {focus && (until || toRead) ? (

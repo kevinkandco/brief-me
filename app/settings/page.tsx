@@ -181,6 +181,11 @@ export default async function Settings({ searchParams }: { searchParams: Promise
 
           <WhoMatters />
 
+          <div className="rules-h">
+            <span className="eyebrow">Workflows</span>
+          </div>
+          <p className="sub sm">How you answer the things that keep coming in. I use these to write your replies. <a href="/workflows">See your workflows</a></p>
+
           <div className="rules-h" id="rules">
             <span className="eyebrow">Rules</span><span className="n">{lessons.length}</span>
           </div>

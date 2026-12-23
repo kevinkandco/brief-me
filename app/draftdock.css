@@ -70,7 +70,7 @@ html[data-theme=dark] .dk.popped .dk-scrim{background:rgba(0,0,0,.68)}
 @media (prefers-reduced-motion:reduce){.dk.popped .dk-box,.dk.popped .dk-scrim{animation:none}}
 
 /* Triage: the draft and the card's buttons stay at the bottom while the email scrolls behind them. */
-.triage:has(>.tri-dock){padding-bottom:0}
+.triage:has(.tri-dock){padding-bottom:0}
 .tri-card.docked{margin:0;padding-bottom:28px}
 .tri-dock{position:sticky;bottom:0;z-index:3;margin-top:auto;flex-shrink:0;background:var(--bg);border-top:1px solid var(--line2);padding-bottom:calc(18px + env(safe-area-inset-bottom));animation:bmCardIn .34s var(--ease-out)}
 .tri-dock .mc{padding:14px 0 0;max-height:min(50dvh,460px)}

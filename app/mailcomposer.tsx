@@ -7,7 +7,7 @@ import { laterDefaults, laterOptions, whenLabel, type LaterDefaults } from "@/li
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { noReplyLine } from "@/lib/noreply";
-import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
+import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, useDockText, type Dock } from "./draftdock";
 import { PopMenu } from "./popmenu";
 import "./mailcomposer.css";
 
@@ -35,6 +35,15 @@ const toHtml = (t: string) => t.trim().split(/\n{2,}/).map((p) => `<div>${esc(p)
 const kb = (n: number) => (n > 900_000 ? `${(n / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
 // A server action carries the files; Vercel caps a request near 4.5 MB, and base64 adds a third.
 const MAX_UPLOAD = 3_200_000;
+
+/** The words as you'd read them: one blank line between paragraphs. */
+const said = (el: HTMLElement | null) => (el?.innerText ?? "").replace(/\u00a0/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+/** Lines Claude just wrote, shown with the CSS Custom Highlight API where the browser has it. */
+const clearMarks = () => { if (typeof CSS !== "undefined" && "highlights" in CSS) CSS.highlights.delete("claude-new"); };
+const markNew = (els: Element[]) => {
+  if (!els.length || typeof CSS === "undefined" || !("highlights" in CSS)) return;
+  CSS.highlights.set("claude-new", new Highlight(...els.map((e) => { const r = new Range(); r.selectNodeContents(e); return r; })));
+};
 
 /** The text of the box with its lines kept apart, for the folded line. */
 const words = (el: HTMLElement | null) => {
@@ -231,6 +240,25 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
     return () => { on = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loopId]);
+  // Claude's changes from the panel beside it. Paragraphs that stay the same keep their formatting, and the new ones
+  // are marked with the browser's highlighter, which never becomes part of the email.
+  const before = useRef<string[]>([]);
+  useDockText(dock, () => said(body.current), (a) => {
+    const b = body.current;
+    if (!b) return;
+    const same = (s: string) => s.replace(/\s+/g, " ").trim();
+    const was = b.innerHTML;
+    clearMarks();
+    if (a.undo) b.innerHTML = before.current.pop() ?? toHtml(a.text);
+    else {
+      before.current.push(was);
+      const old = new Map(Array.from(b.children).map((c) => [same((c as HTMLElement).innerText), c.outerHTML]));
+      b.innerHTML = a.text.trim().split(/\n{2,}/).map((p) => old.get(same(p)) ?? toHtml(p)).join("<div><br></div>");
+      if (a.mark) markNew(Array.from(b.children).filter((c) => same((c as HTMLElement).innerText) && !old.has(same((c as HTMLElement).innerText))));
+    }
+    dirty.current = true; setWrote(null); setAsIs(null); setErr(null); setEmpty(!b.textContent?.trim());
+  });
+  useEffect(() => clearMarks, []);
   useEffect(() => {
     if (body.current && restore && !body.current.innerHTML) body.current.innerHTML = restore.html;
     else if (body.current && draft && !dirty.current) { body.current.innerHTML = toHtml(draft); setEmpty(false); }
@@ -453,7 +481,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
       <div
         ref={body} className="mc-body" contentEditable={!pend && busy !== "sending"} suppressContentEditableWarning role="textbox" aria-multiline="true"
         aria-label={fresh ? "Your email" : mode === "forward" ? "Your note" : "Your reply"} data-empty={empty || undefined} data-ph={fresh ? "Write your email" : mode === "forward" ? "Add a note (optional)" : canWrite ? WRITE_PH : "Write your reply"}
-        onInput={() => { dirty.current = true; const none = !body.current?.textContent?.trim(); setEmpty(none); if (none) setWrote(null); }}
+        onInput={() => { dirty.current = true; const none = !body.current?.textContent?.trim(); setEmpty(none); if (none) setWrote(null); dock?.onEdit?.(said(body.current)); }}
         onPaste={(e) => {
           // Pasted text comes in plain; formatting is yours to add (keeps odd pasted styles out of the email).
           const t = e.clipboardData.getData("text/plain");
@@ -500,6 +528,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
       ) : null}
       </div>
       {err && ctx ? <p className="mc-err" role="alert">{err}</p> : null}
+      {dock?.below}
 
       {asIs ? <AsIsAsk blank={asIs.blank} onCancel={() => setAsIs(null)} onWrite={() => void rewrite()} onSend={() => send(asIs.at, asIs.label, true)} /> : null}
       <div className="mc-act">

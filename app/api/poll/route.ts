@@ -14,10 +14,12 @@ import { runJudge } from "@/lib/judge";
 import { compileRules } from "@/lib/rules";
 import { getIntegration, saveIntegration } from "@/lib/realtime";
 import { syncProjectPRs } from "@/lib/projectprs";
+import { noticeFlows } from "@/lib/workflows";
 import { syncReading } from "@/lib/reading";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+// The jobs after the response read whole threads and write replies, which can take a couple of minutes.
+export const maxDuration = 300;
 
 // Notification emails from tools are pointers, not items. The hourly check-in folds them into the tool's item.
 const POINTER = /notion\.so|notifications@github\.com|linear\.app|asana\.com/i;
@@ -52,6 +54,8 @@ export async function POST(req: NextRequest) {
   after(() => syncProjectPRs().then(() => undefined).catch((e) => console.error("project prs", (e as Error).message)));
   // Newsletters for the Reading page (lib/reading.ts; itself throttled to every 5 minutes).
   after(() => syncReading().then(() => undefined).catch((e) => console.error("reading", (e as Error).message)));
+  // Ways he keeps answering the same kind of email, offered as workflows (lib/workflows.ts; itself once a week).
+  after(() => noticeFlows().then(() => undefined).catch((e) => console.error("workflows", (e as Error).message)));
   const checkin = await gate().catch((e) => ({ fire: false, why: `gate error: ${(e as Error).message.slice(0, 120)}` }));
   // Code-first pipeline (lib/pipeline.ts): calendar in code, rules refreshed a few times a day, and the batched
   // judge for whatever the sorter escalated. After the response, so the poll stays fast.

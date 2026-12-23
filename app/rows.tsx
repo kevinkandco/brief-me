@@ -10,7 +10,8 @@ import { readLater } from "./readlater";
 import { backAfter, ComesBack, WhenMenu } from "./comesback";
 import { MailComposer, deliverMail, type MailSnap, type QueuedMail } from "./mailcomposer";
 import { SlackComposer, SlackConvo } from "./slackpanel";
-import type { Dock } from "./draftdock";
+import { isTyping, type Dock } from "./draftdock";
+import { ClaudePanel, FlowStrip, StepList, useClaude } from "./triageclaude";
 import { MissiveConvo, MissiveFoot, ReplyBox as MissiveReply, canForwardMissive, type MissiveKept } from "./missivepanel";
 import type { MThread } from "@/lib/missive";
 import { MoveCard, type MoveCtx } from "./movecard";
@@ -796,6 +797,12 @@ function LaterMenu({ defaults, onRead, onPick, onClose }: { defaults: LaterDefau
 
 /** There's an email or conversation folded on the triage card, for ↵ to open. */
 const hasMail = (it: RowItem) => it.source === "gmail" || it.source === "missive";
+/** Claude works these out before you get to them (Paper Pa2C). A follow-up that came back already has its note and its reasons. */
+const plannable = (it: RowItem, canSend: boolean) => !it.ask && !it.wait && !it.dispatch && !it.context?.otp && !delivering(it) && !macOnly(it) && ((it.source === "gmail" && canSend) || it.source === "slack" || it.source === "missive");
+/** A reply box Claude hasn't looked at: it's just yours. */
+const NO_PLAN = { status: "ready" as const, plan: null, cur: null, vers: {}, switching: null, chat: [], live: null, chatErr: null, ask: null, lesson: null, apply: null, back: null, ran: null, running: false };
+/** Claude's own threads have their own way to talk to it. */
+const talkable = (it: RowItem) => !it.ask && !it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it);
 const canClaude = (it: RowItem) => !it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it);
 const canPerson = (it: RowItem) => it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex";
 const fname = (n: string) => n.trim().split(/[\s@]+/)[0] || n;
@@ -1306,9 +1313,19 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
   const fwdSnap = useRef<(() => MailSnap) | null>(null);
   const mvKept = useRef<Record<string, MissiveKept>>({});
   type Sent = { ok: boolean; error?: string; later?: boolean };
-  type Out = { /** Waits for an answer once it goes, so ask when to bring it back. */ waits?: boolean; who: string; text: string; done: string | ((r: Sent) => string); send: () => Promise<Sent>; forget: () => void; reopen: () => void };
+  type Out = { /** Waits for an answer once it goes, so ask when to bring it back. */ waits?: boolean; who: string; text: string; done: string | ((r: Sent) => string); send: () => Promise<Sent>; forget: () => void; reopen: () => void;
+    /** What Claude lined up for when it goes: the steps, and learning from the edits. */ plan?: ReturnType<ReturnType<typeof useClaude>["onSend"]>; scheduled?: boolean };
   const job = useRef<(Out & { id: string; timer: ReturnType<typeof setInterval> }) | null>(null);
   const curId = useRef<string | null>(null);
+  const [claudeOn, setClaudeOn] = useState<string | null>(null);
+  const ai = useClaude(claudeOn);
+  const [flowMenu, setFlowMenu] = useState(false);
+  const [panelOff, setPanelOff] = useState(false);
+  useEffect(() => { try { setPanelOff(localStorage.getItem("bm-claude-panel") === "off"); } catch { /* private window */ } }, []);
+  const showPanel = (v: boolean) => { setPanelOff(!v); try { localStorage.setItem("bm-claude-panel", v ? "on" : "off"); } catch { /* private window */ } };
+  const askBox = useRef<HTMLTextAreaElement>(null);
+  /** What Claude wrote for this one, whether or not it's saved as the draft yet. */
+  const planText = (it: RowItem) => { const s = ai.of(it.id); return s?.cur ? s.vers[s.cur]?.text || null : null; };
   const openReply = (it: RowItem, all?: boolean) => {
     const mk = mvKept.current[it.id];
     if (mk && all !== undefined) mvKept.current[it.id] = { ...mk, all };
@@ -1320,9 +1337,9 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
   /** Email, Slack and Missive replies sit in the pinned box: there's a draft, or you asked to write one. */
   const pinned = (it: RowItem) =>
     ((it.source === "gmail" && canSend && !it.context?.otp) || it.source === "slack" || (it.source === "missive" && !!mThreads[it.id]?.reply))
-    && ((!!it.draft_text && !delivering(it)) || replying === it.id);
+    && (((!!it.draft_text || !!planText(it)) && !delivering(it)) || replying === it.id);
   const dockFor = (it: RowItem, extra?: React.ReactNode): Dock => ({
-    draft: !!it.draft_text && !delivering(it),
+    draft: (!!it.draft_text || !!planText(it)) && !delivering(it),
     folded: !!folded[it.id], onFold: (v) => { setMenu(null); setFolded((f) => ({ ...f, [it.id]: v })); },
     popped: popped === it.id, onPop: (v) => { setMenu(null); setPopped(v ? it.id : null); },
     focus: replying === it.id && writeIn?.id === it.id ? writeIn.n : 0,
@@ -1347,8 +1364,14 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     const r: Sent = await j.send().catch((e: Error) => ({ ok: false, error: e.message }));
     if (r.ok) {
       j.forget();
-      setToast(typeof j.done === "string" ? j.done : j.done(r));
-      if (j.waits) backAfter(id);
+      const said = typeof j.done === "string" ? j.done : j.done(r);
+      setToast(said);
+      if (j.waits && !j.plan?.back) backAfter(id);
+      void j.plan?.after(!!j.scheduled).then((more) => {
+        if (!more) return;
+        setToast(`${said.replace(/\.$/, "")}. ${more}`);
+        setTimeout(() => setToast(null), /Didn't/.test(more) ? 9000 : 4000);
+      });
     } else {
       // Back in triage with what he wrote, right after the card he's on now.
       setGone((g) => { const n = { ...g }; delete n[id]; return n; });
@@ -1367,7 +1390,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
       left -= 1;
       if (left > 0) setOutgoing({ text, left }); else void goOut();
     }, 1000);
-    job.current = { ...o, id: it.id, timer };
+    job.current = { ...o, plan: o.waits || o.scheduled ? ai.onSend(it.id) : undefined, id: it.id, timer };
     setFwding(null); closeReply(); setMenu(null); setUndo(null);
     foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "sent" })), { sent: true });
   };
@@ -1376,7 +1399,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     kept.current[it.id] = q.snap;
     const fwd = q.snap.mode === "forward";
     queueOut(it, {
-      waits: !fwd && !q.at,
+      waits: !fwd && !q.at, scheduled: !fwd && !!q.at,
       who: q.who,
       text: `${q.at ? "Scheduling" : fwd ? "Forwarding" : "Sending"} to ${q.who}${q.at ? ` for ${q.label}` : ""}`,
       done: q.at ? `Goes ${q.label} to ${q.who}. ${it.source === "missive" ? "It's scheduled in Missive" : "It's in your Gmail drafts"} until then.` : `${fwd ? "Forwarded" : "Sent"} to ${q.who}`,
@@ -1419,6 +1442,13 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
   const leftOver = all.filter((i) => skipped.includes(i.id));
   const cur = queue[0];
   useEffect(() => { curId.current = cur?.id ?? null; });
+  useEffect(() => { setClaudeOn(oneByOne ? cur?.id ?? null : null); setFlowMenu(false); }, [oneByOne, cur?.id]);
+  // This card first, then the next one, so it's ready when he gets there.
+  const planNow = oneByOne && canWrite && cur && plannable(cur, canSend) ? cur : null;
+  const planNext = oneByOne && canWrite ? queue.slice(1).find((i) => plannable(i, canSend)) : undefined;
+  const nowReady = !planNow || (!!ai.of(planNow.id) && ai.of(planNow.id)!.status !== "loading");
+  useEffect(() => { if (planNow) void ai.load(planNow.id, { draft: planNow.draft_text }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [planNow?.id]);
+  useEffect(() => { if (planNext && nowReady) void ai.load(planNext.id, { ahead: true, draft: planNext.draft_text }); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [planNext?.id, nowReady]);
   const skip = () => { if (cur?.ask) { answer(cur, "skip"); return; } if (cur) { setSkipped((s) => [...s, cur.id]); setMenu(null); setReplying(null); } };
 
   const hintKey = oneByOne ? items.filter((i) => !i.ask).map((i) => i.id).join(",") : "";
@@ -1436,7 +1466,9 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     const onKey = (e: KeyboardEvent) => {
       // The last card is gone, but its answer can still be taken back.
       if (!cur) { if (e.key === "z" && !e.metaKey && !e.ctrlKey && !e.altKey) runUndo(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && !e.defaultPrevented && !isTyping(e.target) && !handoff && !delegate && fwding !== cur.id && pinned(cur)) { e.preventDefault(); dockSend.current?.(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (flowMenu) return; // the workflow menu has the keyboard
       if (document.querySelector(".tri-top .rdm-pop")) return; // picking music
       if (handoff || delegate) return; // a hand-off panel is open over the card; it has its own keys
       if (fwding === cur.id) { if (e.key === "Escape") closeForward(); return; } // writing a forward: no one-key actions
@@ -1450,6 +1482,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         else if (e.key === "s" || e.key === "ArrowRight" || e.key === "j") answer(cur, "skip");
         return;
       }
+      if (e.key === "/" && !menu && talkable(cur)) { e.preventDefault(); showPanel(true); setTimeout(() => askBox.current?.focus(), 0); return; }
       if (e.key === "Enter" && !menu && !(tag === "BUTTON" || tag === "A" || (e.target as HTMLElement | null)?.getAttribute?.("role") === "button")) {
         const mail = document.querySelector<HTMLElement>(".tri-card [data-mail]");
         if (mail) { e.preventDefault(); mail.click(); }
@@ -1470,6 +1503,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
       else if (e.key === "r" && menu?.kind === "reply") { e.preventDefault(); openReply(cur, false); }
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
       else if (e.key === "r") { e.preventDefault(); if (replying && !pinned(cur)) setReplying(null); else openReply(cur); }
+      else if (e.key === "w" && ai.of(cur.id)?.plan && pinned(cur)) { e.preventDefault(); setFlowMenu(true); }
       else if (e.key === "w") act(cur, "waiting");
       else if (e.key === "f") { e.preventDefault(); markIt(cur); }
       else if (e.key === "d" || e.key === "c" || e.key === "e") act(cur, pinned(cur) ? "done" : doneAs(cur));
@@ -1524,6 +1558,19 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     const stuck = !!cur?.wait?.stuck && replying !== cur.id && !fwd;
     const dock = !!cur && !cur.ask && !stuck && !fwd && pinned(cur) ? dockFor(cur) : null;
     const off = fwd;
+    // Paper Pa2C: the item, the reply on its own card, and Claude beside them.
+    const st = cur ? ai.of(cur.id) : null;
+    const talk = !!cur && canWrite && talkable(cur) && !stuck && !fwd;
+    const planned = !!cur && plannable(cur, canSend);
+    const waitingFor = talk && planned && !dock && replying !== cur!.id && !cur!.draft_text && (!st || st.status === "loading");
+    const split = talk;
+    const two = split && (!!dock || waitingFor || mvWait);
+    if (dock && talk) {
+      dock.still = true; dock.folded = false;
+      dock.apply = st?.apply; dock.readRef = ai.read; dock.onEdit = (t) => ai.onEdit(cur!.id, t);
+      dock.below = <StepList s={st} onTick={(id) => ai.tick(cur!.id, id)} />;
+    }
+    const draftNow = cur ? planText(cur) ?? askText[cur.id] ?? cur.draft_text : null;
     const acts = cur ? (
           <div className="tri-acts">
             <div className={`tri-btns${off ? " off" : ""}`} inert={off}>
@@ -1565,11 +1612,12 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     ) : null;
     const pos = (id: string) => `From triage · ${doneN + 1 + Math.max(0, queue.findIndex((i) => i.id === id))} of ${total}`;
     return (
-      <div className="triage" role="dialog" aria-label="Triage">
+      <div className={`triage${split ? " split" : ""}${two ? " two" : ""}${split && panelOff ? " alone" : ""}`} role="dialog" aria-label="Triage">
+        <div className="tri-main">
         <div className="tri-head">
           <div className="tri-top">
             <span className="prov">Triage · {cur ? `${doneN + 1} of ${total}` : `${doneN} done${leftOver.length ? ` · ${leftOver.length} skipped` : ""}`}</span>
-            <span className="tri-r"><TriageMusic first={music} /><button className="tri-x" onClick={() => setTriage(false)}>Exit</button></span>
+            <span className="tri-r">{split && panelOff ? <button className="tri-x tc-open" onClick={() => showPanel(true)}>Claude</button> : null}<TriageMusic first={music} /><button className="tri-x" onClick={() => setTriage(false)}>Exit</button></span>
           </div>
           <div className="tri-prog">{Array.from({ length: total }).map((_, i) => <i key={i} className={i < doneN ? (doneKinds[i] === "handed" ? "ring" : doneKinds[i] === "marked" ? "nf" : "on") : ""} />)}</div>
           {nfLine && gone[nfLine.id] ? <MarkedLine title={nfLine.title} label={nfLine.label} open={nfMenu} onChange={() => setNfMenu((v) => !v)} onUndo={() => unmarkIt(nfLine.id)} /> : null}
@@ -1641,23 +1689,31 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
               <p className="tri-hint">You handed {fname(hint.person.name)} the last {hint.n === 1 ? "one" : hint.n} from {senderOf(hint.from)} · <button type="button" className="link" onClick={() => toPerson(cur, hint.person)}>Hand to {fname(hint.person.name)}</button></p>
             ) : null}
             {cur.source === "missive" ? <p className="mv-effect">In Missive, Done or Dismiss closes it, or just takes you off if a teammate is on it. Later leaves it as is.</p> : null}
-            {dock ? null : acts}
-            {dock ? null : <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : cur.wait ? `${hasMail(cur) ? "↵ open email · " : ""}D done · R reply · L wait longer · X let it go · S skip` : <>{hasMail(cur) ? "↵ open email · " : ""}D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>}
+            {dock || split ? null : acts}
+            {dock || split ? null : <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : cur.wait ? `${hasMail(cur) ? "↵ open email · " : ""}D done · R reply · L wait longer · X let it go · S skip` : <>{hasMail(cur) ? "↵ open email · " : ""}D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>}
           </div>
+          {waitingFor && !dock ? (
+            <div className="tri-dock tc-reply" key={`${cur.id}|wait`} aria-busy="true">
+              <FlowStrip s={st} c={ai} id={cur.id} open={false} onOpen={() => {}} />
+              <div className="tc-skel" aria-hidden="true"><i /><i /><i /><i /></div>
+              <p className="tc-skel-n">I&apos;ll write a reply if it needs one. <button type="button" className="link" onClick={() => openReply(cur)}>Write it yourself</button></p>
+            </div>
+          ) : null}
           {dock ? (
-            <div className="tri-dock" key={`${cur.id}|dock`}>
+            <div className={`tri-dock${split ? " tc-reply" : ""}`} key={`${cur.id}|dock`}>
+              {split ? <FlowStrip s={planned ? st : st?.cur ? st : { ...NO_PLAN }} c={ai} id={cur.id} open={flowMenu} onOpen={setFlowMenu} /> : null}
               {cur.source === "gmail" ? (
-                <MailComposer loopId={cur.id} dock={dock} draft={askText[cur.id] ?? cur.draft_text} start={startAll === undefined ? undefined : startAll ? "all" : "reply"} restore={mailKept.current[cur.id]} canWrite={canWrite} later={laterPrefs}
+                <MailComposer loopId={cur.id} dock={dock} draft={draftNow} start={startAll === undefined ? undefined : startAll ? "all" : "reply"} restore={mailKept.current[cur.id]} canWrite={canWrite} later={laterPrefs}
                   onKeep={(m) => { mailKept.current[cur.id] = m; }} onClose={closeReply} onSent={() => {}} onQueue={(q) => queueMail(cur, q, "reply")} />
               ) : cur.source === "slack" ? (
-                <SlackComposer loopId={cur.id} dock={dock} draft={askText[cur.id] ?? cur.draft_text} kept={slackKept.current[cur.id]} canWrite={canWrite}
+                <SlackComposer loopId={cur.id} dock={dock} draft={draftNow} kept={slackKept.current[cur.id]} canWrite={canWrite}
                   onKeep={(t) => { slackKept.current[cur.id] = t; }} onClose={closeReply} onSent={() => {}}
                   onQueue={({ send }) => queueOut(cur, {
                     waits: true, who: "Slack", send, text: "Posting in Slack", done: (x) => (x.later ? "Posting it through your Slack connector." : "Posted in Slack"),
                     forget: () => { delete slackKept.current[cur.id]; }, reopen: () => setReplying(cur.id),
                   })} />
               ) : mv ? (
-                <MissiveReply loopId={cur.id} dock={dock} t={mv} draft={askText[cur.id] ?? cur.draft_text} kept={mvKept.current[cur.id]} canWrite={canWrite}
+                <MissiveReply loopId={cur.id} dock={dock} t={mv} draft={draftNow} kept={mvKept.current[cur.id]} canWrite={canWrite}
                   start={replying === cur.id ? startAll : undefined} onForward={mailable ? () => openForward(cur) : undefined}
                   onKeep={(k) => { mvKept.current[cur.id] = k; }} onCancel={closeReply} onDone={closeReply}
                   onQueue={({ who, send }) => queueOut(cur, {
@@ -1665,7 +1721,13 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                     forget: () => { delete mvKept.current[cur.id]; }, reopen: () => setReplying(cur.id),
                   })} />
               ) : null}
+              {split ? null : acts}
+            </div>
+          ) : null}
+          {split ? (
+            <div className="tc-bar" key="bar">
               {acts}
+              <div className="tri-keys">{[dock ? "⌘↵ send" : null, dock && st?.plan ? "W change workflow" : null, "/ ask Claude", hasMail(cur) ? "↵ open email" : null, "D done", dock ? null : "R reply", cur.wait ? "L wait longer" : "L later", "S skip"].filter(Boolean).join(" · ")}</div>
             </div>
           ) : null}
           </>
@@ -1703,6 +1765,9 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             {end && !marks.length ? <button className="fp-link" onClick={() => setTriage(false)}>Back to the list</button> : null}
           </div>
         )}
+        </div>
+        {talk ? <ClaudePanel key={cur!.id} id={cur!.id} title={cur!.title} s={st} c={ai} hasReply={!!dock} marks={cur!.source === "gmail"} plans={planned} boxRef={askBox}
+          onClose={() => showPanel(false)} onRetry={() => void ai.load(cur!.id, { draft: cur!.draft_text, redo: true })} /> : null}
         {handoff ? createPortal(<HandoffPanel loopId={handoff} from={pos(handoff)} backLabel="Back to triage" onClose={() => setHandoff(null)}
           onStarted={(m) => { const it = items.find((i) => i.id === handoff); if (it) handOff(it, "Claude", "started", m); }} />, document.body) : null}
         {delegate ? createPortal(<DelegatePanel loopId={delegate} person={delegateTo} from={pos(delegate)} backLabel="Back to triage" onClose={() => { setDelegate(null); setDelegateTo(null); }}

@@ -167,9 +167,9 @@ async function prepare(l: Row, c: Check): Promise<boolean> {
     return true;
   }
   const { canWriteNow, writeNudge } = await import("./reply");
-  if (!canWriteNow() || !/^(gmail|slack|missive)$/.test(l.source ?? "")) return false;
+  if (!canWriteNow() || !l.counterparty) return false;
   const r = await writeNudge(l.id, { tries: c.sent.length, deadline: c.deadline ? deadlineLabel(c.deadline) : null });
-  if (!r.ok || !r.text || /\[[^\]\n]{1,80}\]/.test(r.text)) return false;
+  if (!r.ok || !r.text || /\[[^\]\n]{1,80}\]/.test(r.text)) { console.error("follow-up not written", r.error ?? "left a blank"); return false; }
   const kept = l.context?.draft_save === "sent" && l.draft_text ? { sent_text: l.draft_text } : {};
   await db`update loops set draft_text = ${r.text}, draft_url = null,
     context = (coalesce(context, '{}'::jsonb) - 'draft_save') || ${db.json({ ...kept, check: { ...c, wrote_at: new Date().toISOString() } } as never)}
@@ -219,13 +219,14 @@ export async function tickWaiting(): Promise<number> {
   await Promise.all(unread.map((l) => readOnce(l.id).then(() => { n++; }).catch(() => null)));
 
   // Coming back within the hour: check they're still quiet and write the follow-up. Claimed first, so two polls never write it twice.
-  const soon = all.filter((l) => { const c = l.context?.check; return c && !unread.includes(l) && !c.wrote_at && (c.write_tries ?? 0) < 3 && Date.parse(c.at) - 3600_000 <= now; }).slice(0, 3);
+  // Three quick tries, then three an hour apart, so a short outage doesn't leave it unwritten.
+  const soon = all.filter((l) => { const c = l.context?.check; return c && !unread.includes(l) && !c.wrote_at && (c.write_tries ?? 0) < 6 && Date.parse(c.at) - 3600_000 <= now; }).slice(0, 3);
   await Promise.all(soon.map(async (l) => {
     const c = l.context!.check!;
     const mine: Check = { ...c, write_tries: (c.write_tries ?? 0) + 1 };
     const [claim] = await db`update loops set context = context || ${db.json({ check: mine, check_claim: new Date().toISOString() } as never)}
       where id = ${l.id} and context->'check'->>'set_at' = ${c.set_at} and coalesce((context->'check'->>'write_tries')::int, 0) = ${c.write_tries ?? 0}
-        and coalesce((context->>'check_claim')::timestamptz, 'epoch') < now() - interval '3 minutes' returning id`;
+        and coalesce((context->>'check_claim')::timestamptz, 'epoch') < now() - ${(c.write_tries ?? 0) < 3 ? "3 minutes" : "1 hour"}::interval returning id`;
     if (!claim) return;
     if (await prepare(l, mine).catch((e) => { console.error("follow-up", (e as Error).message); return false; })) n++;
   }));

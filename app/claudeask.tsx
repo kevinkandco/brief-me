@@ -26,9 +26,11 @@ function when(at: string | null, time = false): string {
 
 /** Skipped questions are named, so silence never reads as a yes. */
 const SKIPPED = "Skipping this one for now.";
+/** With a note at the end, a blank may well be answered there, so it isn't called skipped. */
+const SEE_NOTE = "No answer here. My note at the end may cover it.";
 export function composeAnswers(questions: AskQuestion[], answers: Record<number, string>, extra: string): string {
   const any = questions.some((_, i) => answers[i]?.trim());
-  const parts = any ? questions.map((q, i) => `${questions.length > 1 ? `${i + 1}. ` : ""}${q.q}\n${answers[i]?.trim() || SKIPPED}`) : [];
+  const parts = any ? questions.map((q, i) => `${questions.length > 1 ? `${i + 1}. ` : ""}${q.q}\n${answers[i]?.trim() || (extra.trim() ? SEE_NOTE : SKIPPED)}`) : [];
   return [...parts, extra.trim()].filter(Boolean).join("\n\n");
 }
 

@@ -94,5 +94,8 @@ export async function reportWork(r: WorkReport) {
       closed_reason = excluded.closed_reason, closed_at = excluded.closed_at, snooze_until = null, last_seen_at = now(),
       context = coalesce(loops.context, '{}'::jsonb) || excluded.context
     returning id`;
-  return { ok: true, loop_id: row.id, shows_as: shape.status === "open" ? "Needs you" : shape.status === "waiting" ? "Waiting on Claude" : "Handled: Claude finished" };
+  // Asked nicely in the schema and still left out, so say it where the caller will read it.
+  const missing = r.status === "needs_you" && !ask
+    ? "The user can't see what you asked. Call report_work again now with the same url or conversation_id and `message` set to your full message to them, word for word." : undefined;
+  return { ok: true, ...(missing ? { missing } : {}), loop_id: row.id, shows_as: shape.status === "open" ? "Needs you" : shape.status === "waiting" ? "Waiting on Claude" : "Handled: Claude finished" };
 }

@@ -10,6 +10,8 @@ import "./draftdock.css";
  *
  * Popping out only changes how the same box is laid out. It never remounts, so the cursor and your edits stay.
  */
+/** Claude put words in the box (Paper Pa2C). Each n is applied once; mark shows what's new, undo puts back what was there. */
+export type Apply = { n: number; text: string; mark?: boolean; undo?: boolean };
 export type Dock = {
   /** There's a draft, so the box folds. Without one (you tapped Reply), it closes instead. */
   draft: boolean;
@@ -29,7 +31,29 @@ export type Dock = {
   extra?: ReactNode;
   /** ⌘↵ from outside the box. */
   sendRef?: RefObject<(() => void) | null>;
+  apply?: Apply | null;
+  /** Reads the words in the box. */
+  readRef?: RefObject<(() => string) | null>;
+  /** You changed the words by hand. */
+  onEdit?: (text: string) => void;
+  /** Between the words and the Send row: what else happens when it goes. */
+  below?: ReactNode;
+  /** On its own card in triage: it has nothing to fold into. */
+  still?: boolean;
 };
+
+/** Hands Claude's changes to a composer once each, and lets the page read what's written. */
+export function useDockText(dock: Dock | undefined, read: () => string, put: (a: Apply) => void) {
+  const n = useRef(dock?.apply?.n ?? 0);
+  const a = dock?.apply;
+  useEffect(() => { if (a && a.n !== n.current) { n.current = a.n; put(a); } });
+  const ref = dock?.readRef;
+  useEffect(() => {
+    if (!ref) return;
+    ref.current = read;
+    return () => { ref.current = null; };
+  });
+}
 
 export const isTyping = (t: EventTarget | null) => {
   const a = t as HTMLElement | null;
@@ -95,7 +119,7 @@ export function DockButtons({ dock, busy, onClose, closeLabel }: { dock: Dock; b
   return (
     <>
       {dock.folded ? null : <button type="button" className="dk-ic" aria-label="Pop out the reply" title="Pop out" onClick={() => dock.onPop(true)}><Ic d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" /></button>}
-      {dock.draft ? (
+      {dock.still && dock.draft ? null : dock.draft ? (
         <button type="button" className="dk-ic dk-fold" aria-label={dock.folded ? "Open the draft" : "Fold the draft"} aria-expanded={!dock.folded} title={dock.folded ? "Open" : "Fold"} disabled={busy} onClick={() => dock.onFold(!dock.folded)}><Ic d={dock.folded ? "M5 16l7-7 7 7" : "M5 9l7 7 7-7"} /></button>
       ) : <button type="button" className="mc-x" aria-label={closeLabel} onClick={onClose}>✕</button>}
     </>

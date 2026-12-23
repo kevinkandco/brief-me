@@ -1,0 +1,38 @@
+/* Workflows (Paper Pa2C G) */
+.wf .sub{margin-bottom:22px}
+.wf-new{display:flex;align-items:flex-end;gap:10px;padding:12px 12px 12px 16px;border:1px solid var(--line2);border-radius:14px;background:var(--card)}
+.wf-new:focus-within{border-color:var(--green)}
+.wf-new textarea{all:unset;box-sizing:border-box;flex:1;font-size:15px;line-height:22px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;min-height:44px}
+.wf-new textarea::placeholder{color:var(--mute)}
+.wf-new button{flex:none}
+.wf-msg{margin:10px 0 0;font-size:13.5px;color:var(--hi)}
+.wf-card{display:flex;flex-direction:column;gap:10px;margin-top:16px;padding:18px 20px 20px;border:1px solid color-mix(in srgb,var(--green) 45%,transparent);border-radius:16px;background:var(--card)}
+.wf-card h2{margin:0;font-size:19px;line-height:26px;font-weight:700;color:var(--ink)}
+.wf-card p{margin:0;font-size:14.5px;line-height:22px;color:var(--sub)}
+.wf-card p b{font-weight:600;color:var(--ink);margin-right:4px}
+.wf-sec{margin-top:34px}
+.wf-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.wf-h .link,.wf-row .link,.wf-rule .link{flex:none;border:0;background:none;padding:4px 2px;font-size:13px;font-weight:600;color:var(--green)}
+.wf-h .link:hover,.wf-row .link:hover,.wf-rule .link:hover{text-decoration:underline;background:none}
+.wf-row{display:flex;align-items:center;gap:14px;padding:4px 0;border-bottom:1px solid var(--line)}
+.wf-open{all:unset;box-sizing:border-box;flex:1;min-width:0;padding:11px 0;display:flex;flex-direction:column;gap:3px}
+button.wf-open{cursor:pointer}
+.wf-open b{font-size:15px;line-height:21px;font-weight:600;color:var(--ink)}
+.wf-open span{font-size:13.5px;line-height:20px;color:var(--mute)}
+button.wf-open:hover b,.wf-row.on b{color:var(--green)}
+button.wf-open:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:6px}
+.wf-keep{flex:none;padding:6px 13px;font-size:13px}
+.wf-n{flex:none;font-size:13px;color:var(--mute)}
+.wf-none{margin:0;padding:14px 0;font-size:14px;line-height:21px;color:var(--mute)}
+.wf-steps{margin:0;padding:0;list-style:none;counter-reset:s;display:flex;flex-direction:column;gap:9px}
+.wf-steps li{counter-increment:s;display:flex;gap:12px;font-size:14.5px;line-height:21px;color:var(--sub)}
+.wf-steps li::before{content:counter(s);flex:none;width:12px;color:var(--mute)}
+.wf-steps span{flex:1}
+.wf-steps small{flex:none;font-size:12.5px;color:var(--mute)}
+.wf-rule{display:flex;align-items:baseline;gap:12px;padding:6px 0;font-size:14.5px;line-height:21px;color:var(--sub)}
+.wf-rule span{flex:1}
+.wf-rule small{display:block;font-size:12.5px;line-height:18px;color:var(--mute)}
+.wf-change{display:flex;gap:8px;margin-top:8px}
+.wf-change input{flex:1;padding:9px 12px;border-radius:10px;border:1px solid var(--line2);background:transparent;color:var(--ink);font:inherit;font-size:14px}
+.wf-change input:focus{outline:none;border-color:var(--green)}
+@media (max-width:600px){.wf-row{flex-wrap:wrap;gap:4px 14px}.wf-open{flex:1 1 100%;padding-bottom:2px}.wf-row .wf-n,.wf-row .wf-keep{margin-bottom:10px}.wf-row .link{margin-bottom:10px}.wf-change input,.wf-new textarea{font-size:16px}}

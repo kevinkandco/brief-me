@@ -245,6 +245,7 @@ export async function cancelScheduled(loopId: string) {
   const s = row?.context?.scheduled_send as { prev?: { kind: string; status: string; title: string }; draft_id?: string } | undefined;
   if (!row || !s) return { ok: false, error: "Already sent" };
   const p = s.prev ?? { kind: row.kind, status: "open", title: row.title };
+  await db`update item_plans set armed = '[]'::jsonb where loop_id = ${loopId} and user_id = ${USER_ID}`;
   await db`update loops set kind = ${p.kind}, status = ${p.status === "closed" || p.status === "waiting" ? "open" : p.status}, title = ${p.title},
     closed_at = null, closed_reason = null,
     context = (coalesce(context, '{}'::jsonb) - 'scheduled_send') || ${db.json({ gmail_draft_id: s.draft_id ?? null })}
@@ -269,6 +270,9 @@ export async function sendDue(): Promise<number> {
       n++;
       await db`update loops set draft_url = null, context = coalesce(context, '{}'::jsonb) || ${db.json({ draft_save: "sent", sent_at: new Date().toISOString(), sent_to: s.to })} where id = ${r.id}`;
       await db`insert into events (user_id, type, summary, loop_id, source) values (${USER_ID}, 'handled', ${`Sent your scheduled email to ${s.to}: ${r.title}`}, ${r.id}, 'gmail')`;
+      // What he ticked under "When you send" was waiting for the email to go (lib/steps.ts).
+      const { runArmed } = await import("./steps");
+      await runArmed(r.id).catch((e) => console.error("armed steps", (e as Error).message));
     } catch (e) {
       // Usually: Kevin opened the draft in Gmail and sent or deleted it himself. Say so; never retry blindly.
       console.error("scheduled send", (e as Error).message);

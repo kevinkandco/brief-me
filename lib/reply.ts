@@ -28,6 +28,13 @@ export const canWriteNow = () => !!(process.env.ANTHROPIC_API_KEY || process.env
 // to the next one; once Gateway credit is added the best model is used with no code change.
 const GATEWAY_MODELS = (process.env.REPLY_MODELS ?? "anthropic/claude-opus-5.5,anthropic/claude-sonnet-5.5,anthropic/claude-haiku-5.5").split(",");
 
+/** A client and model for work that streams or uses tools (the triage chat): the direct key, else the gateway. */
+export async function claude(): Promise<{ client: Anthropic; model: string }> {
+  if (process.env.ANTHROPIC_API_KEY) return { client: new Anthropic(), model: "claude-opus-5-5" };
+  const apiKey = process.env.AI_GATEWAY_API_KEY || (await getVercelOidcToken());
+  return { client: new Anthropic({ apiKey, baseURL: "https://ai-gateway.vercel.sh" }), model: GATEWAY_MODELS[0] };
+}
+
 type Params = Omit<Anthropic.MessageCreateParamsNonStreaming, "model">;
 
 export async function ask(params: Params, only?: string) {

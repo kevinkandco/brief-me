@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { PopMenu } from "./popmenu";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { backPlanAction, moveBackAction } from "./actions";
 import { PanelSection } from "./itempanel";
@@ -123,19 +124,11 @@ function local(iso: string) {
 
 /** The menu on a date: "Mon, Dec 28 ▾" on a row, "Wait longer ▾" on something that came back. */
 export function WhenMenu({ id, who, handoff = false, never = true, onMoved, onClose }: { id: string; who: string; /** Handed to a person: it keeps one date, no rhythm. */ handoff?: boolean; /** Offer "No answer needed". */ never?: boolean; onMoved: (label: string, closed: boolean) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null);
   const [pick, setPick] = useState(false);
   const { move, busy, err } = useMove(id, (r) => onMoved(r.day ?? "later", r.closed));
-  useEffect(() => {
-    ref.current?.querySelector("button")?.focus({ preventScroll: true });
-    ref.current?.scrollIntoView({ block: "nearest" });
-    const away = (e: PointerEvent) => { const t = e.target as Element; if (!ref.current?.contains(t) && !t.closest?.("[data-when]")) onClose(); };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const on = (every: number) => dayLabel(nextAt({ every, kind: "other", by: "you", from: new Date().toISOString() }));
   return (
-    <div className="tri-pop cb-menu" ref={ref} role="menu" aria-label="Bring it back" aria-busy={busy} onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <PopMenu className="cb-menu" label="Bring it back" scroll busy={busy} onClose={onClose}>
       {([[1, "Next working day"], [2, "In 2 working days"], [3, "In 3 working days"], [5, "In a week"], [10, "In two weeks"]] as const).map(([n, label]) => (
         <button key={n} type="button" role="menuitem" disabled={busy} onClick={() => move({ day: ymd(nextAt({ every: n, kind: "other", by: "you", from: new Date().toISOString() })) })}><span>{label}</span><small>{on(n)}</small></button>
       ))}
@@ -144,7 +137,7 @@ export function WhenMenu({ id, who, handoff = false, never = true, onMoved, onCl
       {err ? <p className="cb-err" role="alert">{err === "when" ? NOT_A_DATE : err}</p> : null}
       {!handoff && never ? <><hr /><button type="button" role="menuitem" disabled={busy} onClick={() => move({ never: true })}><span>I don&apos;t need an answer</span></button></> : null}
       <p className="tri-pop-note">If {who} answers sooner, it comes back then.</p>
-    </div>
+    </PopMenu>
   );
 }
 

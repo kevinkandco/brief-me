@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { PopMenu } from "./popmenu";
 import { useRouter } from "next/navigation";
 import { dropMeetingMove, moveMeetingNow, undoMeetingMove } from "./actions";
 import "./movecard.css";
@@ -99,9 +100,9 @@ export function MoveCard({ loopId, move, slack, onAsk }: { loopId: string; move:
       <div className="mv-act">
         <button type="button" className="primary" disabled={busy} onClick={() => run(() => moveMeetingNow(loopId, pick, post ? reply : null))}>{busy ? "Moving…" : "Move it"}</button>
         <span className="ip-pop">
-          <button type="button" className={`ghost${menu ? " on" : ""}`} onClick={() => { setMenu(!menu); setCustom(false); }}>Other time <span aria-hidden>▾</span></button>
+          <button type="button" className={`ghost${menu ? " on" : ""}`} aria-haspopup="menu" aria-expanded={menu} onClick={() => { setMenu(!menu); setCustom(false); }}>Other time <span aria-hidden>▾</span></button>
           {menu ? (
-            <div className="tri-pop mv-pop" role="menu" aria-label="Other time">
+            <PopMenu className="mv-pop" label="Other time" onClose={() => setMenu(false)}>
               <p className="mv-pop-h">{weekday(move.to.start)}, when you&apos;re free</p>
               {[{ start: move.to.start, end: move.to.end, tag: move.free ? (move.kept_time ? "your usual" : "they said") : null }, ...move.options.map((o) => ({ ...o, tag: null as string | null }))]
                 .filter((o, i) => i > 0 || move.free)
@@ -118,7 +119,7 @@ export function MoveCard({ loopId, move, slack, onAsk }: { loopId: string; move:
                 </form>
               ) : <button role="menuitem" onClick={() => setCustom(true)}><span>Pick a day and time…</span></button>}
               {onAsk ? <button role="menuitem" onClick={() => { setMenu(false); onAsk(`What time works ${weekday(move.to.start)}?`); }}><span>Ask {move.with} what time works</span></button> : null}
-            </div>
+            </PopMenu>
           ) : null}
         </span>
         <button type="button" className="ghost quiet" disabled={busy} onClick={() => { setGone(true); start(async () => { await dropMeetingMove(loopId); router.refresh(); }); }}>Not this</button>

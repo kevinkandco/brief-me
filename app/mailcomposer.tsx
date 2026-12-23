@@ -8,6 +8,7 @@ import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft
 import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { noReplyLine } from "@/lib/noreply";
 import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
+import { PopMenu } from "./popmenu";
 import "./mailcomposer.css";
 
 /**
@@ -404,23 +405,23 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
             {mode === "reply" ? "Reply" : mode === "all" ? "Reply all" : "Forward"} <i>▾</i>
           </button>
           {menu === "mode" ? (
-            <div className="tri-pop mc-menu" role="menu">
+            <PopMenu className="mc-menu" onClose={() => setMenu(null)}>
               <button role="menuitem" onClick={() => pickMode("reply")}><span>Reply</span><small>{ctx ? first(ctx.to[0] ?? "") : ""}</small></button>
               {ctx?.ccAll.length ? <button role="menuitem" onClick={() => pickMode("all")}><span>Reply all</span><small>+{ctx.ccAll.length}</small></button> : null}
               <button role="menuitem" onClick={() => pickMode("forward")}><span>Forward</span><small>{ctx?.files.length ? `with ${ctx.files.length} ${ctx.files.length === 1 ? "file" : "files"}` : ""}</small></button>
-            </div>
+            </PopMenu>
           ) : null}
         </span>}
         {dock ? <DockLine dock={dock} text={words(body.current) || draft || ""} /> : null}
         <span className="sp" />
         <span className="mc-pop mc-frompop">
           {fromList.length > 1 ? (
-            <button type="button" className="mc-from" aria-haspopup="menu" onClick={() => setMenu(menu === "from" ? null : "from")}>from {from} <i>▾</i></button>
+            <button type="button" className="mc-from" aria-haspopup="menu" aria-expanded={menu === "from"} onClick={() => setMenu(menu === "from" ? null : "from")}>from {from} <i>▾</i></button>
           ) : <span className="mc-from">{from ? `from ${from}` : ""}</span>}
           {menu === "from" ? (
-            <div className="tri-pop mc-menu right" role="menu">
+            <PopMenu className="mc-menu right" onClose={() => setMenu(null)}>
               {fromList.map((f) => <button key={f.email} role="menuitem" onClick={() => { setFrom(f.email); setMenu(null); }}><span>{f.email}</span><small>{f.email === from ? "✓" : ""}</small></button>)}
-            </div>
+            </PopMenu>
           ) : null}
         </span>
         {dock ? <DockButtons dock={dock} busy={!!pend} onClose={onClose} closeLabel="Close the reply" />
@@ -505,10 +506,10 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
         <span className="mc-pop">
           <span className="mc-send">
             <button type="button" className="primary" disabled={blocked} onClick={() => send(null, "now")}>{busy === "sending" ? "Sending…" : mode === "forward" ? "Forward" : "Send"}</button>
-            {fresh ? null : <button type="button" className="primary mc-caret" disabled={blocked} aria-label="Send later" aria-haspopup="menu" onClick={() => setMenu(menu === "send" ? null : "send")}>▾</button>}
+            {fresh ? null : <button type="button" className="primary mc-caret" disabled={blocked} aria-label="Send later" aria-haspopup="menu" aria-expanded={menu === "send"} onClick={() => setMenu(menu === "send" ? null : "send")}>▾</button>}
           </span>
           {menu === "send" ? (
-            <div className="tri-pop mc-menu up" role="menu" aria-label="Send later">
+            <PopMenu className="mc-menu up" label="Send later" onClose={() => setMenu(null)}>
               {laterOptions(defaults).map((o) => (
                 <button key={o.key} role="menuitem" onClick={() => send(o.at.toISOString(), whenLabel(o.at))}><span>Send {o.label.toLowerCase()}</span><small>{whenLabel(o.at)}</small></button>
               ))}
@@ -517,7 +518,7 @@ export function MailComposer({ loopId = "", fresh, forward = false, start, dock,
                 <input type="datetime-local" name="at" required aria-label="Send at" />
                 <button type="submit" className="primary">Set</button>
               </form>
-            </div>
+            </PopMenu>
           ) : null}
         </span>
         <span className="mc-ic">

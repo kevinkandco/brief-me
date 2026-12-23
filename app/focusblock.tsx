@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, useTransition } from "react";
+import { PopMenu } from "./popmenu";
 import "./nextfocus.css";
 import { chooseWork, focusLaterAction, focusLaterUndoAction, pickSet, takeBackClaudeAction } from "./actions";
 import { laterDefaults, laterOptions } from "@/lib/later";
@@ -143,7 +144,7 @@ export function BlockList({ rows, curKey, peek, onPeek, checked = null, setId, u
                       : r.task.minutes ? <span className="fb-s fb-min">{r.task.minutes} min</span> : null}
                 {!striking && r.who === "you" ? (
                   <span className="fb-lw">
-                    <button type="button" className="fb-later" aria-expanded={menuKey === r.task.key} onClick={() => setMenuKey(menuKey === r.task.key ? null : r.task.key)}>Later ▾</button>
+                    <button type="button" className="fb-later" aria-haspopup="menu" aria-expanded={menuKey === r.task.key} onClick={() => setMenuKey(menuKey === r.task.key ? null : r.task.key)}>Later ▾</button>
                     {menuKey === r.task.key ? <RowLater task={r.task} setId={setId ?? null} until={until ?? null} onClose={() => setMenuKey(null)} onDone={(msg, undo) => { setMenuKey(null); setNote({ msg, undo }); }} /> : null}
                   </span>
                 ) : null}
@@ -205,17 +206,8 @@ function RowLater({ task, setId, until, onClose, onDone }: { task: PickT; setId:
     onDone(msg, () => { void focusLaterUndoAction(loopId!); });
   });
   const opts = pick ? laterOptions(laterDefaults(null)) : [];
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    ref.current?.querySelector("button")?.focus({ preventScroll: true });
-    const out = (e: MouseEvent) => { if (ref.current && !ref.current.parentElement?.contains(e.target as Node)) onClose(); };
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
-    document.addEventListener("mousedown", out);
-    window.addEventListener("keydown", esc, true);
-    return () => { document.removeEventListener("mousedown", out); window.removeEventListener("keydown", esc, true); };
-  }, [onClose]);
   return (
-    <div className="tri-pop tri-dismiss fb-pop" ref={ref} role="menu" aria-label="Later" onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
+    <PopMenu className="tri-dismiss fb-pop" label="Later" onClose={onClose}>
       {loopId ? (pick ? (
         opts.map((o) => <button key={o.key} role="menuitem" disabled={pending} onClick={() => go("at", o.at.toISOString(), `Back in Needs you ${o.label.toLowerCase()}`)}><span><b>{o.label}</b></span></button>)
       ) : (
@@ -234,6 +226,6 @@ function RowLater({ task, setId, until, onClose, onDone }: { task: PickT; setId:
           <button role="menuitem" type="submit"><span><b>Not in this focus</b><small>Stays on your list. The task isn&apos;t changed.</small></span></button>
         </form>
       )}
-    </div>
+    </PopMenu>
   );
 }

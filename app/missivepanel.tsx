@@ -11,6 +11,7 @@ import type { AssignedView, MEntry, MThread } from "@/lib/missive";
 import { effectFor } from "@/lib/missiveeffect";
 import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
 import { MailComposer } from "./mailcomposer";
+import { PopMenu } from "./popmenu";
 import "./mailcomposer.css";
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
@@ -35,7 +36,7 @@ const day = (t: number) => {
 };
 const first = (n: string) => n.replace(/<[^>]*>/g, "").trim().split(/\s+/)[0] || n;
 
-function Entry({ e, open: startOpen }: { e: MEntry; open: boolean }) {
+function Entry({ e, open: startOpen, latest }: { e: MEntry; open: boolean; latest?: boolean }) {
   const [open, setOpen] = useState(startOpen);
   if (e.kind === "comment") {
     return (
@@ -47,7 +48,7 @@ function Entry({ e, open: startOpen }: { e: MEntry; open: boolean }) {
   }
   return (
     <div className={`ip-tm${open ? " open" : ""} mv-e`}>
-      <button type="button" className="ip-tm-h" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" className="ip-tm-h" data-mail={latest || undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
         <b>{e.from}</b><span>{open ? (e.to ? `to ${e.to}` : "") : e.preview}</span><small>{day(e.at)}</small>
       </button>
       {open ? <div className="ip-tm-in"><EmailFrame html={e.html} text={e.text} /></div> : null}
@@ -56,7 +57,7 @@ function Entry({ e, open: startOpen }: { e: MEntry; open: boolean }) {
 }
 
 /** The conversation, read in place. */
-export function MissiveConvo({ loopId, onThread }: { loopId: string; onThread: (t: MThread | null) => void }) {
+export function MissiveConvo({ loopId, folded = false, onThread }: { loopId: string; /** Triage: emails start as one line each and open on a tap or ↵ (Kevin, Dec 23). */ folded?: boolean; onThread: (t: MThread | null) => void }) {
   const [t, setT] = useState<MThread | null | undefined>(undefined);
   const [err, setErr] = useState<string | null>(null);
   useEffect(() => {
@@ -77,7 +78,7 @@ export function MissiveConvo({ loopId, onThread }: { loopId: string; onThread: (
     <PanelSection label={[t.where, who.length ? `assigned to ${who.join(" and ")}` : null].filter(Boolean).join(" · ") || "In Missive"} rule>
       {t.more ? <p className="ip-note">{t.more} earlier {t.more === 1 ? "message" : "messages"} in Missive</p> : null}
       <div className="ip-mail mv">
-        {t.entries.map((e) => <Entry key={e.id} e={e} open={e.id === lastEmail} />)}
+        {t.entries.map((e) => <Entry key={e.id} e={e} open={!folded && e.id === lastEmail} latest={e.id === lastEmail} />)}
       </div>
     </PanelSection>
   );
@@ -181,16 +182,16 @@ export function MissiveFoot({ loopId, t, draft, dock, kept, onKeep, canWrite, on
         <span className="sp" />
         <button type="button" className="ghost" disabled={!t || busy} onClick={() => run(() => missiveCloseAction(loopId), "Closed in Missive.")}>Close</button>
         <span className="ip-pop">
-          <button type="button" className={`ghost${assign ? " on" : ""}`} disabled={!t || busy} aria-expanded={assign} onClick={() => setAssign(!assign)}>Assign ▾</button>
+          <button type="button" className={`ghost${assign ? " on" : ""}`} disabled={!t || busy} aria-haspopup="menu" aria-expanded={assign} onClick={() => setAssign(!assign)}>Assign ▾</button>
           {assign && t ? (
-            <div className="tri-pop mv-pop" role="menu" aria-label="Assign to">
+            <PopMenu className="mv-pop" label="Assign to" onClose={() => setAssign(false)}>
               {t.people.map((p) => (
                 <button key={p.id} role="menuitem" onClick={() => { setAssign(false); run(() => missiveAssignAction(loopId, p.id, t.assignedToMe), `Assigned to ${first(p.name)}${t.assignedToMe ? ", and you're off it" : ""}.`); }}>
                   <span>{p.name}</span>{t.assignees.some((a) => a.id === p.id) ? <small>already on it</small> : null}
                 </button>
               ))}
               {t.assignedToMe ? <p className="mv-pop-note">You come off it when you assign someone else.</p> : null}
-            </div>
+            </PopMenu>
           ) : null}
         </span>
         {children}
@@ -339,11 +340,11 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
         <span className="mc-pop">
           <button type="button" className="mc-mode" aria-haspopup="menu" aria-expanded={menu} disabled={busy || writing || d.left !== null} onClick={() => setMenu(!menu)}>Reply{r.cc.length && all ? " all" : ""} <i>▾</i></button>
           {menu ? (
-            <div className="tri-pop mc-menu" role="menu">
+            <PopMenu className="mc-menu" onClose={() => setMenu(false)}>
               <button type="button" role="menuitem" onClick={() => pickAll(false)}><span>Reply</span><small>{r.to[0] ? first(show(r.to[0])) : ""}</small></button>
               {r.cc.length ? <button type="button" role="menuitem" onClick={() => pickAll(true)}><span>Reply all</span><small>+{r.cc.length}</small></button> : null}
               <button type="button" role="menuitem" onClick={() => { setMenu(false); onForward(); }}><span>Forward</span></button>
-            </div>
+            </PopMenu>
           ) : null}
         </span>
       ) : <b>Reply{r.cc.length ? (all ? " all" : "") : ""}</b>}{r.from ? <span>from {r.from}</span> : null}{dock ? <><i className="sp" /><DockButtons dock={dock} busy={d.left !== null} onClose={onCancel} closeLabel="Cancel" /></> : <button type="button" className="mc-x" aria-label="Cancel" onClick={onCancel}>×</button>}</div>

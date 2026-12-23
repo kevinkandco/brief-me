@@ -23,6 +23,8 @@ export type ReplyCtx = {
   text: string; used: Used[];
   /** The conversation itself was read. Without it a draft would be a guess from a summary. */
   read: boolean;
+  /** Changes when a new message arrives, so a reply written before it can be written again. */
+  seen: string | null;
   person: { name: string | null; email: string | null } };
 
 const cap = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -72,7 +74,7 @@ export async function pastEmailsTo(email: string, skipThread: string | null, max
 }
 
 /** The days ahead, as Kevin's calendar has it (busy times only). */
-async function calendarText(days: number): Promise<string | null> {
+export async function calendarText(days: number): Promise<string | null> {
   const now = new Date();
   const r = await calendarWhileAway(now, new Date(now.getTime() + days * 864e5));
   if (r.source === "none") return null;
@@ -93,7 +95,7 @@ export async function replyContext(item: { id: string; dedupe_key?: string | nul
   const used: Used[] = [];
   const parts: string[] = [];
   let personName: string | null = null, personEmail: string | null = null;
-  let convo = "", latest = "";
+  let convo = "", latest = "", seen: string | null = null;
 
   // 1. The conversation itself.
   if (key.startsWith("gmail:") || key.startsWith("missive:")) {
@@ -102,6 +104,7 @@ export async function replyContext(item: { id: string; dedupe_key?: string | nul
       personName = o.from ?? null;
       personEmail = o.fromAddr ?? (EMAIL.test(bare(o.from ?? "")) ? bare(o.from) : null);
       const thread = o.thread ?? [];
+      seen = `${o.date ?? ""}|${thread.length}`;
       // Everything they've sent since Kevin last wrote still needs an answer, so it's read whole, like the latest one.
       const lastMine = thread.map((m) => m.mine).lastIndexOf(true);
       const from = Math.max(0, Math.min(lastMine < 0 ? 0 : lastMine, thread.length - 6), thread.length - 20);
@@ -121,6 +124,7 @@ export async function replyContext(item: { id: string; dedupe_key?: string | nul
       const strip = (h: string) => tidy(htmlToText(h));
       convo = t.msgs.slice(-20).map((m) => `${m.mine ? "Kevin" : m.name}: ${cap(strip(m.html), 800)}`).join("\n");
       personName = t.people[0]?.name ?? null;
+      seen = `${t.msgs[t.msgs.length - 1]?.ts ?? ""}|${t.msgs.length}`;
       used.push({ key: "thread", label: t.dm ? "this conversation" : "this Slack thread" });
     }
   }
@@ -152,5 +156,5 @@ export async function replyContext(item: { id: string; dedupe_key?: string | nul
     parts.push(`KEVIN'S CALENDAR\n${cal}`);
     used.push({ key: "calendar", label: "your calendar" });
   }
-  return { text: parts.join("\n\n"), used, read: !!convo, person: { name: personName, email: personEmail } };
+  return { text: parts.join("\n\n"), used, read: !!convo, seen, person: { name: personName, email: personEmail } };
 }

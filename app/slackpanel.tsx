@@ -6,7 +6,7 @@ import { draftReply, postSlack, slackPeople, slackReact, slackThread } from "./a
 import { AsIsAsk, NoteLine, UsedLine, WRITE_PH, type Written } from "./notedraft";
 import { blankIn, looksLikeNote } from "@/lib/notelike";
 import { PanelSection } from "./itempanel";
-import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
+import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, useDockText, type Dock } from "./draftdock";
 import "./mailcomposer.css";
 
 /**
@@ -139,6 +139,7 @@ export function SlackComposer({ loopId, draft, kept, channelName: givenName, dm:
     slackThread(loopId).then((r) => { if (on && r.ok) setFound({ dm: r.dm, channelName: r.channelName }); }).catch(() => null);
     return () => { on = false; };
   }, [look, loopId]);
+  useDockText(dock, () => text, (a) => { dirty.current = true; setWrote(null); setAsIs(false); setErr(null); setText(a.text); });
   // Until you change it, a newer draft replaces the one showing.
   const dirty = useRef(kept !== undefined);
   useEffect(() => { if (draft && !dirty.current) setText(draft); }, [draft]);
@@ -199,7 +200,7 @@ export function SlackComposer({ loopId, draft, kept, channelName: givenName, dm:
   };
   const onChange = (v: string) => {
     dirty.current = true;
-    setText(v);
+    setText(v); dock?.onEdit?.(v);
     const pos = box.current?.selectionStart ?? v.length;
     const m = /(?:^|\s)@([\w.\- ]{0,24})$/.exec(v.slice(0, pos));
     setAt(m ? { q: m[1], list: at?.list ?? [] } : null);
@@ -282,6 +283,7 @@ export function SlackComposer({ loopId, draft, kept, channelName: givenName, dm:
       {wrote ? <UsedLine w={wrote} /> : null}
       {err ? <p className="mc-err" role="alert">{err}</p> : null}
       {asIs ? <AsIsAsk verb="Post" blank={asIs.blank} onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => post(true)} /> : null}
+      {dock?.below}
       <div className="mc-act">
         <span className="mc-send"><button type="button" className="primary sc-post" disabled={!text.trim() || pend !== null || busy || writing} onClick={() => post()}>{busy ? "Posting…" : "Post"}</button></span>
         <span className="mc-ic">

@@ -9,7 +9,7 @@ import {
 } from "./actions";
 import type { AssignedView, MEntry, MThread } from "@/lib/missive";
 import { effectFor } from "@/lib/missiveeffect";
-import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, type Dock } from "./draftdock";
+import { DockButtons, DockFrame, DockLine, DockPeek, dockEsc, passKey, useDockText, type Dock } from "./draftdock";
 import { MailComposer } from "./mailcomposer";
 import { PopMenu } from "./popmenu";
 import "./mailcomposer.css";
@@ -289,6 +289,7 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
   // A choice made in the Reply menu is kept too, or coming back from a forward would quietly turn Reply into Reply all.
   const dirty = useRef(!!kept || startAll !== undefined);
   useEffect(() => { if (dirty.current) keep.current?.({ to, all, text, close }); }, [to, all, text, close]);
+  useDockText(dock, () => text, (a) => { dirty.current = true; setWrote(null); setAsIs(false); setErr(null); setText(a.text); });
   // Until you change it, a newer draft replaces the one showing.
   useEffect(() => { if (draft && !dirty.current) setText(draft); }, [draft]);
   const [err, setErr] = useState<string | null>(null);
@@ -357,12 +358,13 @@ export function ReplyBox({ loopId, t, draft, kept, onKeep, onQueue, canWrite, do
       ) : null}
       {wrote ? <NoteLine w={wrote} busy={writing} onAgain={(n) => void writeIt(n)} onUndo={() => { setText(wrote.prev); setWrote(null); }} /> : null}
       <textarea ref={ref} className="mv-text" rows={5} value={text} disabled={busy || writing || d.left !== null} aria-label="Reply" placeholder={WRITE_PH}
-        onChange={(e) => { dirty.current = true; setText(e.target.value); if (!noteOf(e.target.value)) setWrote(null); }}
+        onChange={(e) => { dirty.current = true; setText(e.target.value); dock?.onEdit?.(e.target.value); if (!noteOf(e.target.value)) setWrote(null); }}
         onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); send(); } if ((e.metaKey || e.ctrlKey) && (e.key === "j" || e.key === "J")) { e.preventDefault(); void writeIt(); } if (e.key === "Escape") { if (d.left !== null) d.undo(); else if (dock) dockEsc(dock, onCancel); else onCancel(); } }} />
       {wrote ? <UsedLine w={wrote} /> : null}
       <p className="mv-sig">Your Missive signature for this address is added when it sends.</p>
       <div className="mv-then"><label><input type="checkbox" checked={close} onChange={(e) => { dirty.current = true; setClose(e.target.checked); }} /> Close the conversation after it sends</label></div>
       {asIs ? <AsIsAsk blank={asIs.blank} onCancel={() => setAsIs(false)} onWrite={() => void writeIt()} onSend={() => send(true)} /> : null}
+      {dock?.below}
       <div className="mv-send">
         {d.left !== null
           ? <span className="hint" role="status">Sending in {d.left}s · <button type="button" className="link" onClick={d.undo}>Undo</button></span>

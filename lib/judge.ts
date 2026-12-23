@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { getProfile, sql, USER_ID } from "./db";
 import { clipWhole } from "./mailtext";
 import { loadOriginal } from "./original";
+import { planFor } from "./plan";
 import { OPUS, SONNET, pipeline } from "./pipeline";
 import { interrupt } from "./realtime";
 import { canWriteNow, saveReply, writeReply } from "./reply";
@@ -280,6 +281,12 @@ export async function runJudge({ force = false } = {}): Promise<{ judged: number
     // Replies get drafted now and saved in Gmail drafts (never sent). Together, since each one reads the whole
     // thread first and the poll has two minutes.
     await Promise.all(toDraft.map(async ({ it, c }) => {
+      // Claude picks the workflow and writes with it (lib/plan.ts), so it's all there when he opens triage.
+      const pv = await planFor(it.id).catch((e) => { console.error("judge plan", (e as Error).message); return null; });
+      if (pv?.plan) {
+        if (pv.plan.reply && !pv.plan.call) await db`insert into events (user_id, type, summary, reason, loop_id, source, source_url, model) values (${USER_ID}, 'draft', ${`Reply to ${it.counterparty ?? "them"}: ${it.title}`.slice(0, 300)}, ${c.reason?.slice(0, 300) ?? null}, ${it.id}, 'gmail', ${it.source_url}, ${OPUS})`.catch(() => {});
+        return;
+      }
       const r = await writeReply(it.id).catch((e) => ({ ok: false as const, text: undefined, error: (e as Error).message }));
       if (!r.ok || !r.text) { console.error("judge draft", r.error); return; }
       await saveReply(it.id, r.text).catch(() => null);

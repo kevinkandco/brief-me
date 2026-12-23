@@ -2,11 +2,12 @@ import { sql, USER_ID } from "./db";
 import type { Prep } from "./prep";
 import type { ClaudeNow } from "./claudeline";
 import type { Pick } from "./modes";
+import { span } from "./ideatime";
 
 /**
  * Start here (Paper "Start here (Dec 14)", Pa1I). Our take on Sunsama's suggested starting points, without the
- * planning screen: home shows 2 or 3 places to start, each with why now, how long, and where it came from, and one
- * button that starts it. Nothing to fill in. Picks and skips are kept (start_marks, migration 0026) so skipped
+ * planning screen: home shows 2 or 3 ideas, each one line with how long and why, and one button that takes it. Since
+ * Dec 23 (Pa2E) they read as optional: any of them can be moved, resized, swapped or skipped, or all put away. Nothing to fill in. Picks and skips are kept (start_marks, migration 0026) so skipped
  * ones stay away and the check-in can learn from them.
  *
  * Inputs, all things Brief Me already knows:
@@ -26,9 +27,15 @@ export type StartAction =
   /** Hold a focus block for what you marked in triage (Paper Pb1U, E). */
   | { type: "block"; label: string; start: string; end: string };
 export type StartPoint = {
-  key: string; kind: StartKind; eyebrow: string; title: string; reason: string | null;
-  chips: { label: string; claude?: boolean }[];
+  key: string; kind: StartKind; title: string;
+  /** "+2 more" after the title, never cut off. */
+  more?: number;
+  minutes: number | null;
+  /** One line, a few words: why this one. */
+  why: string;
   action: StartAction;
+  /** What a focus on it would work on, when you can choose the time. Null for things you only open. */
+  focus: { title: string; key: string; source: string | null; url: string | null } | null;
   /** For Hand off (task and loop picks only). */
   task: { key: string; title: string; source: string | null; url: string | null; minutes: number | null } | null;
   /** Lower sorts first. */
@@ -38,7 +45,6 @@ export type StartMark = { key: string; choice: string; until: Date | null };
 
 const TZ = "America/Los_Angeles";
 const clock = (d: Date | string | number) => new Date(d).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ }).replace(":00", "");
-const mins = (m: number | null | undefined) => (!m ? null : m >= 60 ? `${Math.floor(m / 60)} HR${m % 60 ? ` ${m % 60} MIN` : ""}` : `${m} MIN`);
 const first = (s: string | null | undefined) => (s ?? "").split(/(?<=[.!?])\s/)[0]?.trim() || null;
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
 const dayWord = (d: Date) => {
@@ -117,11 +123,15 @@ export type StartInput = {
   /** Notes you made in Focus or Away (lib/notes) whose time has come, newest first. */
   notes?: import("./notes").Noted[];
   /** Marked in triage for the next focus, when no focus is planned (Paper Pb1U, E), and a free stretch that fits them. */
+  /** The rest of your list, for Swap for something else. */
+  more?: Pick[];
+  /** Tasks already in a block today: no need to suggest them again. */
+  held?: string[];
   marked?: { n: number; minutes: number; first: { id: string; title: string; source: string | null; url: string | null }; titles: string[]; slot: { start: number; end: number } | null } | null;
 };
 
-/** The 2 or 3 starting points for right now, best first. */
-export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
+/** The 2 or 3 starting points for right now, best first, and what you could swap in instead. */
+export async function startPoints(inp: StartInput): Promise<{ points: StartPoint[]; pool: StartPoint[] }> {
   const { now } = inp;
   const marks = await startMarks();
   const hidden = hiddenKeys(marks);
@@ -139,12 +149,12 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
     const soon = !slot || slot.start - now < 10 * 60_000;
     const action: StartAction | null = soon
       ? (canFocus ? focusAct({ title: mk.first.title, key: `loop:${mk.first.id}`, source: mk.first.source, url: mk.first.url }) : null)
-      : { type: "block", label: `Block ${clock(slot.start)}–${clock(slot.end)}`, start: new Date(slot.start).toISOString(), end: new Date(slot.end).toISOString() };
+      : { type: "block", label: `Block ${span(slot.start, slot.end)}`, start: new Date(slot.start).toISOString(), end: new Date(slot.end).toISOString() };
+    const more = mk.n - 1;
     if (action) out.push({
-      key: `marked:${mk.first.id}:${mk.n}`, kind: "marked", eyebrow: `YOU MARKED ${mk.n} IN TRIAGE · ${mins(mk.minutes)}`,
-      title: mk.n === 1 ? mk.first.title : `${clip(mk.first.title, 48)}, and ${mk.n - 1} more`,
-      reason: soon ? "Held for your next focus. Nothing's planned, so this could be it." : `Held for your next focus. Nothing's planned. ${clock(slot!.start)} is open.`,
-      chips: [], action, task: null, score: 1.5,
+      key: `marked:${mk.first.id}:${mk.n}`, kind: "marked", title: mk.first.title, more, minutes: mk.minutes,
+      why: `You marked ${more ? "these" : "it"} in triage`, action, task: null, score: 1.5,
+      focus: { title: mk.first.title, key: `loop:${mk.first.id}`, source: mk.first.source, url: mk.first.url },
     });
   }
 
@@ -152,11 +162,9 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
   const prep = inp.preps.find((p) => !p.nothing_new && new Date(p.start_at).getTime() > now && new Date(p.start_at).getTime() - now < 90 * 60_000);
   if (prep) {
     const lead = (new Date(prep.start_at).getTime() - now) / 60_000;
-    const who = (prep.brief.people ?? []).map((x) => x.name).filter(Boolean).slice(0, 1);
     out.push({
-      key: `prep:${prep.id}`, kind: "prep", eyebrow: `Before ${clock(prep.start_at)} · 5 MIN`, title: `${prep.title}: read the prep`,
-      reason: first(prep.brief.about) ?? "The prep is ready.", chips: [{ label: "Calendar" }, ...who.map((n) => ({ label: String(n) }))],
-      action: { type: "link", label: "Read prep", href: `/?prep=${prep.id}` }, task: null, score: lead < 20 ? 0 : 3,
+      key: `prep:${prep.id}`, kind: "prep", title: prep.title, minutes: 5, why: `Before ${clock(prep.start_at)}`,
+      action: { type: "link", label: "Read prep", href: `/?prep=${prep.id}` }, focus: null, task: null, score: lead < 20 ? 0 : 3,
     });
   }
 
@@ -165,10 +173,8 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
     if (!c.loop_id || c.kind === "failed") continue;
     const waiting = c.kind === "ready" && /waiting/i.test(c.line);
     out.push({
-      key: `claude:${c.loop_id}`, kind: "claude",
-      eyebrow: c.kind === "question" ? "CLAUDE HAS A QUESTION" : waiting ? "CLAUDE FINISHED · SOMEONE'S WAITING" : "CLAUDE FINISHED IT",
-      title: c.title, reason: c.kind === "question" ? `${c.line} Claude did the rest.` : waiting ? "The draft is ready. Someone is waiting on it." : "Ready for you to read.",
-      chips: [{ label: "✦ Claude", claude: true }],
+      key: `claude:${c.loop_id}`, kind: "claude", title: c.title, minutes: null, focus: null,
+      why: c.kind === "question" ? "Claude has a question" : waiting ? "Claude finished it · Someone's waiting" : "Claude finished it",
       action: { type: "result", label: c.kind === "question" ? "Answer" : "Read it", loopId: c.loop_id }, task: null,
       score: c.kind === "question" ? 1 : waiting ? 1.5 : 4,
     });
@@ -177,12 +183,13 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
 
   // Something you noted in Focus or Away whose time has come (Paper Pb1K F): it comes back here, not in your task tool.
   if (inp.notes?.length) {
-    const { notedEyebrow, notedReason, notedChips } = await import("./notes");
+    const { notedEyebrow, notedReason } = await import("./notes");
     for (const n of inp.notes.slice(0, 2)) {
       const key = `loop:${n.id}`;
       const timed = !!n.when;
       out.push({
-        key, kind: "noted", eyebrow: notedEyebrow(n, now).toUpperCase(), title: n.title, reason: notedReason(n), chips: notedChips(n),
+        key, kind: "noted", title: n.title, minutes: null, why: [notedEyebrow(n, now), notedReason(n)].filter(Boolean).join(" · "),
+        focus: { title: n.title, key, source: n.filed, url: null },
         action: canFocus ? focusAct({ title: n.title, key, source: n.filed, url: null }) : { type: "link", label: "Open it", href: `/triage?item=${n.id}` },
         task: { key, title: n.title, source: n.filed, url: null, minutes: null },
         score: timed ? 0.8 : 1.6,
@@ -197,8 +204,8 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
     const key = last.key ?? `own:${last.title}`;
     seenTitles.add(last.title.toLowerCase());
     out.push({
-      key: `resume:${key}`, kind: "resume", eyebrow: `PICKS UP ${dayWord(last.ended).toUpperCase()}`, title: last.title,
-      reason: `You were on this when Focus ended at ${clock(last.ended)}.`, chips: last.source ? [{ label: last.source }] : [],
+      key: `resume:${key}`, kind: "resume", title: last.title, minutes: null, why: `Picks up ${dayWord(last.ended)}`,
+      focus: { title: last.title, key, source: last.source, url: last.url },
       action: canFocus ? focusAct({ title: last.title, key, source: last.source, url: last.url }) : { type: "link", label: "Open it", href: last.url ?? "/" },
       task: last.key?.startsWith("task:") ? { key: last.key, title: last.title, source: last.source, url: last.url, minutes: null } : null,
       score: 2,
@@ -206,40 +213,41 @@ export async function startPoints(inp: StartInput): Promise<StartPoint[]> {
   }
 
   // The check-in's Where to focus, then today's plan. A behind goal moves a pick up.
-  const goalOf = await goalLookup(inp.picks);
-  inp.picks.forEach((p, i) => {
+  const held = new Set(inp.held ?? []);
+  const known = new Set(inp.picks.map((p) => p.key));
+  const all = [...inp.picks, ...(inp.more ?? []).filter((p) => !known.has(p.key))].filter((p) => !held.has(p.key));
+  const goalOf = await goalLookup(all);
+  const pool: StartPoint[] = [];
+  all.forEach((p, i) => {
     if (seenTitles.has(p.title.toLowerCase())) return;
     const g = goalOf(p);
     const isLoop = !!p.loop_id;
     const fitsNow = !p.minutes || free === null || p.minutes <= free;
-    const len = mins(p.minutes);
-    const eyebrow = g?.behind ? `YOUR GOAL · ${clip(g.name.toUpperCase(), 28)}${len ? ` · ${len}` : ""}`
-      : isLoop ? `WHERE TO FOCUS${len ? ` · ${len}` : ""}`
-      : p.rolled && p.rolled >= 3 ? `PUT OFF ${p.rolled} DAYS${len ? ` · ${len}` : ""}`
-      : `FROM YOUR PLAN${len ? ` · ${len}` : ""}`;
-    const reason = [p.why ? first(p.why) : null, g?.behind ? (g.line ? first(g.line) : `${g.name} is behind.`) : null].filter(Boolean).join(" ") || null;
+    const why = g?.behind ? `Your goal · ${clip(g.name, 40)}`
+      : isLoop ? first(p.why) ?? "Where to focus"
+      : [p.rolled && p.rolled >= 3 ? `Put off ${p.rolled} days` : "From your plan", p.project].filter(Boolean).join(" · ");
     const reply = isLoop && /^(gmail|slack)$/i.test(p.source ?? "");
     const action: StartAction = reply || !canFocus || !fitsNow
       ? (isLoop ? { type: "link", label: "Open it", href: `/triage?item=${p.loop_id}` } : p.url ? { type: "link", label: "Open it", href: p.url } : focusAct(p))
       : focusAct(p);
-    out.push({
-      key: p.key, kind: g?.behind ? "goal" : isLoop ? "focus" : "task", eyebrow, title: p.title, reason,
-      chips: [p.source ? { label: [p.source, p.project].filter(Boolean).join(" · ") } : null, g ? { label: `Goal · ${g.name}` } : null].filter((x): x is { label: string } => !!x),
+    (known.has(p.key) ? out : pool).push({
+      key: p.key, kind: g?.behind ? "goal" : isLoop ? "focus" : "task", title: p.title, minutes: p.minutes ?? null, why,
+      focus: { title: p.title, key: p.key, source: p.source, url: p.url },
       action, task: { key: p.key, title: p.title, source: p.source, url: p.url, minutes: p.minutes ?? null },
       score: (g?.behind ? 2.2 : isLoop ? 2.5 + (p.rank ?? i) * 0.3 : 5 + i * 0.2) + (fitsNow ? 0 : 1.5),
     });
   });
 
   // A brief you haven't heard, and the weekly look-back, only when there's little else.
-  if (inp.brief) out.push({ key: `brief:${inp.brief.at}`, kind: "brief", eyebrow: `${inp.brief.name.toUpperCase()} · ${clock(inp.brief.at)}`, title: inp.brief.n ? `${inp.brief.n} ${inp.brief.n === 1 ? "thing needs" : "things need"} you` : "Nothing urgent came in", reason: inp.brief.n ? "Hear what came in, then triage the few that need you." : "The rest is handled.", chips: [], action: { type: "link", label: inp.brief.listen ? `Listen · ${inp.brief.listen}` : "Read it", href: "/brief" }, task: null, score: inp.brief.n ? 1.8 : 6 });
-  if (inp.week) out.push({ key: `week:${inp.week.range}`, kind: "week", eyebrow: `YOUR WEEK · ${inp.week.range.toUpperCase()}`, title: inp.week.headline, reason: `Your week, looking back. ${inp.week.minutes} min to listen.`, chips: [], action: { type: "link", label: "Look back", href: "/week" }, task: null, score: 5.5 });
+  if (inp.brief) out.push({ key: `brief:${inp.brief.at}`, kind: "brief", title: inp.brief.n ? `${inp.brief.n} ${inp.brief.n === 1 ? "thing needs" : "things need"} you` : "Nothing urgent came in", minutes: null, why: `${inp.brief.name} · ${clock(inp.brief.at)}`, action: { type: "link", label: inp.brief.listen ? "Listen" : "Read it", href: "/brief" }, focus: null, task: null, score: inp.brief.n ? 1.8 : 6 });
+  if (inp.week) out.push({ key: `week:${inp.week.range}`, kind: "week", title: inp.week.headline, minutes: inp.week.minutes, why: `Your week, looking back · ${inp.week.range}`, action: { type: "link", label: "Look back", href: "/week" }, focus: null, task: null, score: 5.5 });
 
   const seen = new Set<string>();
-  return out
+  const keep = (list: StartPoint[]) => list
     .filter((p) => !hidden.has(p.key) && !(p.key.startsWith("resume:") && hidden.has(p.key.slice(7))))
-    .filter((p) => { const t = p.title.toLowerCase(); if (seen.has(t)) return false; seen.add(t); return true; })
-    .sort((a, b) => a.score - b.score)
-    .slice(0, 3);
+    .filter((p) => { const t = p.title.toLowerCase(); if (seen.has(t)) return false; seen.add(t); return true; });
+  const best = keep(out).sort((a, b) => a.score - b.score);
+  return { points: best.slice(0, 3), pool: [...best.slice(3), ...keep(pool)].slice(0, 12) };
 }
 
 /** "55 min free until Tim" for the header, or null. */

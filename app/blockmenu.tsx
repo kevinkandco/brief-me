@@ -31,7 +31,7 @@ const SOURCE_HOME: Record<string, string> = { Sunsama: "https://app.sunsama.com"
 
 /** Tell the row that a block was just made, so it can offer Undo for a few seconds. */
 export const FRESH_KEY = "bm_fresh";
-function markFresh(id: string) {
+export function markFresh(id: string) {
   try { sessionStorage.setItem(FRESH_KEY, JSON.stringify({ id, at: Date.now() })); } catch { /* private mode */ }
   window.dispatchEvent(new CustomEvent(FRESH_KEY, { detail: id }));
 }

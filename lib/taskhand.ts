@@ -1,5 +1,6 @@
 import { sql, USER_ID } from "./db";
 import { todaysPlans, type PlanTask } from "./firewall";
+import { heldUntil, isQuestion, morningWords, type Back } from "./backto";
 
 /**
  * Hand off a task from the user's task tool (Paper "Hand off a task (Dec 11)").
@@ -113,6 +114,7 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
   const rows = await db<{
     loop_id: string; task: { id?: string | null; title?: string; source?: string } | null; d_id: string | null; d_status: string | null; d_progress: string | null;
     d_steps: number | null; d_total: number | null; d_round: number | null; d_title: string | null; d_plan_title: string | null; d_attached: string | null;
+    d_back: Back | null; d_part: string | null;
     h_state: string | null; h_name: string | null; h_sent: Date | null; h_signal: string | null;
   }[]>`
     select l.id as loop_id,
@@ -122,6 +124,7 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
           'title', l.title, 'source', l.context->'filed'->>'tool') end as task,
       d.id as d_id, d.status as d_status, d.progress as d_progress, d.steps_done as d_steps, jsonb_array_length(coalesce(d.plan->'steps','[]'::jsonb)) as d_total, (d.plan->>'round')::int as d_round,
       d.result_title as d_title, d.plan->>'title' as d_plan_title, case when d.plan ? 'task' then coalesce(d.plan->>'attached', 'pending') end as d_attached,
+      d.plan->'back' as d_back, d.user_part as d_part,
       h.state as h_state, h.person_name as h_name, h.sent_at as h_sent, h.signal as h_signal
     from loops l
     left join lateral (select * from dispatches where loop_id = l.id and status in ('queued','running','done','failed','accepted','edited') order by created_at desc limit 1) d on true
@@ -140,6 +143,8 @@ export async function taskHands(): Promise<Record<string, TaskHand>> {
       const again = (r.d_round ?? 1) > 1 ? ` round ${r.d_round}` : " it";
       if (r.d_status === "queued") h = { kind: "claude", tone: "working", line: (r.d_round ?? 1) > 1 ? `Claude is on round ${r.d_round} · starting in a minute` : "Claude starts in a minute" } as TaskHand;
       else if (r.d_status === "running") h = { kind: "claude", tone: "working", line: `Claude is on${again}${r.d_progress ? `: ${clip(r.d_progress, 70)}` : ""}${r.d_total ? ` · step ${Math.min((r.d_steps ?? 0) + 1, r.d_total)} of ${r.d_total}` : ""}` } as TaskHand;
+      else if (r.d_status === "done" && r.d_back?.stage === "outline" && !isQuestion(r.d_part)) h = { kind: "claude", tone: "ready", line: "Claude stopped at the outline · OK it" } as TaskHand;
+      else if (r.d_status === "done" && !isQuestion(r.d_part) && heldUntil(r.d_back)) h = { kind: "claude", tone: "done", line: `Claude finished · I'll bring it ${morningWords(heldUntil(r.d_back)!)}` } as TaskHand;
       else if (r.d_status === "done") h = { kind: "claude", tone: "ready", line: `Claude's draft is ready · read it${saved}` } as TaskHand;
       else if (r.d_status === "accepted" || r.d_status === "edited") h = { kind: "claude", tone: "done", line: `Done with Claude${saved}` } as TaskHand;
       else if (r.d_status === "failed") h = { kind: "claude", tone: "failed", line: "Claude couldn't finish this one · see why" } as TaskHand;
@@ -181,7 +186,7 @@ export async function queueAttach(dispatchId: string) {
     update dispatches d set plan = coalesce(d.plan, '{}'::jsonb) || jsonb_build_object('attached', 'pending', 'task', l.context->'task')
     from loops l where d.id = ${dispatchId} and d.user_id = ${USER_ID} and l.id = d.loop_id and l.context ? 'task'
       and coalesce((l.context->>'from_task')::boolean, false) and not coalesce((l.context->'task'->>'typed')::boolean, false)
-      and coalesce(d.plan->>'attached', '') <> 'done'`.catch(() => null);
+      and coalesce(d.plan->>'attached', '') <> 'done' and coalesce(d.plan->'back'->>'stage', 'full') <> 'outline'`.catch(() => null);
 }
 
 export type PendingAttach = { source: string; id: string | null; title: string; url: string | null; action: "attach"; dispatch_id: string; comment: string };
@@ -190,7 +195,7 @@ export type PendingAttach = { source: string; id: string | null; title: string; 
 export async function pendingAttaches(): Promise<PendingAttach[]> {
   const rows = await sql()<{ id: string; task: { source?: string; id?: string | null; title?: string; url?: string | null }; result: string | null; result_url: string | null; result_title: string | null; result_body: string | null }[]>`
     select id, plan->'task' as task, result, result_url, result_title, result_body from dispatches
-    where user_id = ${USER_ID} and plan ? 'task' and coalesce(plan->>'attached', 'pending') = 'pending' and status in ('done','accepted','edited') and finished_at > now() - interval '14 days'`.catch(() => []);
+    where user_id = ${USER_ID} and plan ? 'task' and coalesce(plan->>'attached', 'pending') = 'pending' and coalesce(plan->'back'->>'stage', 'full') <> 'outline' and status in ('done','accepted','edited') and finished_at > now() - interval '14 days'`.catch(() => []);
   return rows.filter((r) => r.task?.title).map((r) => ({
     source: (r.task.source ?? "task").toLowerCase(), id: r.task.id ?? null, title: r.task.title!, url: r.task.url ?? null, action: "attach" as const, dispatch_id: r.id,
     comment: [

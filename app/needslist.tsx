@@ -7,6 +7,7 @@ import { WaitRow, type WaitLine } from "./comesback";
 import { createPortal } from "react-dom";
 import { Rows, type RowItem } from "./rows";
 import { DelegatePanel } from "./delegate";
+import { HeldRow, type HeldLine } from "./backto";
 import type { LaterDefaults } from "@/lib/later";
 
 /**
@@ -14,7 +15,7 @@ import type { LaterDefaults } from "@/lib/later";
  * actions, arrow keys). The panel comes from <Rows>, kept mounted but with its own list hidden, so this page
  * gets the same panel as the brief without a second copy of it.
  */
-export function NeedsList({ groups, items, canWrite, canSend, later, initial, delegates }: { groups: { label: string; rows: LRowProps[]; /** Orange heading. */ now?: boolean; /** Things you're waiting on, by the date they come back (app/comesback.tsx). */ waits?: { id: string; w: WaitLine }[] }[]; items: RowItem[]; canWrite: boolean; canSend: boolean; later?: Partial<LaterDefaults> | null; initial?: string | null;
+export function NeedsList({ groups, items, canWrite, canSend, later, initial, delegates }: { groups: { label: string; rows: LRowProps[]; /** Orange heading. */ now?: boolean; /** Things you're waiting on, by the date they come back (app/comesback.tsx). */ waits?: { id: string; w: WaitLine }[]; /** Claude finished these early; they wait for their day (app/backto.tsx). */ held?: HeldLine[] }[]; items: RowItem[]; canWrite: boolean; canSend: boolean; later?: Partial<LaterDefaults> | null; initial?: string | null;
   /** Items handed to a person: these open the hand-off panel (what went out, each nudge, what came back), not the email. */
   delegates?: string[] }) {
   // initial: the item an alert pointed at (/needs?open=<id>), open in the panel as the page loads.
@@ -44,6 +45,7 @@ export function NeedsList({ groups, items, canWrite, canSend, later, initial, de
       {groups.map((g) => (
         <LGroup key={g.label} label={g.label} now={g.now}>
           {g.waits?.map(({ id, w }) => <WaitRow key={id} id={id} w={w} selected={open?.id === id} onOpen={() => setOpen((o) => ({ id, n: (o?.n ?? 0) + 1 }))} />)}
+          {g.held?.map((h) => <HeldRow key={h.dispatchId} h={h} />)}
           {g.rows.map((r) => <LRow key={r.id} {...r} selected={open?.id === r.id} onOpen={inPanel.has(r.id) ? () => setOpen((o) => ({ id: r.id, n: (o?.n ?? 0) + 1 })) : undefined} />)}
         </LGroup>
       ))}

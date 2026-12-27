@@ -10,6 +10,8 @@ import { agentResult, answerLessonAction, finishThreadAction, replyToClaudeActio
 import type { AgentResult } from "@/lib/result";
 import type { TaskHand } from "@/lib/taskhand";
 import type { Round } from "@/lib/followup";
+import { OutlineOk } from "./backto";
+import { backSentence, isQuestion, outlineLine } from "@/lib/backto";
 import "./taskhand.css";
 
 /**
@@ -49,7 +51,7 @@ export function TaskHandoff({ task, kind, onClose, onStarted }: { task: TaskLike
       <p className="ip-note">{err ?? `Reading the task${task.source ? ` from ${tool(task.source)}` : ""}…`}</p>
     </ItemPanel>
   ) : kind === "claude" ? (
-    <HandoffPanel loopId={loopId} onClose={close} onStarted={(m) => { onStarted?.(m.replace("Claude Code", "Claude").replace("in your next brief", "under this task")); router.refresh(); }} />
+    <HandoffPanel loopId={loopId} onClose={close} onStarted={(m) => { onStarted?.(m.replace("Claude Code", "Claude").replace("comes back in your next brief", "comes back under this task")); router.refresh(); }} />
   ) : (
     <DelegatePanel loopId={loopId} onClose={close} onSent={(to) => { onStarted?.(`Sent to ${to}. It shows under the task and on Waiting.`); router.refresh(); }} />
   );
@@ -249,9 +251,12 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
     return <ItemPanel onClose={onClose} eyebrow="Claude" title={task.title} label={task.title}><p className="ip-note">There&apos;s nothing back from Claude on this task yet.</p></ItemPanel>;
   }
   const failed = d.status === "failed";
+  // Stopped at the outline for an OK (lib/backto.ts). A question from Claude is still just a question.
+  const back = d.plan?.back ?? null;
+  const outline = d.status === "done" && back?.stage === "outline" && !isQuestion(d.user_part);
   const kept = d.status === "accepted" || d.status === "edited";
   const earlier = rounds!.slice(0, -1);
-  const attached = d.plan?.attached === "done" ? `Saved to the task in ${t} ✓` : d.plan?.task && !working && !failed ? `Saving it to the task in ${t}…` : null;
+  const attached = d.plan?.attached === "done" ? `Saved to the task in ${t} ✓` : d.plan?.task && !working && !failed && back?.stage !== "outline" ? `Saving it to the task in ${t}…` : null;
   const at = hm(working ? d.created_at : d.finished_at);
   const replyBox = working ? null : (
     <form className="th-reply" onSubmit={(e) => { e.preventDefault(); send(text); }}>
@@ -259,7 +264,7 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
         <div className="th-ideas">{ideas.map((x) => <button key={x} type="button" disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
       ) : null}
       <div className="th-box">
-        <textarea rows={1} value={text} placeholder={kept ? "Reply to reopen it…" : "Reply to Claude…"} aria-label="Reply to Claude" disabled={busy}
+        <textarea rows={1} value={text} placeholder={kept ? "Reply to reopen it…" : outline ? "Tell Claude what to change…" : "Reply to Claude…"} aria-label="Reply to Claude" disabled={busy}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
         <button type="submit" aria-label="Send to Claude" disabled={busy || !text.trim()}>↑</button>
@@ -271,9 +276,9 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
     <ItemPanel
       onClose={onClose}
       label={task.title}
-      eyebrow={[working ? "Claude is on it" : kept ? "Done" : failed ? "Claude couldn't finish" : "Claude did this", kept && rounds!.length > 1 ? `${rounds!.length} rounds` : null, at].filter(Boolean).join(" · ")}
+      eyebrow={[working ? "Claude is on it" : kept ? "Done" : failed ? "Claude couldn't finish" : outline ? "Claude stopped at the outline" : "Claude did this", kept && rounds!.length > 1 ? `${rounds!.length} rounds` : null, at].filter(Boolean).join(" · ")}
       title={working ? (rounds![0].result_title ?? rounds![0].title) : (doc?.title ?? d.result_title ?? d.title ?? task.title)}
-      lede={<>On: {task.title}{attached ? <> · <span className="th-saved">{attached}</span></> : null}</>}
+      lede={outline ? outlineLine(back!) : <>On: {task.title}{attached ? <> · <span className="th-saved">{attached}</span></> : null}</>}
       openHref={d.result_url ?? task.url}
       openLabel={d.result_url ? "Open the original" : `Open in ${t}`}
       footer={working ? null : (
@@ -281,6 +286,8 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
           {replyBox}
           {kept ? (
             <p className="ip-note th-donebar"><span>Done by mistake? <button type="button" className="th-link" disabled={busy} onClick={undo}>Undo</button></span><span>{d.plan?.task_done ? `Checked off in ${t}` : "Gone from your Claude list"}</span></p>
+          ) : outline ? (
+            <div className="th-verdicts"><OutlineOk key={d.id} dispatchId={d.id} onOk={() => { setIdeas([]); docFor.current = null; void load(); router.refresh(); }} /></div>
           ) : (
             <div className="th-verdicts">
               <button type="button" disabled={busy} onClick={finish}>✓ Done</button>
@@ -308,21 +315,21 @@ export function TaskResultPanel({ loopId, task, onClose }: { loopId: string; tas
       {sent || kept ? null : working ? (
         <section className="th-claude">
           <p><i aria-hidden>✦</i> {d.doing ?? "On it."}</p>
-          {d.steps.length ? (
+          {d.steps.length && back?.stage !== "outline" ? (
             <ul className="th-live">{d.steps.map((s, i) => {
               const n = d.steps_done ?? 0;
               return <li key={i} className={i < n ? "ok" : i === n && d.status === "running" ? "now" : ""}>{i === n && d.status === "running" && d.progress && d.steps_done != null ? d.progress : s}</li>;
             })}</ul>
           ) : null}
-          <p className="ip-note">You can close this. It shows under the task when it&apos;s back, and stays out of your way until then.</p>
+          <p className="ip-note">You can close this. {back ? backSentence(back) : "It shows under the task when it's back, and stays out of your way until then."}</p>
         </section>
       ) : (
         <>
-          {failed ? <PanelFacts rows={[["Why", d.error ?? "It didn't say.", true]]} /> : <PanelFacts rows={[["Your part", d.user_part, true]]} />}
+          {failed ? <PanelFacts rows={[["Why", d.error ?? "It didn't say.", true]]} /> : outline ? null : <PanelFacts rows={[["Your part", d.user_part, true]]} />}
           {failed ? null : doc === undefined ? <PanelSection label="What it wrote" rule><p className="ip-note" aria-busy="true">Opening it…</p></PanelSection>
-            : doc?.md ? <PanelSection label="What it wrote" rule><article className="ip-doc"><Markdown md={doc.md} /></article></PanelSection>
+            : doc?.md ? <PanelSection label={outline ? null : "What it wrote"} rule={!outline}><article className={`ip-doc${outline ? " outline" : ""}`}><Markdown md={doc.md} /></article></PanelSection>
               : <PanelSection label="What it wrote" rule><p className="ip-note">{d.result ?? "No copy yet. The next check-in reads it and puts it here."}</p></PanelSection>}
-          {d.steps.length ? (
+          {d.steps.length && !outline ? (
             <PanelSection label="What it did" rule>
               <ul className="agent-steps">{d.steps.map((s, i) => <li key={i} className={d.steps_done == null || i < d.steps_done ? "ok" : ""}>{s}</li>)}</ul>
             </PanelSection>

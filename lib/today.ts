@@ -13,7 +13,9 @@ import { backLine } from "@/lib/backline";
 import { backTitle, waitOf } from "@/lib/comesback";
 import { focusRank, isSlipping, latestFocus, latestTime } from "@/lib/focus";
 import { sourcesPhrase } from "@/lib/handoff";
-import { AGENT_LABEL, currentTimebox, dispatchesFor, nextQuickCheck, runningDispatches, scorecard } from "@/lib/firewall";
+import { backTitle as doneTitle, doneRow, dueWord, isQuestion, outlineLine, outlineRow, backSentence } from "@/lib/backto";
+import { HELD_AT, heldResults } from "@/lib/backwork";
+import { AGENT_LABEL, currentTimebox, dispatchesFor, nextQuickCheck, runningDispatches, scorecard, type Dispatch } from "@/lib/firewall";
 
 export const TZ = "America/Los_Angeles";
 export const ago = (d: Date) => {
@@ -64,14 +66,40 @@ export function toRow(l: QueueItem): RowItem {
 export async function loadRow(id: string): Promise<RowItem | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
   const l = await getItem(id);
-  return l ? toRow(l) : null;
+  if (!l) return null;
+  const row = toRow(l);
+  const d = (await dispatchesFor([id])).get(id);
+  if (d) addDispatch(row, d);
+  return row;
+}
+
+/** Agent work on a row: offered, under way, or back. Back with an outline or a date, the row says what to do with it. */
+function addDispatch(it: RowItem, d: Dispatch) {
+  const b = d.plan?.back ?? null;
+  it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by,
+    plan: d.plan ? { title: d.plan.title, doing: d.plan.doing, steps: d.plan.steps, with: sourcesPhrase(d.plan), mac: macWhere(d.plan.place) } : null, progress: d.progress ?? null, steps_done: d.steps_done ?? null,
+    started_at: d.started_at ? new Date(d.started_at).toISOString() : null, when: backSentence(b) };
+  if (!b) return;
+  const due = dueWord(b);
+  if (due) it.due = due;
+  if (d.status !== "done") return;
+  // It's on Claude's timing, not moved by Kevin, so "Back: you moved it" would be wrong.
+  it.back = null;
+  const outline = b.stage === "outline" && !isQuestion(d.user_part);
+  it.dispatch.outline = outline ? { line: outlineLine(b), row: outlineRow(b) } : null;
+  it.dispatch.note = outline ? null : doneRow(b);
+  it.dispatch.brief = !isQuestion(d.user_part);
+  const words = (d.result_body ?? "").split(/\s+/).length;
+  it.dispatch.mins = !outline && words > 150 ? Math.max(1, Math.round(words / 220)) : null;
+  const title = doneTitle(b, d.plan?.thing, d.user_part, d.category);
+  if (title) it.title = title;
 }
 
 export async function loadToday() {
   const db = sql();
   // Everything that doesn't depend on something else is asked for at once (the database is a round trip away).
   const { listKnowledge, matcher } = await import("./knowledge");
-  const [profile, [brief], queue, waiting, calls, away, trust, kept, sentRaw, closed, knowledge, versions, running, timebox, score, blind, focus, time] = await Promise.all([
+  const [profile, [brief], queue, waiting, calls, away, trust, kept, sentRaw, closed, knowledge, versions, running, timebox, score, blind, focus, time, held] = await Promise.all([
     getProfile(),
     db<Brief[]>`
       select id, kind, headline, body_md, spoken_text, (audio_mp3 is not null or audio_url is not null) as has_audio, stats, created_at
@@ -89,7 +117,7 @@ export async function loadToday() {
     listKnowledge().catch(() => []),
     db<{ id: string; kind: string; created_at: Date; stats: { needs_you?: number; handled?: number } | null; chars: number; headline: string | null }[]>`
       select id, kind, created_at, stats, length(coalesce(spoken_text, '')) as chars, headline from briefs where user_id = ${USER_ID} order by created_at desc limit 60`,
-    runningDispatches(), currentTimebox(), scorecard(7), nextQuickCheck(), latestFocus(), latestTime(),
+    runningDispatches(), currentTimebox(), scorecard(7), nextQuickCheck(), latestFocus(), latestTime(), heldResults(),
   ]);
   const beat = heartbeat(profile);
   // Claude asked something that can be answered from here: have a draft reply ready, like an email.
@@ -154,9 +182,7 @@ export async function loadToday() {
   // Agent work on these items: offered, under way, or done and waiting for Kevin's verdict.
   for (const it of all) {
     const d = disp.get(it.id);
-    if (d) it.dispatch = { id: d.id, status: d.status, agent: d.agent, result: d.result, result_url: d.result_url, user_part: d.user_part, session_url: d.session_url, started_by: d.started_by,
-      plan: d.plan ? { title: d.plan.title, doing: d.plan.doing, steps: d.plan.steps, with: sourcesPhrase(d.plan), mac: macWhere(d.plan.place) } : null, progress: d.progress ?? null, steps_done: d.steps_done ?? null,
-      started_at: d.started_at ? new Date(d.started_at).toISOString() : null };
+    if (d) addDispatch(it, d);
   }
   // One row per topic: the most urgent item leads, the rest ride along as connected sources. Only when
   // sure: a shared topic label alone isn't enough (Kevin, Dec 8: "mostly not related"). It also needs the
@@ -206,13 +232,15 @@ export async function loadToday() {
   // Agent work finished while Kevin was away, for the away receipt.
   const agentDone = away && !away.live
     ? (await db<{ result: string | null; task: string; title: string | null }[]>`
-        select result, task, plan->>'title' as title from dispatches where user_id = ${USER_ID} and status in ('done','accepted','edited')
+        select result, task, plan->>'title' as title from dispatches where ${db.unsafe(HELD_AT)} is null and user_id = ${USER_ID} and status in ('done','accepted','edited')
         and finished_at > ${away.session.started_at} order by finished_at desc limit 5`.catch(() => [])).map((d) => d.result ?? d.title ?? d.task.split("\n")[0].replace(/^Do this for Kevin: /, ""))
     : [];
   // People and AI sessions Kevin is waiting on, in plain words.
   const waitBy = new Map(onThem.map((i) => [i.id, i.wait]));
   const waitingRows = [
-    ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: agentWhat(d), age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
+    ...running.map((d) => ({ id: d.id, who: `Agent · ${AGENT_LABEL[d.agent] ?? "Agent"}`, what: d.plan?.back ? d.plan.title.replace(/\.$/, "") : agentWhat(d), when: d.plan?.back ? `Claude is working. ${d.plan.back.mode === "next" && !d.plan.back.need_by && d.plan.back.stage === "full" ? "No date on this one, so it's in your next brief." : backSentence(d.plan.back)}` : undefined, age: ago(d.started_at ?? d.created_at), url: d.session_url, first: new Date(d.created_at).toISOString(), last: new Date(d.started_at ?? d.created_at).toISOString() })),
+    // Finished early, held until the morning he asked for. "Read it now" brings it straight away.
+    ...held.map((h) => ({ id: h.id, who: "Agent · Claude", what: h.title, when: h.line, held: { dispatchId: h.id, loopId: h.loop_id, title: h.title, line: h.line }, age: ago(new Date(h.finished_at)), url: null, first: h.created_at, last: h.finished_at })),
     // Back today means it's in Needs you, so it isn't counted here too. A merged PR isn't waiting on anyone.
     ...waiting.filter((w) => !shipped.has(w.id) && !waitBy.get(w.id)?.back).map((w) => ({ wait: waitBy.get(w.id), id: w.id, who: w.counterparty ?? "Someone", what: readableTitle(w.title), age: ago(w.first_seen_at), url: w.source_url, first: new Date(w.first_seen_at).toISOString(), last: new Date(w.last_seen_at).toISOString(), handoff: handoffOf((w as unknown as { context?: unknown }).context) })),
     ...agentMoving.map((m) => ({ id: m.id, who: `Claude · ${(m.counterparty ?? "").replace(/^Claude: /, "")}`, what: `Working on: ${readableTitle(m.title)}`, age: m.age, url: m.source_url, first: m.first, last: m.last })),
@@ -221,7 +249,7 @@ export async function loadToday() {
   const closedAll = closed;
 
   return {
-    shipped, waitingItems: onThem, versions, closedAll, agentMoving, ahead, slipping, focus, time, upNext, timebox, score, blind, agentDone,
+    held, shipped, waitingItems: onThem, versions, closedAll, agentMoving, ahead, slipping, focus, time, upNext, timebox, score, blind, agentDone,
     profile, brief, beat, away, trust, items, rowCalls, waitingRows, newer,
     filtered, keptEmails, sent,
     closedMine: closed.filter((c) => closedByKevin(c.closed_reason)),

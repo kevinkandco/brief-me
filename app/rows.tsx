@@ -24,6 +24,9 @@ import type { HandoffHint } from "@/lib/delegate";
 import { Markdown } from "./mdview";
 import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
 import "./taskhand.css";
+import { OutlineOk } from "./backto";
+import { SchedInline, SchedPanel } from "./sched";
+import { schedTag, type SchedCtx } from "@/lib/schedtask";
 import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, draftNudge, moveBackAction, saveDraft, sendNow, triage } from "./actions";
 import { TriageMusic } from "./readmusic";
 import type { Now } from "@/lib/spotify";
@@ -66,6 +69,8 @@ export type RowItem = {
   /** What the user told Brief Me about this person (Who and what matters). */
   known?: { note: string | null; priority: "always" | "normal" | "keep_out" } | null;
   context: {
+    /** A scheduled task (lib/sched.ts): what it found, or that it keeps stopping. */
+    sched?: SchedCtx; tag?: string | null; mins?: number | null;
     /** Written by the check-in for the chips' hover cards. */
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
@@ -102,6 +107,14 @@ export type RowItem = {
     id: string; status: string; agent: string; result: string | null; result_url: string | null; user_part: string | null; session_url: string | null; started_by: string;
     /** The hand-off as Kevin saw it before tapping (lib/handoff.ts). Older dispatches have none. */
     plan?: { title: string; doing: string; steps: string[]; with: string | null; mac?: { name: string; folder: string | null; waiting: boolean; alt: { id: string; name: string } | null } | null } | null; progress?: string | null; steps_done?: number | null; started_at?: string | null;
+    /** When it comes back, in a sentence, while Claude works (lib/backto.ts). */
+    when?: string;
+    /** Claude stopped at an outline for Kevin's OK: what happens if he doesn't get to it, long and short. */
+    outline?: { line: string; row: string } | null;
+    /** Back on its day: how it was written and whether there's time to send it back. */
+    note?: string | null;
+    /** Back with nothing to sort out: the row is one line and Read it. */
+    brief?: boolean; mins?: number | null;
   } | null;
   /** Other items about the same thing, from any source (an email, a Notion comment, a Claude session). */
   linked?: { id: string; title: string; source: string | null; source_url: string | null; counterparty: string | null; first?: string }[];
@@ -252,7 +265,7 @@ const openLabel = (it: RowItem) => (it.source === "claude" && it.context?.where 
 
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
-const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", missive: "Missive", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex" };
+const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", missive: "Missive", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", claude_task: "Claude", codex: "Codex" };
 const TOOLS = ["notion", "linear", "asana", "github"];
 const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
 /** A question as a triage row, so it takes its turn like everything else. */
@@ -660,7 +673,7 @@ function Chips({ it, goals = [] }: { it: RowItem; goals?: GoalOpt[] }) {
   );
 }
 
-const when = (it: RowItem) => it.wait?.back ? "back today" : it.due ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
+const when = (it: RowItem) => schedTag(it.context) ?? (it.wait?.back ? "back today" : (it.due && !/^[A-Z][a-z]{2} [0-9]/.test(it.due) ? `Due ${it.due}` : it.due) ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today"));
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
 const AGENT: Record<string, string> = { claude_code: "Claude Code", claude: "Claude", other: "An agent" };
@@ -695,7 +708,7 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
   if (d.status === "proposed") {
     return (
       <div className="agentw">
-        <p className="agent-sub">{plan ? <>{who} could {plan.title.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}. </> : <>{who} can do this. </>}Nothing gets sent. The result comes back in your next brief.</p>
+        <p className="agent-sub">{plan ? <>{who} could {plan.title.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}. </> : <>{who} can do this. </>}Nothing gets sent. {d.when ?? "The result comes back in your next brief."}</p>
         <div className="btns">
           <button className="agent-go" onClick={onOpen}>See what it would do</button>
           <button onClick={() => verdict("cancelled", "OK, it's yours")}>I&apos;ll do it</button>
@@ -704,7 +717,7 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
     );
   }
   if (d.status === "queued" || d.status === "running") {
-    const at = d.started_at ? new Date(d.started_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : null;
+    const at = d.started_at ? clockOf(d.started_at) : null;
     const step = plan?.steps.length && d.steps_done != null ? `step ${Math.min(d.steps_done + 1, plan.steps.length)} of ${plan.steps.length}` : null;
     return (
       <div className="agentw">
@@ -724,7 +737,15 @@ function AgentWork({ it, onDone, onOpen, onRead }: { it: RowItem; onDone: (msg: 
             {mac.alt ? null : " · the cloud can't see files on your Mac"}
           </p>
         ) : null}
-        <p className="agent-meta">The result comes back in your next brief. No ping.</p>
+        <p className="agent-meta">{d.when ?? "The result comes back in your next brief."}{d.when?.includes("alert") ? "" : " No ping."}</p>
+      </div>
+    );
+  }
+  if (d.status === "done" && d.brief && onRead) {
+    return (
+      <div className="agentw">
+        <p className="agent-sub">{d.outline ? d.outline.row : d.note ?? d.result}</p>
+        <div className="btns"><button type="button" className="primary" onClick={onRead}>{d.outline ? "Read the outline" : "Read it"}</button>{d.mins ? <span className="bt-mins">About {d.mins} {d.mins === 1 ? "minute" : "minutes"}</span> : null}</div>
       </div>
     );
   }
@@ -804,7 +825,7 @@ const NO_PLAN = { status: "ready" as const, plan: null, cur: null, vers: {}, swi
 /** Claude's own threads have their own way to talk to it. */
 const talkable = (it: RowItem) => !it.ask && !it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it);
 const canClaude = (it: RowItem) => !it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it);
-const canPerson = (it: RowItem) => it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex";
+const canPerson = (it: RowItem) => it.kind !== "they_owe" && it.source !== "claude_task" && it.source !== "claude" && it.source !== "codex";
 const fname = (n: string) => n.trim().split(/[\s@]+/)[0] || n;
 const senderOf = (c: string) => c.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
 
@@ -894,7 +915,7 @@ function SignIn({ it, o }: { it: RowItem; o: OriginalMsg | null }) {
 
 /** The email inside the panel, as it was sent (HTML in a sandboxed frame), with earlier messages folded. */
 /** The agent's result itself, read in the panel: the page, doc or PR as it is now, so Kevin never has to leave. */
-function AgentResultDoc({ dispatchId, url, place }: { dispatchId: string; url: string | null; place: string | null }) {
+function AgentResultDoc({ dispatchId, url, place, outline }: { dispatchId: string; url: string | null; place: string | null; /** An outline to OK: just the outline, no label or title over it. */ outline?: boolean }) {
   const [r, setR] = useState<AgentResult | null | undefined>(undefined);
   useEffect(() => {
     let on = true;
@@ -911,6 +932,7 @@ function AgentResultDoc({ dispatchId, url, place }: { dispatchId: string; url: s
       </PanelSection>
     );
   }
+  if (outline) return <PanelSection label={null}><article className="ip-doc outline"><Markdown md={r.md} /></article></PanelSection>;
   const at = r.at ? new Date(r.at) : null;
   const stamp = at ? (r.live ? "Live copy" : `Copy from ${at.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`) : null;
   return (
@@ -1252,7 +1274,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
   const agentReplied = (it: RowItem) => {
     if (isLeaving(it.id)) return;
     const who = AGENT[it.dispatch?.agent ?? ""] ?? "Claude";
-    agentLeave(it, `Sent to ${who}. The answer comes back in your brief.`, 2600);
+    agentLeave(it, it.dispatch?.outline ? "Sent. Claude changes the outline and brings it back." : `Sent to ${who}. The answer comes back in your brief.`, 2600);
     router.refresh();
   };
   // The countdown only counts. Sending happens once, outside any state updater: React can replay an
@@ -1495,14 +1517,14 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         e.preventDefault();
         if (e.key === "l") toggle(cur.id, "when"); else if (e.key === "x" || e.key === "n") act(cur, "dismiss");
       }
-      else if (e.key === "h") { e.preventDefault(); toggle(cur.id, "handoff"); }
+      else if (e.key === "h") { e.preventDefault(); if (!cur.context?.sched) toggle(cur.id, "handoff"); }
       else if (e.key === "a" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toClaude(cur); }
       else if (e.key === "p" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toPerson(cur, hints[cur.id]?.person); }
       else if (e.key === "w" && menu?.kind === "handoff") act(cur, "waiting");
       else if (e.key === "F" && e.shiftKey && (!menu || menu.kind === "reply") && canForward(cur, canSend, mThreads[cur.id])) { e.preventDefault(); openForward(cur); }
       else if (e.key === "r" && menu?.kind === "reply") { e.preventDefault(); openReply(cur, false); }
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
-      else if (e.key === "r") { e.preventDefault(); if (replying && !pinned(cur)) setReplying(null); else openReply(cur); }
+      else if (e.key === "r") { e.preventDefault(); if (cur.context?.sched) return; if (replying && !pinned(cur)) setReplying(null); else openReply(cur); }
       else if (e.key === "w" && ai.of(cur.id)?.plan && pinned(cur)) { e.preventDefault(); setFlowMenu(true); }
       else if (e.key === "w") act(cur, "waiting");
       else if (e.key === "f") { e.preventDefault(); markIt(cur); }
@@ -1579,7 +1601,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                       ? <button className={fwd ? "" : "primary"} onClick={() => { setSendNow(cur.id); openReply(cur); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : copyOnly(cur, canSend) ? <><button className={off ? "" : "primary"} onClick={() => copyDraft(cur)}>Copy it</button><button onClick={() => act(cur, "approve_draft")}>Sent it</button></>
                       : <button className={off ? "" : "primary"} onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
-              {dock || macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null
+              {dock || macOnly(cur) || cur.context?.sched || cur.context?.mac_ask?.kind === "permission" ? null
                 : mailable ? <button className={fwd || (menu?.id === cur.id && menu.kind === "reply") ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "reply"} onClick={() => toggle(cur.id, "reply")}>Reply ▾</button>
                 : <button onClick={() => (replying === cur.id ? setReplying(null) : openReply(cur))}>Reply</button>}
               {cur.wait ? (
@@ -1592,7 +1614,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                 <>
                   <button className="nf-btn" title={`Up first in ${nf?.label ? `your ${nf.label}` : "your next focus"} · F`} onClick={() => markIt(cur)}>Next focus{marks.length ? <b>· {marks.length}</b> : null}</button>
                   <button className={menu?.id === cur.id && menu.kind === "later" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "later"} onClick={() => toggle(cur.id, "later")}>Later ▾</button>
-                  <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>
+                  {cur.context?.sched ? null : <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>}
                   <button className={menu?.id === cur.id && menu.kind === "dismiss" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "dismiss"} onClick={() => toggle(cur.id, "dismiss")}>Dismiss ▾</button>
                 </>
               )}
@@ -1662,7 +1684,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             ) : (
               <>
                 <Quote it={cur} />{cur.summary ? <p className="sum">{cur.summary}</p> : null}
-                {cur.back ? null : <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />}
+                {cur.context?.sched ? <SchedInline key={cur.id} ctx={cur.context.sched} /> : cur.back ? null : <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />}
               </>
             )}
             <PanelEmail key={`${cur.id}|mail`} it={cur} plain={!!dock} folded />
@@ -1690,7 +1712,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             ) : null}
             {cur.source === "missive" ? <p className="mv-effect">In Missive, Done or Dismiss closes it, or just takes you off if a teammate is on it. Later leaves it as is.</p> : null}
             {dock || split ? null : acts}
-            {dock || split ? null : <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : cur.wait ? `${hasMail(cur) ? "↵ open email · " : ""}D done · R reply · L wait longer · X let it go · S skip` : <>{hasMail(cur) ? "↵ open email · " : ""}D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>}
+            {dock || split ? null : <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : cur.wait ? `${hasMail(cur) ? "↵ open email · " : ""}D done · R reply · L wait longer · X let it go · S skip` : cur.context?.sched ? "D done · F next focus · L later · X dismiss · S skip" : <>{hasMail(cur) ? "↵ open email · " : ""}D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>}
           </div>
           {waitingFor && !dock ? (
             <div className="tri-dock tc-reply" key={`${cur.id}|wait`} aria-busy="true">
@@ -1811,6 +1833,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
     const eyebrow = w ? (w.back ? `Back today · ${quietWords(w.quietDays)}` : `Waiting on ${w.who}`) : [it.kind === "waiting" || it.kind === "they_owe" ? "Waiting" : "Needs you", when(it), SRC[it.source ?? ""]].filter(Boolean).join(" · ");
     const moreOpen = menu?.id === it.id && (menu.kind === "more" || menu.kind === "dismiss");
     const made = it.dispatch?.status === "done" ? it.dispatch : null;
+    const working = it.dispatch?.plan && (it.dispatch.status === "queued" || it.dispatch.status === "running") ? it.dispatch : null;
     const laterPop = (
             <span className="ip-pop">
               <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} aria-haspopup="menu" aria-expanded={menu?.id === it.id && menu.kind === "later"} onClick={() => toggle(it.id, "later")}>Later ▾</button>
@@ -1831,7 +1854,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                   {it.kind !== "they_owe" ? <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button> : null}
                   {it.wait ? (docked || it.source === "missive" ? <button role="menuitem" onClick={() => act(it, "dismiss")}><span>Let it go</span></button> : null)
                     : <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>}
-                  {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
+                  {!it.dispatch && it.source !== "claude" && it.source !== "codex" && it.source !== "claude_task" && !onMac(it) ? (
                     <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
                   ) : null}
                   {it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex" ? (
@@ -1844,6 +1867,13 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             </span>
     );
     const extra = <><button type="button" onClick={() => act(it, "done")}>Done</button>{w ? (w.back ? waitPop : null) : laterPop}{morePop}</>;
+    if (it.context?.sched) {
+      return (
+        <SchedPanel key={it.id} ctx={it.context.sched} title={it.title} summary={it.summary} nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }} later={laterPop}
+          onClose={closePanel} onDone={() => act(it, "done")}
+          onHush={() => { foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "hushed" }))); closePanel(); setToast("OK. I'll stay quiet about it until it works again."); setTimeout(() => setToast(null), 2600); }} />
+      );
+    }
     if (made) {
       const who = AGENT[made.agent] ?? "An agent";
       const place = resultPlace(made.result_url);
@@ -1851,15 +1881,15 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         <ItemPanel
           onClose={closePanel}
           label={it.title}
-          eyebrow={[`${who} did this${made.started_by === "brief_me" ? " on its own" : ""}`, place].filter(Boolean).join(" · ")}
+          eyebrow={made.outline ? "Claude stopped at the outline" : [`${who} did this${made.started_by === "brief_me" ? " on its own" : ""}`, place].filter(Boolean).join(" · ")}
           title={it.title}
-          lede={made.result ?? it.summary}
+          lede={made.outline?.line ?? made.result ?? it.summary}
           nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
           openHref={made.result_url ?? it.source_url}
           openLabel={place ? `Open in ${place}` : "Open"}
           footer={(
-            <AgentReply key={made.id} dispatchId={made.id} who={who} canReply={!!made.plan} onSent={() => agentReplied(it)}>
-              <button type="button" onClick={() => agentDone(it)}>✓ Done</button>
+            <AgentReply key={made.id} dispatchId={made.id} who={who} canReply={!!made.plan} outline={!!made.outline} onSent={() => agentReplied(it)}>
+              {made.outline ? <OutlineOk dispatchId={made.id} onOk={(m) => { if (!isLeaving(it.id)) agentLeave(it, m, 3200); router.refresh(); }} /> : <button type="button" onClick={() => agentDone(it)}>✓ Done</button>}
               <span className="ip-pop">
                 <button type="button" className={`ghost${menu?.id === it.id && menu.kind === "later" ? " on" : ""}`} aria-haspopup="menu" aria-expanded={menu?.id === it.id && menu.kind === "later"} onClick={() => toggle(it.id, "later")}>Later ▾</button>
                 {menu?.id === it.id && menu.kind === "later" ? <LaterMenu defaults={defaults} onRead={it.source === "gmail" ? () => toReading(it) : null} onClose={() => setMenu(null)} onPick={(iso, label) => act(it, "snooze", iso, undefined, label)} /> : null}
@@ -1867,9 +1897,9 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             </AgentReply>
           )}
         >
-          <PanelFacts rows={[["Your part", made.user_part, true]]} />
-          <AgentResultDoc dispatchId={made.id} url={made.result_url} place={place} />
-          {made.plan?.steps.length ? (
+          {made.outline ? null : <PanelFacts rows={[["Your part", made.user_part, true]]} />}
+          <AgentResultDoc dispatchId={made.id} url={made.result_url} place={place} outline={!!made.outline} />
+          {made.plan?.steps.length && !made.outline ? (
             <PanelSection label="What it did" rule>
               <ul className="agent-steps">{made.plan.steps.map((s, i) => <li key={i} className={made.steps_done == null || i < made.steps_done ? "ok" : ""}>{s}</li>)}</ul>
             </PanelSection>
@@ -1882,8 +1912,8 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
       <ItemPanel
         onClose={closePanel}
         label={it.title}
-        eyebrow={eyebrow}
-        tone={w ? (w.back ? "now" : undefined) : it.urgency === "now" || it.due ? "now" : undefined}
+        eyebrow={working ? [`${AGENT[working.agent] ?? "An agent"} is on it`, it.due ? `Due ${it.due}` : null].filter(Boolean).join(" · ") : eyebrow}
+        tone={working ? undefined : w ? (w.back ? "now" : undefined) : it.urgency === "now" || it.due ? "now" : undefined}
         title={w && !w.back ? w.what : it.title}
         lede={lede}
         nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }}
@@ -1949,6 +1979,12 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         )}
       >
         <BackNow it={it} />
+        {working ? <AgentWork it={it} onOpen={() => setHandoff(it.id)} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); }} /> : null}
+        {working?.plan?.steps.length ? (
+          <PanelSection label="What it will do" rule>
+            <ul className="agent-steps">{working.plan.steps.map((s, i) => <li key={i} className={working.steps_done != null && i < working.steps_done ? "ok" : ""}>{s}</li>)}</ul>
+          </PanelSection>
+        ) : null}
         {w && !w.back ? <ComesBack key={it.id} id={it.id} wait={w} onClosed={() => moved(it, "", true)} /> : null}
         {w?.back && it.draft_text ? <AfterSend w={w} /> : null}
         {w ? null : hasFacts ? <PanelFacts rows={facts} /> : (otp || (it.why && it.summary) ? null : <Quote it={it} />)}
@@ -1997,7 +2033,10 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
               {brief && it.change ? <p className="chg">{it.change}</p> : null}
               <BackNow it={it} />
               <AgentWork it={it} onOpen={() => setHandoff(it.id)} onRead={() => { setOpen(it.id); setMenu(null); setReplying(null); }} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
-              {it.wait?.back ? <p className="peek">{backLine(it.wait, !!it.draft_text)}</p> : brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
+              {it.wait?.back ? <p className="peek">{backLine(it.wait, !!it.draft_text)}</p> : brief && !it.dispatch?.brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
+              {brief && it.context?.sched?.kind === "read" ? (
+                <div className="agentw"><div className="btns"><button type="button" className="primary" onClick={() => { setOpen(it.id); setMenu(null); setReplying(null); }}>Read it</button>{it.context.mins ? <span className="bt-mins">About {it.context.mins} {it.context.mins === 1 ? "minute" : "minutes"}</span> : null}</div></div>
+              ) : null}
               {brief ? <Chips it={it} goals={goals} /> : <div className="prov">{prov(it)}</div>}
               {chipFor(it) ? <span className="chip" data-delivering={delivering(it) || undefined}>{chipFor(it)}</span> : null}
               {pend?.id === it.id ? <p className="pend" role="status">Sending {it.source === "claude" ? `"${short(it.draft_text ?? "")}" to Claude` : pend.to.includes("@") ? `to ${pend.to}` : pend.to} in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></p> : null}
@@ -2044,7 +2083,7 @@ export function Calls({ calls }: { calls: RowCall[] }) {
  * a reply box with a few suggested replies, then the quiet buttons (Done, Later). A reply starts the next round
  * on the same hand-off right away; the answer comes back in the brief.
  */
-function AgentReply({ dispatchId, who, canReply, onSent, children }: { dispatchId: string; who: string; canReply: boolean; onSent: () => void; children: React.ReactNode }) {
+function AgentReply({ dispatchId, who, canReply, outline, onSent, children }: { dispatchId: string; who: string; canReply: boolean; /** Replying to an outline asks for a change to it. */ outline?: boolean; onSent: () => void; children: React.ReactNode }) {
   const [text, setText] = useState("");
   const [ideas, setIdeas] = useState<string[]>([]);
   const [err, setErr] = useState<string | null>(null);
@@ -2072,7 +2111,7 @@ function AgentReply({ dispatchId, who, canReply, onSent, children }: { dispatchI
             <div className="th-ideas">{ideas.map((x) => <button key={x} type="button" disabled={busy} onClick={() => send(x)}>{x}</button>)}</div>
           ) : null}
           <div className="th-box">
-            <textarea rows={1} value={text} placeholder={`Reply to ${who}…`} aria-label={`Reply to ${who}`} disabled={busy}
+            <textarea rows={1} value={text} placeholder={outline ? "Tell Claude what to change…" : `Reply to ${who}…`} aria-label={`Reply to ${who}`} disabled={busy}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(text); } }} />
             <button type="submit" aria-label={`Send to ${who}`} disabled={busy || !text.trim()}>↑</button>

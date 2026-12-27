@@ -526,7 +526,7 @@ export async function planHandoffAction(loopId: string) {
   return planHandoff(loopId);
 }
 
-export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean; runs?: string; folder?: string; model?: "sonnet" | "opus" }) {
+export async function editHandoffAction(id: string, edit: { toggle?: string; change?: string; place?: string; remember?: boolean; runs?: string; folder?: string; model?: "sonnet" | "opus"; back?: import("@/lib/backto").BackPick }) {
   const { editHandoff } = await import("@/lib/handoff");
   return editHandoff(id, edit);
 }
@@ -1195,6 +1195,40 @@ export async function replyToClaudeAction(prevId: string, text: string) {
     revalidatePath("/");
     return r;
   } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** "Looks right, write the rest" on an outline (lib/followup.ts). */
+export async function approveOutlineAction(dispatchId: string) {
+  const { approveOutline } = await import("@/lib/followup");
+  try {
+    const r = await approveOutline(dispatchId);
+    if (!r.ok) return r;
+    revalidatePath("/");
+    const { backSentence } = await import("@/lib/backto");
+    const [d] = await sql()<{ back: import("@/lib/backto").Back | null }[]>`select plan->'back' as back from dispatches where id = ${r.id}`;
+    return { ok: true as const, when: backSentence(d?.back) };
+  } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+
+/** "Read it now" on work that's finished but held until its day (lib/backwork.ts). */
+export async function readNowAction(dispatchId: string) {
+  const { readNow } = await import("@/lib/backwork");
+  // No refresh here: the row that opened it would go away, and the panel with it. The row refreshes when the panel closes.
+  try { return await readNow(dispatchId); } catch { return { ok: false as const }; }
+}
+
+/** One scheduled task: its runs, its last result and when it shows (lib/sched.ts). */
+export async function taskViewAction(key: string) {
+  const { getTask } = await import("@/lib/sched");
+  return getTask(key);
+}
+export async function setTaskShowAction(key: string, show: import("@/lib/schedtask").Show) {
+  const { setShow } = await import("@/lib/sched");
+  return ["changed", "event", "brief", "out"].includes(show) ? setShow(key, show) : null;
+}
+export async function hushTaskAction(key: string) {
+  const { hushTask } = await import("@/lib/sched");
+  return hushTask(key);
 }
 
 /** Short replies Kevin might send under a finished round. */

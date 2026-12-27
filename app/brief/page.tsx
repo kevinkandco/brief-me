@@ -20,10 +20,13 @@ import { BriefStatus } from "../status";
 import { QuickChecks } from "../quickcheck";
 import { BriefLog, type LogEntry } from "./log";
 import { Inbox, type InboxRow } from "./inbox";
+import { QuietTasks } from "../sched";
+import { quietTasks } from "@/lib/sched";
+import { quietLine } from "@/lib/schedtask";
 import { BehindTheScenes, type Wrapped } from "./fyi";
 import { GoalsProposal, goalTone } from "../goals";
 import { activeGoals, goalMatcher, listGoals } from "@/lib/goals";
-import { loadFyi } from "@/lib/fyi";
+import { loadFyi, type Fyi } from "@/lib/fyi";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
 import { fmtTime } from "@/lib/away";
 import { sinceWords } from "@/lib/catchup";
@@ -43,6 +46,7 @@ const isToday = (d: Date | string) => day_(d) === day_(new Date());
 const tabLabel = (d: Date | string) => isToday(d) ? clock(d) : `${new Date(d).toLocaleDateString("en-US", { weekday: "short", timeZone: TZ })} ${clock(d)}`;
 
 type Change = "new" | "updated" | "carried";
+const NO_FYI: Fyi = { since: "", kept: 0, archived: 0, scores: [], senders: [], mails: {}, legacy: [], waiting: 0 };
 const changeOf = (first: string | undefined, last: string | undefined, since: Date | null): Change => {
   if (!since || !first) return "carried";
   if (new Date(first) > since) return "new";
@@ -252,7 +256,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : 0);
   const waitRows: WaitRow[] = [
     ...agents.map((a) => ({ id: a.id, who: (a.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "Claude · "), what: a.title, age: a.age, url: a.source_url, days: daysSince(a.first), badge: a.ch === "new" ? "New" : undefined, person: false })),
-    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), wait: "wait" in w ? w.wait : undefined, handoff: "handoff" in w ? w.handoff ?? undefined : undefined })),
+    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), wait: "wait" in w ? w.wait : undefined, handoff: "handoff" in w ? w.handoff ?? undefined : undefined, when: "when" in w ? w.when : undefined, held: "held" in w ? w.held : undefined })),
   ];
   const slipNow = slipping.filter((i) => !inCatchUp.has(i.id));
   const slipItems = withPeople(decorate(slipNow));
@@ -271,6 +275,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     title: c.title.replace(/\.$/, ""),
     how: (c.source === "claude" || c.source === "codex") && c.did ? `${c.source === "codex" ? "Codex" : "Claude"} finished` : (c.closed_reason ?? "").replace(/\.$/, "").slice(0, 60) || "wrapped up",
   }));
+  const quiet = await quietTasks(new Date(Date.now() - 86400_000)).catch(() => []);
+  const quietSays = quietLine(quiet);
   const fyiSentence = (() => {
     if (!fyiData) return "";
     const from = since ? `since ${made}` : "in the last day";
@@ -427,9 +433,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         <section className="lb mv-sec"><AssignedLine open={missive.open} /></section>
       ) : null}
 
-      {fyiData && (fyiData.kept || fyiData.archived || fyiData.legacy.length || wrapped.length) ? (
+      {(fyiData && (fyiData.kept || fyiData.archived || fyiData.legacy.length || wrapped.length)) || quiet.length ? (
         <footer className="b-end quietfoot">
-          <BehindTheScenes data={fyiData} wrapped={wrapped} sentence={fyiSentence}
+          <BehindTheScenes data={fyiData ?? NO_FYI} wrapped={wrapped} sentence={fyiSentence}
+            tasks={quietSays ? <QuietTasks head={quietSays.head} names={quietSays.names} rows={quiet.map((q) => ({ key: q.key, name: q.name, at: q.at, note: `${q.n === 1 ? "Ran once" : `Ran ${q.n} times`}, ${q.changed ? "kept out of your brief" : "nothing changed"}` }))} /> : null}
             rules={inbox && inbox.mode !== "off" ? (
               <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
                 reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />

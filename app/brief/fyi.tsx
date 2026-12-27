@@ -111,7 +111,7 @@ function MailPanel({ m, nav, onClose, onDone }: {
 }
 
 /** End of /brief: the FYI line, the strip, and the list that opens in place. */
-export function BehindTheScenes({ data, wrapped, sentence, rules }: { data: Fyi; wrapped: Wrapped[]; sentence: string; rules?: ReactNode }) {
+export function BehindTheScenes({ data, wrapped, sentence, rules, tasks }: { data: Fyi; wrapped: Wrapped[]; sentence: string; rules?: ReactNode; /** Scheduled tasks that ran and had nothing to say. */ tasks?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   const [showRules, setShowRules] = useState(false);
@@ -136,9 +136,10 @@ export function BehindTheScenes({ data, wrapped, sentence, rules }: { data: Fyi;
     <section className="fyi" id="behind-the-scenes">
       <div className="fyi-head">
         <span className="fyi-eye">FYI · Behind the scenes</span>
-        <button type="button" className="fyi-tog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? "Hide ▴" : "Show ▾"}</button>
+        {data.senders.length || data.legacy.length || wrapped.length || rules ? <button type="button" className="fyi-tog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? "Hide ▴" : "Show ▾"}</button> : null}
       </div>
-      <p className="fyi-line">{sentence}</p>
+      {sentence ? <p className="fyi-line">{sentence}</p> : null}
+      {tasks}
       {data.scores.length ? <Strip scores={data.scores} /> : null}
 
       {open ? (

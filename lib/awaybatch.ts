@@ -75,7 +75,7 @@ export async function handOffBatch(picks: BatchPick[]) {
     if (!plan?.ok) continue;
     // Kevin's quick answer and note go in as he wrote them; the plan isn't redrafted, so nothing waits on a model.
     const said = [p.answer?.trim() && `Answer: ${p.answer.trim().slice(0, 120)}`, p.note?.trim() && p.note.trim().slice(0, 600)].filter(Boolean).join(". ");
-    const next = { ...plan.plan, batch: "away" as const, batch_at: new Date().toISOString(), change: said || plan.plan.change || null };
+    const next = { ...plan.plan, batch: "away" as const, /* He's out, so it doesn't stop to ask about an outline. */ back: plan.plan.back ? { ...plan.plan.back, outline: false, stage: "full" as const } : null, batch_at: new Date().toISOString(), change: said || plan.plan.change || null };
     const prompt = composePrompt(next, plan.id, l.loopId);
     const [d] = await db<{ id: string }[]>`
       update dispatches set status = 'queued', plan = ${db.json(next as never)}, task = ${prompt}

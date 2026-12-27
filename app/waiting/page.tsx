@@ -7,6 +7,7 @@ import { canWriteNow } from "@/lib/reply";
 import { gmailConnected } from "@/lib/gmail";
 import { getWaiting } from "@/lib/triage";
 import type { HandoffCtx } from "@/lib/delegate";
+import { backSentence } from "@/lib/backto";
 import { AGENT_LABEL, runningDispatches } from "@/lib/firewall";
 import { readableTitle } from "@/lib/readable";
 import { aboutWhat, dayLabel, quietWords, stuckLine } from "@/lib/comesback";
@@ -80,13 +81,17 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
   const back = lines.filter((x) => x.w.back), coming = lines.filter((x) => !x.w.back);
 
   // Agents working for you: what they're doing, and where to watch.
+  // The item itself is only here while Claude has it, so its row opens the same panel as in Needs you.
+  const handed = new Map((await Promise.all(running.filter((d) => d.plan?.back && d.loop_id).map((d) => loadRow(d.loop_id!).catch(() => null)))).filter((r) => r !== null).map((r) => [r.id, r]));
+  panelItems.push(...handed.values());
   for (const d of running) {
+    const item = d.loop_id ? handed.get(d.loop_id) : undefined;
     const title = (d as unknown as { plan?: { title?: string } | null }).plan?.title ?? d.task.split("\n")[0].replace(/^Do this for Kevin: /, "");
     const startedAt = d.started_at ?? d.created_at;
     const row: LRowProps = {
-      id: d.id, source: "claude", name: AGENT_LABEL[d.agent] ?? "Agent", subject: title,
-      note: `${d.started_by === "auto" ? "I started it" : "you started it"} ${dayWord(startedAt)}`,
-      href: d.session_url, green: (d as unknown as { progress?: string | null }).progress ?? null,
+      id: item?.id ?? d.id, source: "claude", name: AGENT_LABEL[d.agent] ?? "Agent", subject: title,
+      note: d.plan?.back ? backSentence(d.plan.back) : `${d.started_by === "auto" ? "I started it" : "you started it"} ${dayWord(startedAt)}`,
+      href: item ? null : d.session_url, green: (d as unknown as { progress?: string | null }).progress ?? null,
       acts: [d.session_url ? { kind: "link", href: d.session_url, label: "Watch it work", icon: "open", external: true } : undefined, undefined],
       pill: { text: d.status === "queued" ? "Starting" : "Moving", tone: "teal" }, time: shortAgo(startedAt),
     };
@@ -127,7 +132,7 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
         </div>
       </header>
       <NeedsList items={panelItems} initial={open && (known.has(open) || extra) ? open : null} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} delegates={delegates}
-        groups={[{ label: "Back today", now: true, rows: [], waits: wl(back) }, { label: "Coming back", rows: [], waits: wl(coming) }, { label: "Agents working for you", rows: agents }].filter((g) => g.rows.length || g.waits?.length)} />
+        groups={[{ label: "Back today", now: true, rows: [], waits: wl(back) }, { label: "Coming back", rows: [], waits: wl(coming), held: t.held.map((h) => ({ dispatchId: h.id, loopId: h.loop_id, title: h.title, line: h.line })) }, { label: "Agents working for you", rows: agents }].filter((g) => g.rows.length || g.waits?.length || g.held?.length)} />
       {lines.length ? <p className="lp-foot">If someone answers sooner, it comes back then.</p> : null}
     </main>
   );

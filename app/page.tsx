@@ -83,7 +83,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       import("@/lib/reading").then((r) => r.modeReading()).catch(() => null),
     ]);
     const { lastDone } = await import("@/lib/taskdone");
-    const checked = m === "focus" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
+    const checked = m !== "vacation" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
     const batch = await (await import("@/lib/awaybatch")).batchState(new Date(away.session.started_at).toISOString()).catch(() => ({ on: 0, done: 0, needs: 0 }));
     const cnow = await (await import("@/lib/claudenow")).claudeNow().catch(() => ({ needs: [], moving: [], done: 0 }));
     const hands = m === "focus" ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};

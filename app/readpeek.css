@@ -16,6 +16,11 @@
 .guard .g-rl button,html[data-theme=dark] .guard .g-rl button{all:unset;cursor:pointer;color:rgba(255,255,255,.62);white-space:nowrap}
 .guard .g-rl button:hover{color:#fff}
 .g-rl button:focus-visible,.g-read:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:4px;border-radius:4px}
+/* Read and More are small words side by side: each gets about 44px to tap, meeting in the middle of the gap. */
+.g-rl-go,.guard .g-rl button,html[data-theme=dark] .guard .g-rl button{position:relative}
+.g-rl-go::before,.g-rl button::before{content:"";position:absolute;inset:-11px -8px}
+.g-rl button::before{right:-20px}
+.g-rl-a>*{-webkit-tap-highlight-color:transparent}
 .g-rl kbd,.g-read kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0;border:1px solid rgba(255,255,255,.2);border-radius:4px;background:none;font-size:11px;line-height:14px;color:rgba(255,255,255,.5)}
 .g-more{display:flex;align-items:flex-start;justify-content:center;gap:26px}
 .g-read{gap:8px!important}

@@ -102,7 +102,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
         {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} until={until} reading={reading} readAsk={readAsk} />
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
-        {(mode === "away" || mode === "offline") && small.length ? <SmallThing things={small} evening={evening} /> : null}
+        {(mode === "away" || mode === "offline") && (small.length || checked) ? <SmallThing things={small} evening={evening} checked={checked} /> : null}
         {!focus && toRead ? <ReadLine item={toRead} onMore={() => setReadOpen(true)} /> : null}
         {focus && block ? null /* the block lists Claude's part itself, plus one line for the rest */
           : focus && cnow && cnow.needs.length + cnow.moving.length > 0 ? <ClaudeInPlace now={cnow} where="focus" />

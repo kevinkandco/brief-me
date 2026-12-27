@@ -1217,6 +1217,20 @@ export async function readNowAction(dispatchId: string) {
   try { return await readNow(dispatchId); } catch { return { ok: false as const }; }
 }
 
+/** One scheduled task: its runs, its last result and when it shows (lib/sched.ts). */
+export async function taskViewAction(key: string) {
+  const { getTask } = await import("@/lib/sched");
+  return getTask(key);
+}
+export async function setTaskShowAction(key: string, show: import("@/lib/schedtask").Show) {
+  const { setShow } = await import("@/lib/sched");
+  return ["changed", "event", "brief", "out"].includes(show) ? setShow(key, show) : null;
+}
+export async function hushTaskAction(key: string) {
+  const { hushTask } = await import("@/lib/sched");
+  return hushTask(key);
+}
+
 /** Short replies Kevin might send under a finished round. */
 export async function replyIdeasAction(dispatchId: string) {
   const { replyIdeas } = await import("@/lib/followup");

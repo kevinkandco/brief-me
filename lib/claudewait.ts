@@ -32,7 +32,7 @@ export async function keepGoingNote(e: HookEvent): Promise<string | null> {
   const key = `claude-local:${sid}`;
   const [l] = await db<{ id: string; context: { auto?: string; nudges?: string[] } | null }[]>`
     select id, context from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
-  if (l?.context?.auto === "1") return null;
+  if (l?.context?.auto === "1" || (!l && (await (await import("./sched")).schedSession(sid)))) return null;
   // Twice per stretch away, so a session that keeps asking ends up waiting for Kevin rather than looping.
   const [s] = await db<{ started_at: Date }[]>`select started_at from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`;
   const recent = (l?.context?.nudges ?? []).filter((t) => s && new Date(t) >= new Date(s.started_at));
@@ -70,5 +70,7 @@ export async function macClaudeWorking(): Promise<boolean> {
   const [r] = await sql()<{ n: number }[]>`
     select count(*)::int as n from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'waiting'
       and context->>'where' = 'mac' and (context->>'last_active')::timestamptz > now() - interval '45 minutes'`.catch(() => [{ n: 0 }]);
-  return (r?.n ?? 0) > 0;
+  if (r?.n) return true;
+  const { allTasks } = await import("./sched");
+  return (await allTasks()).some((t) => t.where === "mac" && t.runs.some((x) => x.state === "running" && Date.now() - Date.parse(x.at) < 45 * 60_000));
 }

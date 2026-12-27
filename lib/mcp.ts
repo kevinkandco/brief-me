@@ -979,6 +979,47 @@ export function registerTools(server: McpServer) {
   );
 
   server.registerTool(
+    "report_task",
+    {
+      title: "Say how a scheduled task's run went",
+      description:
+        "Call once at the very end of every run of a scheduled task, whatever happened. Brief Me can't open other projects' runs, so this is how the user hears about them, at the time they chose for this task. Use it instead of report_work for scheduled runs. Nothing is sent to anyone.",
+      inputSchema: {
+        task_id: z.string().optional().describe("The scheduled task's id (trig_...), if your instructions give it. Keep it the same every run."),
+        name: z.string().describe("The task in the user's words, 2 to 5 words, the same every run: 'coach prep', 'nanny calendar sync'"),
+        status: z.enum(["done", "failed"]).describe("failed: you couldn't do the job, for example a tool or permission was missing"),
+        did: z.string().describe("What you did or found, 1-2 plain sentences to the user. For failed: why, and what would fix it"),
+        changed: z.boolean().optional().describe("true if this run changed or found something new; false if everything was as before"),
+        needs: z.string().optional().describe("Only if the user has to decide or answer something: the one question"),
+        kind: z.enum(["upkeep", "prep", "report"]).optional().describe("upkeep: keeps something up to date. prep: gets the user ready for something on their calendar. report: writes something for them to read"),
+        for_event: z.string().optional().describe("For prep: the exact title of the calendar event it's for"),
+        thing: z.string().optional().describe("For prep and report: what to call the result, 'your coach prep'"),
+        body: z.string().optional().describe("The full result in Markdown, if there's something to read"),
+        url: z.string().optional().describe("This conversation's claude.ai link, if you know it"),
+      },
+    },
+    async (r) => {
+      const { reportTask } = await import("./sched");
+      return json(await reportTask(r));
+    }
+  );
+
+  server.registerTool(
+    "sync_tasks",
+    {
+      title: "Tell Brief Me which scheduled tasks exist",
+      description: "The check-in calls this once a day with the user's scheduled tasks as Claude lists them, so Brief Me knows each one's schedule and notices when one started and never reported.",
+      inputSchema: {
+        tasks: z.array(z.object({ id: z.string(), name: z.string(), cron: z.string().nullish(), enabled: z.boolean().optional(), last_fired_at: z.string().nullish() })).max(200),
+      },
+    },
+    async (r) => {
+      const { syncTasks } = await import("./sched");
+      return json(await syncTasks(r.tasks));
+    }
+  );
+
+  server.registerTool(
     "dispatch_queue",
     {
       title: "Agent work to start or check",

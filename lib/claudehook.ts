@@ -91,6 +91,12 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
   const now = new Date().toISOString();
   const [cur] = await db<{ id: string; status: string; title: string; counterparty: string | null; context: Record<string, unknown> | null }[]>`
     select id, status, title, counterparty, context from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
+  // A scheduled task's run belongs to the task, not to a list of its own (lib/sched.ts).
+  if (!cur) {
+    const { ingestTask } = await import("./sched");
+    const t = await ingestTask(e, agent, name === "home folder" ? "your Mac" : place?.project ? `${place.project}${place.part ? ` ${place.part}` : ""}` : place?.part ?? name);
+    if (t) return t;
+  }
   // A custom session title only arrives on some events; keep the best name we've seen.
   const who = e.session_title?.trim() ? `${AG}: ${clip(e.session_title, 60)} (Mac)` : cur?.counterparty ?? `${AG}: ${name} (Mac)`;
   const asked = (cur?.context?.asked as string | undefined) ?? null;

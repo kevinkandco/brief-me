@@ -1,0 +1,20 @@
+/* Scheduled tasks (app/sched.tsx, Paper Pa2F G to I) */
+.sc-runs{list-style:none;margin:0;padding:0}
+.sc-runs li{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14.5px;line-height:20px;color:var(--ink)}
+.sc-runs li:last-child{border-bottom:0}
+.sc-runs small{font-size:14px;color:var(--mute);text-align:right}
+.sc-or{margin-top:14px}
+.sc-how{margin:18px 0 0;padding:0 0 0 20px;display:flex;flex-direction:column;gap:9px;font-size:14px;line-height:21px;color:var(--sub)}
+.sc-how b{font-weight:600;color:var(--ink)}
+.sc-path{overflow-wrap:anywhere}
+.sc-ask{margin:0 0 6px;font-size:15.5px;line-height:23px;color:var(--ink)}
+.ip-doc.sc-doc h3+p,.ip-doc.sc-doc h3+p:last-child{border-bottom:0;padding-bottom:0;font-size:15px;line-height:23px;color:var(--sub)}
+.sc-when{border-top:1px solid var(--line);padding-top:18px;margin-top:4px}
+.sc-pick{display:contents}
+.sc-in{display:flex;flex-direction:column;gap:18px;text-align:left}
+.sc-quiet{margin-top:8px}
+.sc-quiet-h{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.sc-quiet p{margin:0;display:flex;flex-direction:column;gap:2px}
+.sc-quiet p b{font-weight:500;font-size:14px;line-height:20px;color:var(--sub)}
+.sc-quiet p small{font-size:13px;line-height:18px;color:var(--mute)}
+.sc-quiet-h+.fyi-row{margin-top:8px}

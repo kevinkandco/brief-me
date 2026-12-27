@@ -25,6 +25,8 @@ import { Markdown } from "./mdview";
 import { finishThreadAction, replyIdeasAction, replyToClaudeAction, undoDoneAction } from "./actions";
 import "./taskhand.css";
 import { OutlineOk } from "./backto";
+import { SchedInline, SchedPanel } from "./sched";
+import { schedTag, type SchedCtx } from "@/lib/schedtask";
 import { agentResult, answerClaudeCode, composeInfo, moveMacJobAction, chooseCard, deliveryState, draftReply, undoReply, grade, original, prepareSend, rememberWho, reviewAgentWork, draftNudge, moveBackAction, saveDraft, sendNow, triage } from "./actions";
 import { TriageMusic } from "./readmusic";
 import type { Now } from "@/lib/spotify";
@@ -67,6 +69,8 @@ export type RowItem = {
   /** What the user told Brief Me about this person (Who and what matters). */
   known?: { note: string | null; priority: "always" | "normal" | "keep_out" } | null;
   context: {
+    /** A scheduled task (lib/sched.ts): what it found, or that it keeps stopping. */
+    sched?: SchedCtx; tag?: string | null; mins?: number | null;
     /** Written by the check-in for the chips' hover cards. */
     who?: { name?: string; role?: string; vip?: boolean; on_mind?: string; recent?: string; last_at?: string };
     artifact?: { title?: string; kind?: string; when?: string; why?: string; url?: string };
@@ -261,7 +265,7 @@ const openLabel = (it: RowItem) => (it.source === "claude" && it.context?.where 
 
 export type RowCall = { id: string; type: string; summary: string; reason: string | null; when: string };
 
-const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", missive: "Missive", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex" };
+const SRC: Record<string, string> = { gmail: "Gmail", slack: "Slack", missive: "Missive", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", claude_task: "Claude", codex: "Codex" };
 const TOOLS = ["notion", "linear", "asana", "github"];
 const isTool = (s: string | null | undefined) => !!s && TOOLS.includes(s);
 /** A question as a triage row, so it takes its turn like everything else. */
@@ -669,7 +673,7 @@ function Chips({ it, goals = [] }: { it: RowItem; goals?: GoalOpt[] }) {
   );
 }
 
-const when = (it: RowItem) => it.wait?.back ? "back today" : (it.due && !/^[A-Z][a-z]{2} [0-9]/.test(it.due) ? `Due ${it.due}` : it.due) ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today");
+const when = (it: RowItem) => schedTag(it.context) ?? (it.wait?.back ? "back today" : (it.due && !/^[A-Z][a-z]{2} [0-9]/.test(it.due) ? `Due ${it.due}` : it.due) ?? (it.urgency === "now" ? "Now" : it.urgency === "later" ? "Later" : "Today"));
 
 /** Needs-you rows from the original design. Tap a row to open it in place; the circle marks it done. Every action teaches. */
 const AGENT: Record<string, string> = { claude_code: "Claude Code", claude: "Claude", other: "An agent" };
@@ -821,7 +825,7 @@ const NO_PLAN = { status: "ready" as const, plan: null, cur: null, vers: {}, swi
 /** Claude's own threads have their own way to talk to it. */
 const talkable = (it: RowItem) => !it.ask && !it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it);
 const canClaude = (it: RowItem) => !it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it);
-const canPerson = (it: RowItem) => it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex";
+const canPerson = (it: RowItem) => it.kind !== "they_owe" && it.source !== "claude_task" && it.source !== "claude" && it.source !== "codex";
 const fname = (n: string) => n.trim().split(/[\s@]+/)[0] || n;
 const senderOf = (c: string) => c.replace(/\s*<[^>]+>$/, "").replace(/^"|"$/g, "");
 
@@ -1513,14 +1517,14 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
         e.preventDefault();
         if (e.key === "l") toggle(cur.id, "when"); else if (e.key === "x" || e.key === "n") act(cur, "dismiss");
       }
-      else if (e.key === "h") { e.preventDefault(); toggle(cur.id, "handoff"); }
+      else if (e.key === "h") { e.preventDefault(); if (!cur.context?.sched) toggle(cur.id, "handoff"); }
       else if (e.key === "a" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toClaude(cur); }
       else if (e.key === "p" && (!menu || menu.kind === "handoff")) { e.preventDefault(); toPerson(cur, hints[cur.id]?.person); }
       else if (e.key === "w" && menu?.kind === "handoff") act(cur, "waiting");
       else if (e.key === "F" && e.shiftKey && (!menu || menu.kind === "reply") && canForward(cur, canSend, mThreads[cur.id])) { e.preventDefault(); openForward(cur); }
       else if (e.key === "r" && menu?.kind === "reply") { e.preventDefault(); openReply(cur, false); }
       else if (menu) return; // the open menu has focus; its own buttons handle Enter
-      else if (e.key === "r") { e.preventDefault(); if (replying && !pinned(cur)) setReplying(null); else openReply(cur); }
+      else if (e.key === "r") { e.preventDefault(); if (cur.context?.sched) return; if (replying && !pinned(cur)) setReplying(null); else openReply(cur); }
       else if (e.key === "w" && ai.of(cur.id)?.plan && pinned(cur)) { e.preventDefault(); setFlowMenu(true); }
       else if (e.key === "w") act(cur, "waiting");
       else if (e.key === "f") { e.preventDefault(); markIt(cur); }
@@ -1597,7 +1601,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                       ? <button className={fwd ? "" : "primary"} onClick={() => { setSendNow(cur.id); openReply(cur); }}>{isTool(cur.source) || cur.source === "slack" ? "Post…" : "Send…"}</button>
                       : copyOnly(cur, canSend) ? <><button className={off ? "" : "primary"} onClick={() => copyDraft(cur)}>Copy it</button><button onClick={() => act(cur, "approve_draft")}>Sent it</button></>
                       : <button className={off ? "" : "primary"} onClick={() => act(cur, cur.draft_text ? "approve_draft" : "done")}>{cur.draft_text ? "Sent it" : "Done"}</button>}
-              {dock || macOnly(cur) || cur.context?.mac_ask?.kind === "permission" ? null
+              {dock || macOnly(cur) || cur.context?.sched || cur.context?.mac_ask?.kind === "permission" ? null
                 : mailable ? <button className={fwd || (menu?.id === cur.id && menu.kind === "reply") ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "reply"} onClick={() => toggle(cur.id, "reply")}>Reply ▾</button>
                 : <button onClick={() => (replying === cur.id ? setReplying(null) : openReply(cur))}>Reply</button>}
               {cur.wait ? (
@@ -1610,7 +1614,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                 <>
                   <button className="nf-btn" title={`Up first in ${nf?.label ? `your ${nf.label}` : "your next focus"} · F`} onClick={() => markIt(cur)}>Next focus{marks.length ? <b>· {marks.length}</b> : null}</button>
                   <button className={menu?.id === cur.id && menu.kind === "later" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "later"} onClick={() => toggle(cur.id, "later")}>Later ▾</button>
-                  <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>
+                  {cur.context?.sched ? null : <button className={menu?.id === cur.id && menu.kind === "handoff" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "handoff"} onClick={() => toggle(cur.id, "handoff")}>Hand off ▾</button>}
                   <button className={menu?.id === cur.id && menu.kind === "dismiss" ? "on" : ""} aria-haspopup="menu" aria-expanded={menu?.id === cur.id && menu.kind === "dismiss"} onClick={() => toggle(cur.id, "dismiss")}>Dismiss ▾</button>
                 </>
               )}
@@ -1680,7 +1684,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             ) : (
               <>
                 <Quote it={cur} />{cur.summary ? <p className="sum">{cur.summary}</p> : null}
-                {cur.back ? null : <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />}
+                {cur.context?.sched ? <SchedInline key={cur.id} ctx={cur.context.sched} /> : cur.back ? null : <CallLine label={isUnsorted(cur.why) ? "Not sure" : "Brought to you"} reason={reasonLine(cur.why)} />}
               </>
             )}
             <PanelEmail key={`${cur.id}|mail`} it={cur} plain={!!dock} folded />
@@ -1708,7 +1712,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             ) : null}
             {cur.source === "missive" ? <p className="mv-effect">In Missive, Done or Dismiss closes it, or just takes you off if a teammate is on it. Later leaves it as is.</p> : null}
             {dock || split ? null : acts}
-            {dock || split ? null : <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : cur.wait ? `${hasMail(cur) ? "↵ open email · " : ""}D done · R reply · L wait longer · X let it go · S skip` : <>{hasMail(cur) ? "↵ open email · " : ""}D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>}
+            {dock || split ? null : <div className="tri-keys">{fwd ? "⌘↵ forward · Esc close" : cur.wait ? `${hasMail(cur) ? "↵ open email · " : ""}D done · R reply · L wait longer · X let it go · S skip` : cur.context?.sched ? "D done · F next focus · L later · X dismiss · S skip" : <>{hasMail(cur) ? "↵ open email · " : ""}D done · R reply{mailable ? " · ⇧F forward" : ""} · F next focus · L later · H hand off · X dismiss · S skip{cur.source === "gmail" ? " · G open in Gmail" : ""}</>}</div>}
           </div>
           {waitingFor && !dock ? (
             <div className="tri-dock tc-reply" key={`${cur.id}|wait`} aria-busy="true">
@@ -1850,7 +1854,7 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
                   {it.kind !== "they_owe" ? <button role="menuitem" onClick={() => act(it, "waiting")}><span>Waiting on them</span></button> : null}
                   {it.wait ? (docked || it.source === "missive" ? <button role="menuitem" onClick={() => act(it, "dismiss")}><span>Let it go</span></button> : null)
                     : <button role="menuitem" onClick={() => toggle(it.id, "dismiss")}><span>Dismiss…</span></button>}
-                  {!it.dispatch && it.source !== "claude" && it.source !== "codex" && !onMac(it) ? (
+                  {!it.dispatch && it.source !== "claude" && it.source !== "codex" && it.source !== "claude_task" && !onMac(it) ? (
                     <button role="menuitem" onClick={() => { setMenu(null); setHandoff(it.id); }}><span>Hand to Claude Code…</span></button>
                   ) : null}
                   {it.kind !== "they_owe" && it.source !== "claude" && it.source !== "codex" ? (
@@ -1863,6 +1867,13 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
             </span>
     );
     const extra = <><button type="button" onClick={() => act(it, "done")}>Done</button>{w ? (w.back ? waitPop : null) : laterPop}{morePop}</>;
+    if (it.context?.sched) {
+      return (
+        <SchedPanel key={it.id} ctx={it.context.sched} title={it.title} summary={it.summary} nav={{ pos: pIdx + 1, total: live.length, prev: pPrev, next: pNext }} later={laterPop}
+          onClose={closePanel} onDone={() => act(it, "done")}
+          onHush={() => { foldAway(it.id, () => setGone((g) => ({ ...g, [it.id]: "hushed" }))); closePanel(); setToast("OK. I'll stay quiet about it until it works again."); setTimeout(() => setToast(null), 2600); }} />
+      );
+    }
     if (made) {
       const who = AGENT[made.agent] ?? "An agent";
       const place = resultPlace(made.result_url);
@@ -2023,6 +2034,9 @@ export function Rows({ items: given, asks: givenAsks, focus, triage: startTriage
               <BackNow it={it} />
               <AgentWork it={it} onOpen={() => setHandoff(it.id)} onRead={() => { setOpen(it.id); setMenu(null); setReplying(null); }} onDone={(m) => { setToast(m); setTimeout(() => setToast(null), 1800); if (it.dispatch?.status === "done") setGone((g) => ({ ...g, [it.id]: "agent" })); }} />
               {it.wait?.back ? <p className="peek">{backLine(it.wait, !!it.draft_text)}</p> : brief && !it.dispatch?.brief && (it.summary || it.why) ? <p className="peek">{it.summary || it.why}</p> : null}
+              {brief && it.context?.sched?.kind === "read" ? (
+                <div className="agentw"><div className="btns"><button type="button" className="primary" onClick={() => { setOpen(it.id); setMenu(null); setReplying(null); }}>Read it</button>{it.context.mins ? <span className="bt-mins">About {it.context.mins} {it.context.mins === 1 ? "minute" : "minutes"}</span> : null}</div></div>
+              ) : null}
               {brief ? <Chips it={it} goals={goals} /> : <div className="prov">{prov(it)}</div>}
               {chipFor(it) ? <span className="chip" data-delivering={delivering(it) || undefined}>{chipFor(it)}</span> : null}
               {pend?.id === it.id ? <p className="pend" role="status">Sending {it.source === "claude" ? `"${short(it.draft_text ?? "")}" to Claude` : pend.to.includes("@") ? `to ${pend.to}` : pend.to} in {pend.left}s · <button type="button" className="link" onClick={undoSend}>Undo</button></p> : null}

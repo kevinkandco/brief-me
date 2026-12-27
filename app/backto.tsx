@@ -52,7 +52,7 @@ export function BackToYou({ back, thing, editable, busy, onPick }: { back: Back;
 }
 const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-function Pick({ on, label, hint, busy, onClick }: { on: boolean; label: string; hint?: string; busy: boolean; onClick: () => void }) {
+export function Pick({ on, label, hint, busy, onClick }: { on: boolean; label: string; hint?: string; busy: boolean; onClick: () => void }) {
   return (
     <button type="button" role="menuitemradio" aria-checked={on} className="bt-pick" disabled={busy} onClick={onClick}>
       <span>{label}{hint ? <small>{hint}</small> : null}</span>{on ? <i aria-hidden>✓</i> : null}

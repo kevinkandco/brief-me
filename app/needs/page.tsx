@@ -10,6 +10,7 @@ import { ago, loadRow, loadToday, plural } from "@/lib/today";
 import { sql, USER_ID } from "@/lib/db";
 import { fmtTime } from "@/lib/away";
 import { InterruptCard, type InterruptEv } from "../interrupt";
+import { schedTag } from "@/lib/schedtask";
 import { firstName, shortAgo, SOURCE_NAME, tomorrowNine } from "@/lib/listfmt";
 import type { RowItem } from "../rows";
 import { assignedSummary } from "@/lib/missive";
@@ -19,6 +20,8 @@ export const dynamic = "force-dynamic";
 
 /** The pill says where the item stands, in one or two words. */
 function pill(it: RowItem): { text: string; tone: Tone } {
+  const task = schedTag(it.context);
+  if (task) return { text: task.replace(/ times$/, "×"), tone: it.context?.sched?.kind === "fail" ? "yellow" : "teal" };
   if (it.urgency === "now") return { text: "Now", tone: "orange" };
   if (it.due) return { text: `Due ${it.due}`, tone: "yellow" };
   if (it.draft_text) return { text: "Draft ready", tone: "teal" };

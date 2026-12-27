@@ -40,4 +40,4 @@ export function tomorrowNine(now = new Date()): string {
   return new Date(`${ymd}T09:00:00${off}`).toISOString();
 }
 
-export const SOURCE_NAME: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", codex: "Codex", sunsama: "Sunsama" };
+export const SOURCE_NAME: Record<string, string> = { gmail: "Gmail", slack: "Slack", calendar: "Calendar", notion: "Notion", asana: "Asana", linear: "Linear", github: "GitHub", claude: "Claude", claude_task: "Claude", codex: "Codex", sunsama: "Sunsama" };

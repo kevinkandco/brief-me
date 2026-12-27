@@ -39,7 +39,7 @@ const byKevin = (reason: string | null) => !!reason && new RegExp(KEVIN_RE).test
 const item = (l: L) => `${lower(clean(l.title))}${clean(l.why) ? `. ${clean(l.why)}` : ""}`;
 const bullet = (l: L) => `- **${clean(l.title)}**${l.counterparty ? ` (${l.counterparty})` : ""}${l.why ? `. ${clean(l.why)}` : ""}`;
 
-type Fin = { counterparty: string | null; did: string | null; asked: string | null; cwd: string | null; closed_reason: string | null; stuck: string | null; needs: string | null };
+type Fin = { counterparty: string | null; did: string | null; asked: string | null; cwd: string | null; closed_reason: string | null; stuck: string | null; needs: string | null; sched?: string | null };
 
 /** "I corrected the Albro figure..." -> "corrected the Albro figure...". */
 const didPhrase = (d: string) => {
@@ -58,6 +58,7 @@ const emptyDid = (d: string | null) => !d || /\b(can't|cannot|couldn't) (send|re
 export function claudeWork(fin: Fin[], projects: string[]): { spoken: string[]; md: string[] } {
   const spoken: string[] = [], md: string[] = [];
   const named = (f: Fin) => {
+    if (f.sched) return `your ${clean((f.counterparty ?? "").replace(/^Claude: /, ""))} task`;
     if (f.cwd) return placeOf(f.cwd, projects).label;
     return `the ${clean((f.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "").replace(/\s*\(Mac\)$/, ""))} thread`;
   };
@@ -134,7 +135,7 @@ async function buildBrief() {
     if (l.urgency === "later") l.urgency = "today";
   }
   const finished = await db<Fin[]>`
-    select counterparty, context->>'did' as did, context->>'asked' as asked, context->>'cwd' as cwd, closed_reason, context->>'stuck' as stuck, context->>'needs' as needs
+    select counterparty, context->>'did' as did, context->>'asked' as asked, context->>'cwd' as cwd, closed_reason, context->>'stuck' as stuck, context->>'needs' as needs, context->'sched'->>'key' as sched
     from loops where user_id = ${USER_ID} and source in ('claude','codex') and status = 'closed'
     and closed_at > now() - interval '36 hours' order by closed_at desc limit 20`;
   const work = claudeWork(finished, await knownProjects());

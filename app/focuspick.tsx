@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { chooseWork, setMode } from "./actions";
 import { HandOffMenu, TaskHandLine } from "./taskhand";
 import type { TaskHand } from "@/lib/taskhand";
@@ -93,8 +94,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
 
   // Tasks from a task tool are marked done there too; your own typed tasks only leave this list.
   const doneIn = cur && !cur.own && cur.source && cur.key.startsWith("task:") ? cur.source : null;
-  const tool = checked ? checked.source.charAt(0).toUpperCase() + checked.source.slice(1) : "";
-  const recent = checked && (checked.state === "failed" || checked.state === "pending" || Date.now() - new Date(checked.at).getTime() < 10 * 60_000);
+  const recent = isRecent(checked);
   const yoursN = rows.filter((r) => r.who === "you").length;
   const word = block?.id ? "This block" : "This focus";
   const blockLabel = `${word} · ${rows.length} things · ${yoursN === 0 ? "Claude has them all" : `${yoursN} ${yoursN === 1 ? "is" : "are"} yours`}`;
@@ -175,7 +175,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
           </div>
         </div>
         {setListEl}
-        {checked && recent && !inBlock.has(checked.title.toLowerCase()) ? <CheckedLine checked={checked} tool={tool} /> : null}
+        {checked && recent && !inBlock.has(checked.title.toLowerCase()) ? <CheckedLine checked={checked} /> : null}
         {own ? <OwnForm cancel={() => setOwn(false)} /> : null}
         {tail}
       </div>
@@ -218,15 +218,19 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
       {!own ? setListEl : null}
       {inClaude ? null : context}
       {hand && handTask && !own ? <TaskHandLine hand={hand} task={handTask} variant="row" /> : null}
-      {checked && recent && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} tool={tool} /> : null}
+      {checked && recent && !own && !(block && inBlock.has(checked.title.toLowerCase())) ? <CheckedLine checked={checked} /> : null}
       {own || (!title && !working?.none) ? <OwnForm cancel={title ? () => setOwn(false) : null} /> : null}
       {tail}
     </div>
   );
 }
 
+/** The line about a checked-off task stays while its write is on the way (or failed), then for 10 minutes. */
+const isRecent = (c: CheckedT | null) => !!c && (c.state === "failed" || c.state === "pending" || Date.now() - new Date(c.at).getTime() < 10 * 60_000);
+
 /** "Done in Sunsama." with Undo, under the task you just checked off. */
-function CheckedLine({ checked, tool }: { checked: CheckedT; tool: string }) {
+function CheckedLine({ checked }: { checked: CheckedT }) {
+  const tool = checked.source.charAt(0).toUpperCase() + checked.source.slice(1);
   return (
     <div className={`ft-checked s-${checked.state}`} role="status">
       <span className="ft-ck" aria-hidden><Check /></span>
@@ -260,17 +264,30 @@ function OwnForm({ cancel }: { cancel: (() => void) | null }) {
   );
 }
 
-/** Away: one small thing, if you asked for suggestions. "Not now" shows the next; after the last, nothing. */
-export function SmallThing({ things, evening }: { things: PickT[]; evening: boolean }) {
-  const [i, setI] = useState(0);
-  const t = things[i];
-  if (!t) return null;
+/** The circle in front of Away's small thing. It fills the moment you tap, before the save comes back. */
+function DoneCircle({ title }: { title: string }) {
+  const { pending } = useFormStatus();
+  return <button type="submit" className={`st-ck${pending ? " on" : ""}`} aria-label={`Mark ${title} done`} title="Mark done" disabled={pending}><i><Check /></i></button>;
+}
+
+/** Away: one small thing, if you asked for suggestions. The circle checks it off; "Not now" shows the next; after the last, nothing. */
+export function SmallThing({ things, evening, checked = null }: { things: PickT[]; evening: boolean; checked?: CheckedT | null }) {
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const t = things.find((x) => !skipped.includes(x.key));
   return (
-    <div className="st">
-      <span className="st-dot" aria-hidden />
-      <span className="st-title">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}</span>
-      {t.minutes ? <span className="st-min">{t.minutes} min</span> : null}
-      <button type="button" className="fp-link" onClick={() => setI(i + 1)}>{evening ? "Not tonight" : "Not now"}</button>
-    </div>
+    <>
+      {t ? (
+        <div className="st" key={t.key}>
+          <form action={chooseWork}>
+            <input type="hidden" name="op" value="done" /><input type="hidden" name="key" value={t.key} /><input type="hidden" name="title" value={t.title} />
+            <DoneCircle title={t.title} />
+          </form>
+          <span className="st-title">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}</span>
+          {t.minutes ? <span className="st-min">{t.minutes} min</span> : null}
+          <button type="button" className="fp-link" onClick={() => setSkipped((s) => [...s, t.key])}>{evening ? "Not tonight" : "Not now"}</button>
+        </div>
+      ) : null}
+      {checked && isRecent(checked) ? <div className="st-was"><CheckedLine checked={checked} /></div> : null}
+    </>
   );
 }

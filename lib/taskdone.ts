@@ -2,7 +2,7 @@ import { sql, USER_ID } from "./db";
 import type { Plan, PlanTask } from "./firewall";
 
 /**
- * Done from Focus. Kevin checks off a task he planned in his task tool (Sunsama today, whatever he uses
+ * Done from Focus or Away. Kevin checks off a task he planned in his task tool (Sunsama today, whatever he uses
  * tomorrow). Brief Me marks it done in its own copy of today's plan right away, so it leaves Focus, the
  * picks and Away at once, and queues the write. The app has no task-tool access of its own: the check-in
  * makes the change through the user's own connector, then calls task_written so the app can say it landed.
@@ -56,7 +56,7 @@ export async function markDone(key: string | null, title: string | null): Promis
     if (l) {
       name = l.title;
       id = l.context?.task?.id ?? null;
-      await db`update loops set status = 'closed', closed_reason = 'You marked it done in Focus', closed_at = now()
+      await db`update loops set status = 'closed', closed_reason = 'You marked it done', closed_at = now()
                where user_id = ${USER_ID} and id = ${loopId} and status in ('open','waiting','snoozed')`.catch(() => null);
     }
   }
@@ -69,10 +69,10 @@ export async function markDone(key: string | null, title: string | null): Promis
   await put(snap);
   // Close loops that were about this task, with the same honest reason.
   if (task.id) {
-    await db`update loops set status = 'closed', closed_reason = 'You marked it done in Focus', closed_at = now()
+    await db`update loops set status = 'closed', closed_reason = 'You marked it done', closed_at = now()
              where user_id = ${USER_ID} and status in ('open','waiting','snoozed') and context->'task'->>'id' = ${task.id}`.catch(() => null);
   }
-  await db`insert into events (user_id, type, summary, source) values (${USER_ID}, 'handled', ${`You marked "${task.title}" done in Focus`}, ${snap.source})`.catch(() => null);
+  await db`insert into events (user_id, type, summary, source) values (${USER_ID}, 'handled', ${`You marked "${task.title}" done`}, ${snap.source})`.catch(() => null);
   return { title: task.title, source: snap.source, queued: needs, id: task.id ?? null };
 }
 
@@ -86,7 +86,7 @@ export async function undoDone(source: string, id: string | null, title: string 
   await put(snap);
   if (task.id) {
     await sql()`update loops set status = 'open', closed_reason = null, closed_at = null
-                where user_id = ${USER_ID} and status = 'closed' and closed_reason = 'You marked it done in Focus' and context->'task'->>'id' = ${task.id}`.catch(() => null);
+                where user_id = ${USER_ID} and status = 'closed' and closed_reason in ('You marked it done', 'You marked it done in Focus') and context->'task'->>'id' = ${task.id}`.catch(() => null);
   }
   return true;
 }

@@ -6,11 +6,14 @@ import { useRouter } from "next/navigation";
 import type { Wait } from "@/lib/comesback";
 import { Rows, type RowItem } from "../rows";
 import { DelegatePanel } from "../delegate";
+import { HeldRow, type HeldLine } from "../backto";
 import type { ComponentProps } from "react";
 
 export type WaitRow = { id: string; who: string; what: string; age: string; url: string | null; days: number; badge?: string; person: boolean;
   /** When it comes back (lib/comesback.ts). */
   wait?: Wait;
+  /** Claude's work: when you'll see it, and whether it's done and waiting for that day (lib/backto.ts). */
+  when?: string; held?: HeldLine;
   /** Handed to a person from Brief Me: their state and the last thing seen (lib/delegate.ts). */
   handoff?: { state: string; to: string; signal: string | null } };
 
@@ -46,6 +49,7 @@ export function WaitingList({ rows: input, show = 2, items, rowsProps }: { rows:
       <ul className="cl">
         {list.map((w) => {
           const lab = w.handoff ? HO_LABEL[w.handoff.state] : undefined;
+          if (w.held) return <HeldRow key={w.id} h={w.held} />;
           return (
             <li key={w.id}>
               {w.handoff ? (
@@ -60,8 +64,8 @@ export function WaitingList({ rows: input, show = 2, items, rowsProps }: { rows:
                 </button>
               ) : (
                 <div className="cl-row">
-                  {w.url ? <a className="t" href={w.url} target="_blank" rel="noreferrer">{w.badge ? <em className="badge new">{w.badge}</em> : null}{w.who.replace(/\s*<[^>]+>/, "")}: {w.what}</a>
-                    : <span className="t">{w.who}: {w.what}</span>}
+                  {w.url ? <a className="t" href={w.url} target="_blank" rel="noreferrer">{w.badge ? <em className="badge new">{w.badge}</em> : null}{w.when ? <>{w.what}<small className="wl-when">{w.when}</small></> : <>{w.who.replace(/\s*<[^>]+>/, "")}: {w.what}</>}</a>
+                    : <span className="t">{w.when ? <>{w.what}<small className="wl-when">{w.when}</small></> : <>{w.who}: {w.what}</>}</span>}
                   <span className="m">{w.age.replace(" ago", "")}</span>
                 </div>
               )}

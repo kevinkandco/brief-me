@@ -8,6 +8,7 @@ import { handleIncoming } from "@/lib/realtime";
 import { gate } from "@/lib/gate";
 import { delegateThreads, watchDelegates } from "@/lib/delegate";
 import { tickWaiting } from "@/lib/checkback";
+import { tickBack } from "@/lib/backwork";
 import { pipeline } from "@/lib/pipeline";
 import { syncCalendar } from "@/lib/calsync";
 import { runJudge } from "@/lib/judge";
@@ -47,6 +48,8 @@ export async function POST(req: NextRequest) {
   const handoffs = await watchDelegates().catch((e) => { console.error("handoffs", (e as Error).message); return 0; });
   // Things you're waiting on: a date for each, a follow-up written before it comes back (lib/checkback.ts).
   after(() => tickWaiting().then(() => undefined).catch((e) => console.error("waiting", (e as Error).message)));
+  // Claude's work with a date: outlines he didn't get to, and the alerts that go with one (lib/backwork.ts).
+  after(() => tickBack().then(() => undefined).catch((e) => console.error("back to you", (e as Error).message)));
   // Fire the check-in only when there's a reason (lib/gate.ts). Never let it break the poll.
   // Keep the "Assigned to you in Missive" count fresh (at most every 15 minutes, after the response).
   after(() => assignedSummary(true).then(() => undefined).catch((e) => console.error("missive assigned", (e as Error).message)));

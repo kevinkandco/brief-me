@@ -1,4 +1,6 @@
 import { sql, USER_ID } from "./db";
+import { HELD_AT } from "./backwork";
+import { outlineRow, type Back } from "./backto";
 import type { ClaudeItem, ClaudeNow } from "./claudeline";
 export type { ClaudeItem, ClaudeNow } from "./claudeline";
 export { claudeSentence } from "./claudeline";
@@ -12,7 +14,7 @@ export { claudeSentence } from "./claudeline";
  */
 
 type Row = {
-  id: string; loop_id: string | null; status: string; task: string; plan: { title?: string; steps?: string[]; task?: { title?: string } } | null;
+  id: string; loop_id: string | null; status: string; task: string; plan: { title?: string; steps?: string[]; task?: { title?: string }; back?: Back | null } | null;
   progress: string | null; steps_done: number | null; user_part: string | null; result: string | null; error: string | null;
   loop_title: string | null; waiting: boolean;
 };
@@ -33,7 +35,9 @@ export async function claudeNow(): Promise<ClaudeNow> {
     ) x
     where x.status in ('queued','running')
        or (x.status in ('done','failed') and not (coalesce(x.plan, '{}'::jsonb) ? 'followed_by')
-           and (select reviewed_at is null and coalesce(finished_at, created_at) > now() - interval '24 hours' from dispatches where id = x.id))
+           and (select reviewed_at is null and ${sql().unsafe(HELD_AT)} is null
+             -- Held work counts from the morning it was brought back, not from when Claude finished it.
+             and greatest(coalesce(finished_at, created_at), case when plan->'back'->>'released' is null then least((plan->'back'->>'at')::timestamptz, now()) end) > now() - interval '24 hours' from dispatches where id = x.id))
     order by x.created_at desc limit 20`.catch(() => [] as Row[]);
   const name = (r: Row) => clip(r.plan?.task?.title || r.loop_title || r.plan?.title || r.task.split("\n")[0].replace(/^(GOAL\s*)?/, ""), 70);
   const needs: (ClaudeItem & { rank: number })[] = [];
@@ -53,6 +57,7 @@ export async function claudeNow(): Promise<ClaudeNow> {
     done++;
     const q = r.user_part?.match(/^\s*Question:\s*(.+)/i)?.[1]?.split("\n")[0];
     if (q) needs.push({ ...base, kind: "question", line: clip(q, 90), rank: 0 });
+    else if (r.plan?.back?.stage === "outline") needs.push({ ...base, kind: "ready", line: `Stopped at the outline. ${outlineRow(r.plan.back)}`, rank: 1 });
     else needs.push({ ...base, kind: "ready", line: r.waiting ? "Draft ready. Someone is waiting on this." : "Ready to read", rank: r.waiting ? 1 : 2 });
   }
   needs.sort((a, b) => a.rank - b.rank);

@@ -252,7 +252,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const daysSince = (iso?: string) => (iso ? Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000)) : 0);
   const waitRows: WaitRow[] = [
     ...agents.map((a) => ({ id: a.id, who: (a.counterparty ?? "Claude").replace(/^(Claude|Codex): /, "Claude · "), what: a.title, age: a.age, url: a.source_url, days: daysSince(a.first), badge: a.ch === "new" ? "New" : undefined, person: false })),
-    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), wait: "wait" in w ? w.wait : undefined, handoff: "handoff" in w ? w.handoff ?? undefined : undefined })),
+    ...peopleWaiting.map((w) => ({ id: w.id, who: w.who, what: w.what, age: w.age, url: w.url ?? null, days: daysSince(w.first), badge: changeOf(w.first, w.last, since) === "new" ? "New" : undefined, person: !w.who.startsWith("Agent"), wait: "wait" in w ? w.wait : undefined, handoff: "handoff" in w ? w.handoff ?? undefined : undefined, when: "when" in w ? w.when : undefined, held: "held" in w ? w.held : undefined })),
   ];
   const slipNow = slipping.filter((i) => !inCatchUp.has(i.id));
   const slipItems = withPeople(decorate(slipNow));

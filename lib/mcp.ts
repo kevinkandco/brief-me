@@ -994,7 +994,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Update agent work",
       description:
-        "Record progress on a dispatch: running (with session_url; after each step also progress = one line on where you are and steps_done = how many steps of the plan are done), done (result in 1-2 sentences, result_url such as the PR, user_part = what's left for the user, result_title and result_body = the full thing you made as Markdown, read back from where you saved it, so the user can read it inside Brief Me without leaving), or failed (error). When done, the item comes back in the next brief for the user to keep, change or throw out. Never interrupt for agent results unless the user's part is itself urgent.",
+        "Record progress on a dispatch: running (with session_url; after each step also progress = one line on where you are and steps_done = how many steps of the plan are done), done (result in 1-2 sentences, result_url such as the PR, user_part = what's left for the user, result_title and result_body = the full thing you made as Markdown, read back from where you saved it, so the user can read it inside Brief Me without leaving), or failed (error). When done, the item comes back in the next brief, or on the day the user asked for, for them to keep, change or throw out. Never interrupt for agent results unless the user's part is itself urgent.",
       inputSchema: {
         dispatch_id: z.string().uuid(),
         status: z.enum(["running", "done", "failed"]),
@@ -1023,9 +1023,7 @@ export function registerTools(server: McpServer) {
         where id = ${dispatch_id} and user_id = ${USER_ID} and status <> 'cancelled' returning loop_id`;
       if (d && status === "done") await (await import("./taskhand")).queueAttach(dispatch_id).catch(() => null);
       if (d?.loop_id && status === "done") {
-        await db`update loops set status = 'open', snooze_until = null, urgency = case when urgency = 'later' then 'today' else urgency end,
-          context = coalesce(context, '{}'::jsonb) || ${db.json({ change: `Claude Code finished: ${result ?? "result ready"}`, change_at: new Date().toISOString(), claude_question: /^\s*Question:/i.test(user_part ?? "") })}
-          where id = ${d.loop_id}`;
+        await (await import("./backwork")).landResult(dispatch_id, d.loop_id, result ?? "result ready", user_part);
       }
       return json({ ok: !!d });
     }

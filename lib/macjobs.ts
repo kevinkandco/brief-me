@@ -127,9 +127,7 @@ export async function report(dispatchId: string, ev: { event?: string; text?: st
   if (!d) return { ok: true }; // Claude already recorded it (or it was cancelled)
   await (await import("./taskhand")).queueAttach(dispatchId).catch(() => null);
   if (d.loop_id) {
-    await db`update loops set status = 'open', snooze_until = null, urgency = case when urgency = 'later' then 'today' else urgency end,
-      context = coalesce(context, '{}'::jsonb) || ${db.json({ change: `Claude Code finished: ${f.result}`, change_at: new Date().toISOString(), claude_question: /^\s*Question:/i.test(f.user_part ?? "") })}
-      where id = ${d.loop_id}`;
+    await (await import("./backwork")).landResult(dispatchId, d.loop_id, f.result, f.user_part);
   }
   return { ok: true };
 }

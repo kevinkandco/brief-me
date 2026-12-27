@@ -2,6 +2,8 @@
 import { useEffect, useState, useTransition } from "react";
 import { dropHandoffAction, editHandoffAction, placesAction, planHandoffAction, startHandoffAction } from "./actions";
 import type { Plan } from "@/lib/handoff";
+import { BackToYou } from "./backto";
+import { backSentence, picked, type BackPick } from "@/lib/backto";
 import { isOnline, macName, placeLine, runsLabel, tildePath, type Places } from "@/lib/placeline";
 
 /**
@@ -53,8 +55,12 @@ export function HandoffPanel({ loopId, onClose, onStarted, from, backLabel }: {
     setPicking(!picking);
     if (!places) placesAction().then(setPlaces).catch(() => null);
   };
-  const edit = (e: { toggle?: string; change?: string; place?: string; remember?: boolean; runs?: string; folder?: string; model?: "sonnet" | "opus" }) => {
+  const edit = (e: { toggle?: string; change?: string; place?: string; remember?: boolean; runs?: string; folder?: string; model?: "sonnet" | "opus"; back?: BackPick }) => {
     if (!state) return;
+    setErr(null);
+    // The switch and the lines move with the tap; the saved plan follows.
+    const back = e.back && state.plan.back ? picked(state.plan.back, e.back) : null;
+    if (back) setState({ ...state, plan: { ...state.plan, back } });
     if (e.toggle) setState({ ...state, plan: { ...state.plan, sources: state.plan.sources.map((s) => (s.key === e.toggle ? { ...s, on: !s.on } : s)) } });
     start(async () => {
       const r = await editHandoffAction(state.id, e);
@@ -68,7 +74,7 @@ export function HandoffPanel({ loopId, onClose, onStarted, from, backLabel }: {
       const r = await startHandoffAction(state.id);
       if (!r.ok) { setErr("It already started"); return; }
       const mac = state.plan.place?.machine_id ? macName(state.plan.place.machine_name) : null;
-      onStarted(mac ? `Claude Code starts on your ${mac} when it's on. The result comes back in your next brief.` : r.fired ? "Claude Code starts in about a minute. The result comes back in your next brief." : "Claude Code starts at the next check. The result comes back in your next brief.");
+      onStarted(`${mac ? `Claude Code starts on your ${mac} when it's on.` : r.fired ? "Claude Code starts in about a minute." : "Claude Code starts at the next check."} ${backSentence(state.plan.back)}`);
       onClose();
     });
   };
@@ -92,6 +98,7 @@ export function HandoffPanel({ loopId, onClose, onStarted, from, backLabel }: {
               <ol className="ho-steps">{p!.steps.map((s, i) => <li key={i}>{s}</li>)}</ol>
               <p className="ho-faint">Done when {p!.done_when.replace(/^./, (c) => c.toLowerCase()).replace(/\.$/, "")}. {p!.repo && !p!.place ? `Works in ${p!.repo} on a new branch. ` : ""}It won&apos;t send, merge, deploy or message anyone.</p>
             </section>
+            {p!.back ? <BackToYou back={p!.back} thing={p!.thing} editable={!!editable} busy={busy} onPick={(back) => edit({ back })} /> : null}
             {p!.place ? (
               <section className="ho-sec ho-where">
                 <div className="ho-h"><h3>Works in</h3>{editable ? <button type="button" className="link" aria-expanded={picking} onClick={openPicker}>Change ▾</button> : null}</div>
@@ -143,7 +150,7 @@ export function HandoffPanel({ loopId, onClose, onStarted, from, backLabel }: {
             </section>
             {editable ? (
               <section className="ho-sec ho-foot">
-                <p className="ho-back">You&apos;ll get it back in your next brief. Your part: {p!.user_part.replace(/^./, (c) => c.toLowerCase())}</p>
+                <p className="ho-back">{p!.back ? "" : "You'll get it back in your next brief. "}Your part: {p!.user_part.replace(/^./, (c) => c.toLowerCase())}</p>
                 <div className="btns ho-btns">
                   <button className="primary" disabled={busy} onClick={go}>{p!.place?.machine_id ? `Start on ${macName(p!.place.machine_name)}` : "Start now"}</button>
                   {!changing ? <button disabled={busy} onClick={() => setChanging(true)}>Change the ask</button> : null}

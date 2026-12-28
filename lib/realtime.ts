@@ -260,9 +260,10 @@ export async function handleIncoming(item: Incoming): Promise<{ bucket: string; 
     on conflict (user_id, dedupe_key) do update set
       title = excluded.title, why = excluded.why, summary = excluded.summary, urgency = excluded.urgency,
       kind = case when loops.status in ('waiting','closed','dropped','snoozed') then excluded.kind else loops.kind end,
-      -- A sent reply on a waiting item isn't a draft anymore: don't offer it again once they answer.
-      draft_text = case when loops.status = 'waiting' and excluded.status = 'open' then null else loops.draft_text end,
-      context = (case when loops.status = 'waiting' and excluded.status = 'open'
+      -- A sent reply isn't a draft anymore, even if the item was closed or put off since: don't offer it again
+      -- once they answer, and let a new one be written.
+      draft_text = case when (loops.status = 'waiting' or loops.context->>'draft_save' = 'sent') and excluded.status = 'open' then null else loops.draft_text end,
+      context = (case when (loops.status = 'waiting' or loops.context->>'draft_save' = 'sent') and excluded.status = 'open'
                   then coalesce(loops.context, '{}'::jsonb) - 'draft_save' - 'draft_request' - 'slack_post' - 'slack_post_error' - 'comment_post' - 'comment_post_error'
                   else coalesce(loops.context, '{}'::jsonb) end) || excluded.context
                 -- Say who brought it back (lib/backline.ts). Something kept out was never in front of Kevin, so it isn't "back".

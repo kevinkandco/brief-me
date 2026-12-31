@@ -964,7 +964,7 @@ export function registerTools(server: McpServer) {
         did: z.string().optional().describe("What you did so far, 1-2 plain sentences"),
         needs: z.string().optional().describe("For needs_you: the one question or choice, in a sentence"),
         next: z.string().optional().describe("What happens next and who does it"),
-        message: z.string().optional().describe("For needs_you and done: your full message to the user, word for word in Markdown, with every question and link. They read and answer it from Brief Me."),
+        message: z.string().optional().describe("Always send this for needs_you, and for done too: your full message to the user, word for word in Markdown, with every question and link. They read and answer it from Brief Me."),
         where: z.enum(["chat", "cowork", "project", "cloud", "code"]).optional().describe("chat = claude.ai chat, cowork = Cowork task, project = a Claude project thread, cloud = Claude Code on the web, code = Claude Code on a computer"),
         place: z.string().optional().describe("The project, repo or folder, e.g. 'The Sound' or 'kevinkandco/brief-me'"),
         chat_title: z.string().optional().describe("This conversation's title, if you know it"),

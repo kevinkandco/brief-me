@@ -1,0 +1,139 @@
+/* Away, one calm column and one row at the bottom (Paper Pa2G). ab-* sits on the guard, as-* is the sheet. */
+.guard.calm .g-in{width:min(560px,100%);padding-bottom:150px}
+.guard.calm .st{width:auto;max-width:100%;margin:0 0 30px;padding:0;gap:12px;border:0;background:none;border-radius:0;font-size:16px;line-height:22px}
+.guard.calm .st-title{flex:0 1 auto;min-width:0}
+.guard .st-x,html[data-theme=dark] .guard .st-x{all:unset;position:relative;flex:none;display:grid;place-items:center;width:16px;height:16px;cursor:pointer;color:rgba(255,255,255,.6)}
+.guard .st-x::before{content:"";position:absolute;inset:-14px -16px -14px -8px}
+.guard .st-x:hover{color:#fff}
+.guard .st-x:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:4px;border-radius:4px}
+.guard.calm .g-pair form button,html[data-theme=dark] .guard.calm .g-pair form button{width:200px;min-width:200px;height:48px}
+.guard.calm .g-foot{margin-top:22px}
+.g-peek{margin-top:8px}
+.guard .g-peek .g-hold,html[data-theme=dark] .guard .g-peek .g-hold{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:8px;height:44px;padding:0 16px;cursor:pointer;font-size:14px;line-height:18px;color:rgba(255,255,255,.78);touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+.guard .g-peek .g-hold:hover{color:#fff}
+.guard .g-peek .g-hold:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:-4px;border-radius:12px}
+
+.ab{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(28px + env(safe-area-inset-bottom));z-index:3;width:min(400px,calc(100vw - 48px));text-align:left;--nl-acc:#F3CF7A;transition:opacity .2s ease,filter .2s ease}
+.guard.peeking .ab{opacity:0;filter:blur(8px);pointer-events:none}
+.guard.leaving .ab{opacity:0}
+body:has(.mu-pop) .ab{opacity:0;visibility:hidden}
+.ab-row{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid rgba(255,255,255,.18)}
+.ab-row.two{grid-template-columns:repeat(2,1fr)}
+.guard .ab-row button,html[data-theme=dark] .guard .ab-row button{all:unset;box-sizing:border-box;display:flex;align-items:center;justify-content:center;gap:9px;height:52px;cursor:pointer;font-size:15px;line-height:20px;color:rgba(255,255,255,.85);white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.guard .ab-row button:hover,.guard .ab-row button[aria-expanded=true]{color:#fff}
+.guard .ab-row button:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:-6px;border-radius:14px}
+.ab-row svg{flex:none}
+.ab-n{margin-left:-9px;white-space:pre}
+.ab-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.ab-spark{flex:none;color:#D97757}
+
+/* What just happened, for a few seconds */
+.ab-now{display:flex;flex-direction:column;gap:6px;padding-bottom:12px;animation:fadein .2s ease}
+.ab-now .nl-when{padding-bottom:4px}
+.ab-now .nl-when button{padding:11px 15px}
+.ab-now .nl-when button.on{padding:10.5px 14.5px}
+.ab-line,.ab-ask{display:flex;align-items:center;justify-content:space-between;gap:4px 16px;min-height:40px;font-size:15px;line-height:20px;color:#fff}
+.ab-line>span:first-child,.ab-ask>span:first-child{min-width:0;overflow-wrap:anywhere}
+.ab-ask{font-size:14px;color:rgba(255,255,255,.8);flex-wrap:wrap}
+.ab-acts{display:flex;gap:16px;flex:none}
+.ab-now .ab-acts button,html[data-theme=dark] .ab-now .ab-acts button{all:unset;position:relative;cursor:pointer;font-size:14px;line-height:20px;color:rgba(255,255,255,.85);white-space:nowrap}
+.ab-now .ab-acts button::before{content:"";position:absolute;inset:-12px -8px}
+.ab-now .ab-acts button.dim{color:rgba(255,255,255,.66)}
+.ab-now .ab-acts button:hover{color:#fff}
+.ab-chips{display:flex;gap:8px;flex-wrap:wrap}
+.ab-now .ab-chips button,html[data-theme=dark] .ab-now .ab-chips button{all:unset;position:relative;box-sizing:border-box;height:36px;padding:0 15px;display:inline-flex;align-items:center;cursor:pointer;border:1px solid rgba(255,255,255,.32);border-radius:999px;font-size:14px;line-height:18px;color:#fff}
+.ab-now .ab-chips button::before{content:"";position:absolute;inset:-4px 0}
+.ab-now .ab-chips button:hover{border-color:rgba(255,255,255,.6)}
+.ab-now button:focus-visible,.as button:focus-visible,.as a:focus-visible{outline:2px solid rgba(255,255,255,.5);outline-offset:3px;border-radius:6px}
+.ab-late{margin:0;font-size:13px;line-height:18px;color:rgba(255,255,255,.66)}
+
+/* Typing */
+.ab-type{--lift:0px}
+.ab-type.low{padding-bottom:var(--lift)}
+.ab-field{display:flex;align-items:flex-start;gap:12px;padding:6px 0 12px;border-bottom:1.5px solid #F3CF7A;color:#F3CF7A}
+.ab-field svg{flex:none;margin-top:4px}
+.ab-field textarea,html[data-theme=dark] .ab-field textarea{all:unset;flex:1;min-width:0;display:block;resize:none;overflow:hidden auto;font:400 16px/24px var(--sans, Inter, system-ui);color:#fff;caret-color:#F3CF7A;overflow-wrap:anywhere;white-space:pre-wrap}
+.ab-field textarea::placeholder{color:rgba(255,255,255,.6)}
+.ab-two{display:flex;gap:10px;padding-top:14px}
+.ab-two button,html[data-theme=dark] .ab-two button{all:unset;box-sizing:border-box;flex:1 1 0;height:44px;padding:0 12px;display:flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;border-radius:999px;border:1.5px solid rgba(255,255,255,.42);font-size:15px;line-height:20px;font-weight:500;color:#fff;white-space:nowrap}
+.ab-two button.go,html[data-theme=dark] .ab-two button.go{flex:1.5 1 0;background:#fff;border-color:#fff;color:#0E1214;font-weight:600}
+.ab-two button:disabled{opacity:.5;cursor:default}
+.ab-two kbd{font:400 12px/16px var(--mono);opacity:.6;border:0;padding:0;background:none;color:inherit}
+.guard.ab-typing .st,.guard.ab-typing .st-was,.guard.ab-typing .g-acts,.guard.ab-typing .g-foot,.guard.ab-typing .g-peek,.guard.ab-typing .g-in>:not(.g-timer,.g-ttl,.g-sub){visibility:hidden}
+
+/* The sheet */
+.as-root{position:fixed;inset:0;z-index:60;pointer-events:none;color:#fff;text-align:left}
+.as-scrim{display:none}
+.as{position:absolute;top:0;right:0;bottom:0;width:440px;max-width:100%;box-sizing:border-box;display:flex;flex-direction:column;pointer-events:auto;background:#12171A;border-left:1px solid rgba(255,255,255,.1);animation:as-side .3s cubic-bezier(.16,1,.3,1);outline:none}
+@keyframes as-side{from{opacity:0;transform:translateX(24px)}to{opacity:1;transform:none}}
+@keyframes as-up{from{transform:translateY(40%);opacity:.4}to{transform:none;opacity:1}}
+.as-grab{display:none}
+.as .as-x,html[data-theme=dark] .as .as-x{all:unset;position:absolute;top:38px;right:20px;width:44px;height:44px;display:grid;place-items:center;cursor:pointer;color:rgba(255,255,255,.6)}
+.as .as-x:hover{color:#fff}
+.as-body{flex:1;min-height:0;overflow:hidden auto;overscroll-behavior:contain;padding:48px 32px 32px;display:flex;flex-direction:column}
+.as h2{margin:0;padding-right:40px;font-size:20px;line-height:26px;font-weight:700;letter-spacing:-.01em;color:#fff}
+.as h3{margin:26px 0 4px;font-size:14px;line-height:18px;font-weight:400;letter-spacing:0;text-transform:none;color:rgba(255,255,255,.66)}
+.as-sub{margin:4px 0 8px;font-size:14px;line-height:20px;color:rgba(255,255,255,.7);text-wrap:pretty}
+.as .as-add,html[data-theme=dark] .as .as-add{all:unset;box-sizing:border-box;width:100%;flex:none;display:flex;align-items:center;gap:14px;min-height:52px;cursor:text;border-bottom:1px solid rgba(255,255,255,.26);font-size:16px;line-height:22px;color:rgba(255,255,255,.66)}
+.as .as-add span{flex:1}
+.as .as-add:hover{color:#fff;border-bottom-color:rgba(255,255,255,.45)}
+.as-add svg{margin-left:2px}
+.as-add kbd{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0;border:1px solid rgba(255,255,255,.2);border-radius:4px;background:none;font:400 11px/14px var(--mono);color:rgba(255,255,255,.56)}
+.as .ab-type{padding:8px 0 4px}
+.as-list{list-style:none;margin:0;padding:0}
+.as-r{display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 0;box-sizing:border-box;margin:0}
+.as-r+.as-r{border-top:1px solid rgba(255,255,255,.1)}
+.as-r form{display:flex;flex:none;margin:0}
+.as-r .st-ck i{width:20px;height:20px}
+.as-t{flex:1;min-width:0;font-size:15px;line-height:20px;color:#fff;overflow-wrap:anywhere}
+.as-t a{color:inherit;text-decoration:none}
+.as-t b{display:block;font-weight:600}
+.as-t small{display:block;font-size:13.5px;line-height:19px;color:rgba(255,255,255,.66)}
+.as-r:has(.st-ck.on) .as-t{color:rgba(255,255,255,.5);text-decoration:line-through;text-decoration-thickness:1px}
+.as-r>small{flex:none;font-size:14px;line-height:18px;color:rgba(255,255,255,.66)}
+.as .as-start,html[data-theme=dark] .as .as-start{all:unset;position:relative;box-sizing:border-box;flex:none;height:36px;padding:0 15px;display:inline-flex;align-items:center;gap:8px;cursor:pointer;border:1px solid rgba(255,255,255,.3);border-radius:999px;font-size:14px;line-height:18px;font-weight:500;color:#fff}
+.as .as-start::before{content:"";position:absolute;inset:-5px 0}
+.as .as-start:hover{border-color:rgba(255,255,255,.6)}
+.as-start svg{width:11px;height:11px}
+.as .as-spark,html[data-theme=dark] .as .as-spark{all:unset;flex:none;width:44px;height:44px;margin:-6px -14px -6px -8px;display:grid;place-items:center;cursor:pointer;opacity:.75}
+.as .as-spark:hover{opacity:1}
+.as .as-all,html[data-theme=dark] .as .as-all{all:unset;box-sizing:border-box;width:100%;flex:none;display:flex;justify-content:space-between;align-items:center;min-height:56px;margin-top:6px;cursor:pointer;border-top:1px solid rgba(255,255,255,.1);font-size:15px;line-height:20px;color:#fff}
+.as-all span:last-child{color:rgba(255,255,255,.66)}
+.as-all i{font-style:normal;margin-left:3px}
+.as .as-back,html[data-theme=dark] .as .as-back{all:unset;align-self:flex-start;display:inline-flex;align-items:center;gap:6px;min-height:44px;margin:-32px 0 0;padding-right:16px;cursor:pointer;font-size:14px;line-height:18px;color:rgba(255,255,255,.7)}
+.as .as-back:hover{color:#fff}
+.as-none{margin:12px 0 14px;font-size:14px;line-height:20px;color:rgba(255,255,255,.6)}
+.as-was{margin-top:14px}
+.as-was .ft-checked{margin:0;justify-content:flex-start}
+.as-was .fp-link{color:#fff;font-size:14px}
+.as-cl{margin-top:8px;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
+.as-cl .as-r{align-items:flex-start;padding:15px 0;gap:14px}
+.as-cl+.as-add{border-bottom-color:transparent}
+.as-i{flex:none;width:18px;height:20px;display:grid;place-items:center;font:500 16px/20px var(--mono);color:#F3CF7A}
+.as-i.ok{color:#3FA89A}
+.as .as-stop,.as .as-read,html[data-theme=dark] .as .as-stop,html[data-theme=dark] .as .as-read{all:unset;position:relative;flex:none;cursor:pointer;font-size:14px;line-height:20px;color:rgba(255,255,255,.66)}
+.as .as-stop::before,.as .as-read::before{content:"";position:absolute;inset:-12px -14px}
+.as .as-stop:hover{color:#fff}
+.as .as-read{color:#fff;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:4px}
+.as-now{display:none}
+
+@media (min-width:761px) and (hover:hover){
+  .guard.calm .g-in,.guard.calm .ab{transition:translate .3s cubic-bezier(.16,1,.3,1),opacity .2s ease}
+  .guard.ab-sheet .g-in,.guard.ab-sheet .ab{translate:-220px 0}
+}
+@media (max-width:760px),(hover:none){
+  .ab kbd,.as kbd{display:none}
+  .guard.ab-typing .g-in{justify-content:flex-start;padding-top:max(9vh,60px)}
+  .as-root{pointer-events:auto}
+  .as-scrim{display:block;position:absolute;inset:0;background:rgba(6,9,11,.62);animation:fadein .2s ease}
+  .as{top:auto;left:0;width:100%;max-height:min(78dvh,720px);border:0;border-top:1px solid rgba(255,255,255,.12);border-radius:22px 22px 0 0;animation-name:as-up}
+  .as-grab{display:flex;justify-content:center;flex:none;height:28px;padding-top:10px;box-sizing:border-box;touch-action:none;cursor:pointer}
+  .as-grab i{width:36px;height:4px;border-radius:2px;background:rgba(255,255,255,.28)}
+  .as .as-x{top:18px;right:10px}
+  .as-body{padding:4px 24px calc(16px + env(safe-area-inset-bottom))}
+  .as .as-back{margin-top:0}
+  .as-now{display:block;margin-top:8px}
+}
+@media (max-width:385px){.ab-line{font-size:14px;column-gap:10px}.ab-acts{gap:13px}.ab-now .ab-acts button,html[data-theme=dark] .ab-now .ab-acts button{font-size:13.5px}}
+@media (max-width:640px){.guard.calm h1.g-ttl{font-size:32px;line-height:38px}}
+@media (prefers-reduced-motion:reduce){.as,.as-scrim,.ab-now{animation:none}.guard.calm .g-in,.guard.calm .ab{transition:none}}

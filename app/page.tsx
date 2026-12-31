@@ -86,7 +86,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const checked = m !== "vacation" ? await lastDone(new Date(away.session.started_at).toISOString()).catch(() => null) : null;
     const batch = await (await import("@/lib/awaybatch")).batchState(new Date(away.session.started_at).toISOString()).catch(() => ({ on: 0, done: 0, needs: 0 }));
     const cnow = await (await import("@/lib/claudenow")).claudeNow().catch(() => ({ needs: [], moving: [], done: 0 }));
-    const hands = m === "focus" ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
+    const isAway = m === "away" || m === "offline";
+    const hands = m === "focus" || isAway ? await (await import("@/lib/taskhand")).taskHands().catch(() => ({})) : {};
     const done = new Set(working?.done ?? []);
     // A block with several tasks: they lead the list, in the order you picked them, so ‹ › steps through them.
     const blockNow = m === "focus" ? (await heldToday().catch(() => [])).find((h) => h.tasks.length > 1 && new Date(h.start).getTime() <= Date.now() && new Date(h.end).getTime() > Date.now()) : undefined;
@@ -117,7 +118,11 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const others = picksAll.filter((p) => !inBlock.has(p.key) && !inBlock.has(p.title.toLowerCase()) && mine(p));
     // "After my picks" with no set: your picks first, then what you marked.
     const picks = (!marks.first && !setOnly.length ? [...others, ...blockPicks] : [...blockPicks, ...others]).filter((p) => !done.has(p.key) && !done.has(p.title));
-    const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll], 200) : { rest: [], more: 0, source: null };
+    const restAll = m === "focus" ? await todayRest([...blockPicks, ...picksAll], 200) : isAway ? await todayRest([], 200) : { rest: [], more: 0, source: null };
+    // Away: a task Claude or someone else already has isn't yours to do right now.
+    const free = (p: { key: string; title: string }) => { const h = handFor(hands, p.key, p.title); return !withSomeoneElse(h) && !(h?.kind === "claude" && h.tone !== "failed"); };
+    const quick = small.filter(free);
+    if (isAway) restAll.rest = restAll.rest.filter(free);
     const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title) && mine(p)) };
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
     // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.
@@ -125,7 +130,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     return (
       <Guard worth={catchUpWorth(away) || batch.done + batch.needs > 0 || cnow.needs.some((x) => x.kind !== "ready")} reading={reading} keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
-        picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? small : []} evening={hour >= 17 || hour < 6}
+        picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? quick : []} quick={quick} evening={hour >= 17 || hour < 6}
         claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={setOnly.length + marks.list.length > 1 || (marks.list.length && picks.length > 1) ? { tasks: setOnly.length + marks.list.length > 1 ? blockPicks : picks.slice(0, marks.list.length + 3), done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),

@@ -34,3 +34,10 @@ export function awayFoot({ mode, startedAt, held, worth, came, noted, now }: { m
   if (worth) return `There’s news since ${since}.${andNoted} ${ends}`;
   return `${came ? `Nothing worth catching up on since ${since}.` : `Nothing has come in since ${since}.`}${andNoted}`;
 }
+
+/** Away's one line under the button. The timer above it already says since when. */
+export function awayLine({ held, worth, came }: { held: number; worth: boolean; came: boolean }) {
+  if (held) return `I’ve held ${held} ${held === 1 ? "thing" : "things"}. Catching up ends Away.`;
+  if (worth) return "There’s news. Catching up ends Away.";
+  return came ? "Nothing worth catching up on yet." : "Nothing has come in yet.";
+}

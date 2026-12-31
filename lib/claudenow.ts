@@ -1,6 +1,6 @@
 import { sql, USER_ID } from "./db";
 import { HELD_AT } from "./backwork";
-import { outlineRow, type Back } from "./backto";
+import { backSentence, outlineRow, type Back } from "./backto";
 import type { ClaudeItem, ClaudeNow } from "./claudeline";
 export type { ClaudeItem, ClaudeNow } from "./claudeline";
 export { claudeSentence } from "./claudeline";
@@ -50,7 +50,8 @@ export async function claudeNow(): Promise<ClaudeNow> {
       const line = r.status === "queued" ? "Starting"
         : r.progress ? clip(r.progress, 70) + (total && r.steps_done ? ` · step ${Math.min(r.steps_done + 1, total)} of ${total}` : "")
         : total ? `Working · step ${Math.min((r.steps_done ?? 0) + 1, total)} of ${total}` : "Working";
-      moving.push({ ...base, kind: "moving", line });
+      const b = r.plan?.back;
+      moving.push({ ...base, kind: "moving", line, when: b && (b.mode !== "next" || b.need_by) ? backSentence(b) : null });
       continue;
     }
     if (r.status === "failed") { needs.push({ ...base, kind: "failed", line: `Couldn't finish${r.error ? `: ${clip(r.error, 60)}` : ""}`, rank: 3 }); continue; }

@@ -1534,3 +1534,26 @@ export async function focusLaterUndoAction(loopId: string) {
   revalidatePath("/");
   return { ok: true as const };
 }
+
+// ---- Give Claude work from Away (Paper Pa2G) ----------------------------------------------------------------------
+
+export async function awayGiveAction(p: import("@/lib/awaygive").Give) {
+  const { give } = await import("@/lib/awaygive");
+  try { const r = await give(p); revalidatePath("/"); return r; } catch (e) { return { ok: false as const, error: plainError(e) }; }
+}
+export async function awayAnswerAction(id: string, q: string, a: string) {
+  const { answer } = await import("@/lib/awaygive");
+  try { return { ok: await answer(id, q, a) }; } catch { return { ok: false }; }
+}
+export async function awayWhenAction(id: string, pick: import("@/lib/backto").BackPick) {
+  const { setWhen } = await import("@/lib/awaygive");
+  try { const back = await setWhen(id, pick); revalidatePath("/"); return back; } catch { return null; }
+}
+export async function awayStopAction(id: string) {
+  const { stop } = await import("@/lib/awaygive");
+  try { const ok = await stop(id); revalidatePath("/"); return { ok }; } catch { return { ok: false }; }
+}
+export async function awayResumeAction(id: string) {
+  const { resume } = await import("@/lib/awaygive");
+  try { const ok = await resume(id); revalidatePath("/"); return { ok }; } catch { return { ok: false }; }
+}

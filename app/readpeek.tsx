@@ -133,7 +133,7 @@ export function ReadPeek({ reading, mode, open, setOpen }: { reading: ModeReadin
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); setOpen(false); setHover(false); } };
-    const tap = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".mr-toast")) setOpen(false); };
+    const tap = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node) && !(e.target as Element).closest?.(".mr-toast, .ab-read")) setOpen(false); };
     window.addEventListener("keydown", key);
     window.addEventListener("pointerdown", tap);
     return () => { window.removeEventListener("keydown", key); window.removeEventListener("pointerdown", tap); };

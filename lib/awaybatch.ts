@@ -2,6 +2,7 @@ import { sql, USER_ID } from "./db";
 import { ask } from "./reply";
 import { todaysPlans } from "./firewall";
 import { listKnowledge } from "./knowledge";
+import type { Plan } from "./handoff";
 
 /**
  * Hand Claude a batch before you're away (Paper "Hand off a task (Dec 11)", D and E). Kevin: "it's not about
@@ -62,10 +63,24 @@ export async function awaySuggest(): Promise<AwaySuggest> {
   return { picks, left: lt && !seen.has(j.left!.n!) ? { title: lt.title, why: String(j.left!.why ?? "").slice(0, 100) } : null, needYou: Math.max(0, tasks.length - picks.length) };
 }
 
+/**
+ * Queue one planned hand-off for while he's away. His quick answer and note go in as he wrote them; the plan isn't
+ * redrafted, so nothing waits on a model. False when it was already started or taken back.
+ */
+export async function queueAway(id: string, loopId: string, plan: Plan, said: string): Promise<Plan | null> {
+  const { composePrompt } = await import("./handoff");
+  const db = sql();
+  const next: Plan = { ...plan, batch: "away", /* He's out, so it doesn't stop to ask about an outline. */ back: plan.back ? { ...plan.back, outline: false, stage: "full" } : null, batch_at: new Date().toISOString(), change: said || plan.change || null };
+  const [d] = await db<{ id: string }[]>`
+    update dispatches set status = 'queued', plan = ${db.json(next as never)}, task = ${composePrompt(next, id, loopId)}
+    where id = ${id} and user_id = ${USER_ID} and status = 'proposed' returning id`;
+  return d ? next : null;
+}
+
 /** Start them all: each gets its plan and is queued, then one check-in picks them all up. */
 export async function handOffBatch(picks: BatchPick[]) {
   const { loopForTask } = await import("./taskhand");
-  const { planHandoff, composePrompt } = await import("./handoff");
+  const { planHandoff } = await import("./handoff");
   const db = sql();
   let n = 0;
   for (const p of picks.slice(0, 5)) {
@@ -73,14 +88,8 @@ export async function handOffBatch(picks: BatchPick[]) {
     if (!l?.ok) continue;
     const plan = await planHandoff(l.loopId).catch(() => null);
     if (!plan?.ok) continue;
-    // Kevin's quick answer and note go in as he wrote them; the plan isn't redrafted, so nothing waits on a model.
     const said = [p.answer?.trim() && `Answer: ${p.answer.trim().slice(0, 120)}`, p.note?.trim() && p.note.trim().slice(0, 600)].filter(Boolean).join(". ");
-    const next = { ...plan.plan, batch: "away" as const, /* He's out, so it doesn't stop to ask about an outline. */ back: plan.plan.back ? { ...plan.plan.back, outline: false, stage: "full" as const } : null, batch_at: new Date().toISOString(), change: said || plan.plan.change || null };
-    const prompt = composePrompt(next, plan.id, l.loopId);
-    const [d] = await db<{ id: string }[]>`
-      update dispatches set status = 'queued', plan = ${db.json(next as never)}, task = ${prompt}
-      where id = ${plan.id} and user_id = ${USER_ID} and status = 'proposed' returning id`;
-    if (d) n++;
+    if (await queueAway(plan.id, l.loopId, plan.plan, said)) n++;
   }
   if (n) {
     await db`insert into events (user_id, type, summary, source) values (${USER_ID}, 'handled', ${`You handed Claude ${n} ${n === 1 ? "task" : "tasks"} before stepping away`}, 'brief-me')`.catch(() => null);

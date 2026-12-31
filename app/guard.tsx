@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { BackButton, CATCH_UP } from "./back";
-import { awayFoot } from "@/lib/catchup";
+import { awayFoot, awayLine } from "@/lib/catchup";
 import { autoRefresh, extendMode, keepFocus, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 import { useNow } from "./live";
@@ -18,6 +18,7 @@ import { claudeSentence, type ClaudeNow } from "@/lib/claudeline";
 import { EndFocusSplit, type KeepOffer } from "./endfocus";
 import { GRACE_CAP_MIN, graceMinutes, TimesUp } from "./timesup";
 import { NoteLine, useNotedCount } from "./noteline";
+import { AwayBar } from "./awaybar";
 import { ReadLine, ReadPeek, useReadKey } from "./readpeek";
 import type { ModeReading } from "@/lib/reading";
 
@@ -33,7 +34,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek, picks = [], working = null, small = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null, reading = null, worth = false }: { /** Something came in that a catch-up would tell you. */ worth?: boolean; reading?: ModeReading | null; mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
+export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek, picks = [], working = null, small = [], quick = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null, reading = null, worth = false }: { /** Something came in that a catch-up would tell you. */ worth?: boolean; reading?: ModeReading | null; mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; /** Away's Tasks sheet: short ones, even when suggestions on the screen are off. */ quick?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -48,6 +49,9 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
   // Focus to Away is the same screen with a new session, so it has to come back into view.
   useEffect(() => { setLeaving(false); }, [startedAt]);
   const focus = mode === "focus";
+  // Away: one calm column, and one row at the bottom for tasks, Claude and reading (Paper Pa2G).
+  const calm = mode === "away" || mode === "offline";
+  const [bar, setBar] = useState<"" | "sheet" | "typing">("");
   const left = until ? new Date(until).getTime() - now : null;
   // When the time runs out with the app open, come back online: close out the mode, refresh the brief and open it.
   const router = useRouter();
@@ -92,7 +96,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
   const andNoted = noted ? ` and you noted ${noted}` : "";
   const waitFor = mode === "focus" ? (until ? untilLabel! : "focus ends") : (mode === "offline" || mode === "away") && untilLabel ? untilLabel : "you're back";
   return (
-    <div className={`guard m-${mode}${stage !== "idle" ? " peeking" : ""}${leaving ? " leaving" : ""}`}>
+    <div className={`guard m-${mode}${stage !== "idle" ? " peeking" : ""}${leaving ? " leaving" : ""}${calm ? " calm" : ""}${bar ? ` ab-${bar}` : ""}`}>
       <Scene mode={mode} />
       <div className="g-veil" />
       <div className="g-in">
@@ -103,8 +107,8 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
         {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
         {(mode === "away" || mode === "offline") && (small.length || checked) ? <SmallThing things={small} evening={evening} checked={checked} /> : null}
-        {!focus && toRead ? <ReadLine item={toRead} onMore={() => setReadOpen(true)} /> : null}
-        {focus && block ? null /* the block lists Claude's part itself, plus one line for the rest */
+        {!focus && !calm && toRead ? <ReadLine item={toRead} onMore={() => setReadOpen(true)} /> : null}
+        {calm || (focus && block) ? null /* the block lists Claude's part itself, plus one line for the rest */
           : focus && cnow && cnow.needs.length + cnow.moving.length > 0 ? <ClaudeInPlace now={cnow} where="focus" />
           : !focus && cnow && cnow.needs.length + cnow.moving.length > 0 ? (() => {
             const q = cnow.needs.filter((x) => x.kind === "question").length;
@@ -126,7 +130,7 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
         {focus && prepNext ? <PrepSwitch prep={prepNext.prep} lead={prepNext.lead} onSwitchAt={setSwitching} /> : null}
         {asking ? null : <div className="g-acts">
           <div className="g-pair">
-            <HoldButton mode={mode} start={start} stop={stop} />
+            {calm ? null : <HoldButton mode={mode} start={start} stop={stop} />}
             {focus ? <EndFocusSplit keep={keep} place={place} onPick={setLeaving} />
               : <form action={setMode} onSubmit={() => setLeaving("end")}><input type="hidden" name="mode" value="" />{worth ? <input type="hidden" name="then" value="brief" /> : null}<BackButton label={worth ? CATCH_UP : "I'm back"} /></form>}
           </div>
@@ -154,11 +158,18 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
         </div>}
         {asking ? null : focus
           ? <p className="g-foot">Since {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" }).replace(/ [AP]M$/, "")} I&apos;ve held {held} {held === 1 ? "thing" : "things"}{andNoted}. Only what can&apos;t wait{until ? ` until ${untilLabel}` : ""} gets through.</p>
+          : calm ? (
+            <>
+              <p className="g-foot">{awayLine({ held, worth, came: watched > 0 || peek.keptN > 0 })}</p>
+              <div className="g-peek"><HoldButton mode={mode} start={start} stop={stop} /></div>
+            </>
+          )
           : <p className="g-foot">{awayFoot({ mode, startedAt, held, worth, came: watched > 0 || peek.keptN > 0, noted, now })}</p>}
       </div>
-      {mode !== "vacation" && !asking ? <NoteLine mode={mode} until={until} evening={evening} meetings={meetings} onCount={bumpNoted} /> : null}
+      {calm ? <AwayBar mode={mode} until={until} evening={evening} meetings={meetings} quick={quick} rest={rest.rest} cnow={cnow} checked={checked} onRead={reading && toRead ? () => setReadOpen(!readOpen) : null} onState={setBar} session={startedAt} />
+        : focus && !asking ? <NoteLine mode={mode} until={until} evening={evening} meetings={meetings} onCount={bumpNoted} /> : null}
       {!focus && reading && toRead && stage === "idle" ? <ReadPeek reading={reading} mode={mode} open={readOpen} setOpen={setReadOpen} /> : null}
-      {stage === "idle" ? <CalendarPeek meetings={meetings} /> : null}
+      {stage === "idle" && !bar ? <CalendarPeek meetings={meetings} /> : null}
       <PeekView mode={mode} stage={stage} data={peek} label={label} waitFor={waitFor} small={(mode === "away" || mode === "offline") && small.length ? small[0].title : null} claude={cnow ? claudeSentence(cnow) : null} />
     </div>
   );

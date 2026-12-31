@@ -226,10 +226,10 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
 }
 
 /** The line about a checked-off task stays while its write is on the way (or failed), then for 10 minutes. */
-const isRecent = (c: CheckedT | null) => !!c && (c.state === "failed" || c.state === "pending" || Date.now() - new Date(c.at).getTime() < 10 * 60_000);
+export const isRecent = (c: CheckedT | null) => !!c && (c.state === "failed" || c.state === "pending" || Date.now() - new Date(c.at).getTime() < 10 * 60_000);
 
 /** "Done in Sunsama." with Undo, under the task you just checked off. */
-function CheckedLine({ checked }: { checked: CheckedT }) {
+export function CheckedLine({ checked }: { checked: CheckedT }) {
   const tool = checked.source.charAt(0).toUpperCase() + checked.source.slice(1);
   return (
     <div className={`ft-checked s-${checked.state}`} role="status">
@@ -265,12 +265,12 @@ function OwnForm({ cancel }: { cancel: (() => void) | null }) {
 }
 
 /** The circle in front of Away's small thing. It fills the moment you tap, before the save comes back. */
-function DoneCircle({ title }: { title: string }) {
+export function DoneCircle({ title }: { title: string }) {
   const { pending } = useFormStatus();
   return <button type="submit" className={`st-ck${pending ? " on" : ""}`} aria-label={`Mark ${title} done`} title="Mark done" disabled={pending}><i><Check /></i></button>;
 }
 
-/** Away: one small thing, if you asked for suggestions. The circle checks it off; "Not now" shows the next; after the last, nothing. */
+/** Away: one small thing, if you asked for suggestions. The circle checks it off; × (not now) shows the next; after the last, nothing. */
 export function SmallThing({ things, evening, checked = null }: { things: PickT[]; evening: boolean; checked?: CheckedT | null }) {
   const [skipped, setSkipped] = useState<string[]>([]);
   const t = things.find((x) => !skipped.includes(x.key));
@@ -283,8 +283,9 @@ export function SmallThing({ things, evening, checked = null }: { things: PickT[
             <DoneCircle title={t.title} />
           </form>
           <span className="st-title">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}</span>
-          {t.minutes ? <span className="st-min">{t.minutes} min</span> : null}
-          <button type="button" className="fp-link" onClick={() => setSkipped((s) => [...s, t.key])}>{evening ? "Not tonight" : "Not now"}</button>
+          <button type="button" className="st-x" aria-label={evening ? `Not tonight: ${t.title}` : `Not now: ${t.title}`} title={evening ? "Not tonight" : "Not now"} onClick={() => setSkipped((s) => [...s, t.key])}>
+            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
+          </button>
         </div>
       ) : null}
       {checked && isRecent(checked) ? <div className="st-was"><CheckedLine checked={checked} /></div> : null}

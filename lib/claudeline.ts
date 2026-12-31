@@ -7,6 +7,8 @@ export type ClaudeItem = {
   kind: "question" | "ready" | "failed" | "moving";
   /** One plain line: the question, what's ready, or where it is. */
   line: string;
+  /** When it comes back, only when that isn't the next brief. */
+  when?: string | null;
 };
 export type ClaudeNow = { needs: ClaudeItem[]; moving: ClaudeItem[]; done: number };
 

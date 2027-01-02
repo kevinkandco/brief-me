@@ -122,7 +122,6 @@ function GoalPanel({ g, goals, onClose, onStuck, onGone }: { g: GoalRowT; goals:
   const [edit, setEdit] = useState<"" | "week" | "plan" | "why" | "draft" | "name" | "result">("");
   const [menu, setMenu] = useState(false);
   const [stepText, setStepText] = useState<string | null>(null);
-  const [blocked, setBlocked] = useState<string | null>(null);
   const first = g.steps.find((s) => !s.done_at) ?? null;
   const min = first ? (g.tone === "quiet" ? Math.min(10, first.minutes) : first.minutes) : g.tone === "quiet" ? 10 : g.plan?.minutes ?? 25;
   const done = () => setEdit("");
@@ -155,8 +154,8 @@ function GoalPanel({ g, goals, onClose, onStuck, onGone }: { g: GoalRowT; goals:
             {g.steps.map((s) => (
               <li key={s.id} className={`${s.done_at ? "done" : s === first ? "first" : ""}`}>
                 <button type="button" className={`gp-ck${s.done_at ? " on" : ""}`} aria-pressed={!!s.done_at} aria-label={s.done_at ? `${s.title} isn't done` : `Mark ${s.title} done`} disabled={busy} onClick={() => save(() => stepDoneAction(g.id, s.id, !s.done_at))}><Tick /></button>
-                <div><b>{s.title}</b>{s.sub ? <small>{blocked === s.id ? `On your calendar at ${hm(s.slot?.start ?? "")}` : s.sub}</small> : null}</div>
-                {s === first && s.slot && blocked !== s.id ? <button type="button" className="gp-b teal" disabled={busy} onClick={() => save(() => blockTime({ mode: "focus", start: s.slot!.start, end: s.slot!.end, title: s.title, tasks: [{ key: stepKey(g.id, s.id), title: s.title, url: g.draft?.url ?? null, minutes: s.minutes, source: null }] }), () => setBlocked(s.id))}>Block it</button>
+                <div><b>{s.title}</b>{s.sub ? <small>{s.sub}</small> : null}</div>
+                {s === first && s.slot ? <button type="button" className="gp-b teal" disabled={busy} onClick={() => save(() => blockTime({ mode: "focus", start: s.slot!.start, end: s.slot!.end, title: s.title, tasks: [{ key: stepKey(g.id, s.id), title: s.title, url: g.draft?.url ?? null, minutes: s.minutes, source: null }] }), () => {})}>Block it</button>
                   : <button type="button" className="gp-x" aria-label={`Take ${s.title} off`} title="Take it off" disabled={busy} onClick={() => save(() => dropStepAction(g.id, s.id))}>✕</button>}
               </li>
             ))}

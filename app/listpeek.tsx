@@ -211,7 +211,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
               {[...goalRows, ...restRows.filter((p) => !p.goal)].map((p, n) => (
                 <Fragment key={p.key}>
                 {goalRows.length && n === goalRows.length ? <div className="lpk-h lpk-ng">Not for a goal</div> : null}
-                // The whole row adds the task, and so does the + Add pill (it used to be a label, so clicks on it did nothing).
+                {/* The whole row adds the task, and so does the + Add pill (it used to be a label, so clicks on it did nothing). */}
                 <form action={pickSet} className="lpk-r add" title={`Add ${p.title} to what you're working on`}
                   onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) e.currentTarget.requestSubmit(); }}>
                   <TaskFields t={p} block={block} op="add" />

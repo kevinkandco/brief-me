@@ -224,7 +224,13 @@ export async function startPoints(inp: StartInput): Promise<{ points: StartPoint
   }
 
   // Where you left off.
-  const last = await lastFocus();
+  let last = await lastFocus();
+  // A goal step you finished is done, not something to pick up.
+  const lk = (await import("./goalline")).fromStepKey(last?.key);
+  if (lk) {
+    const g = (await (await import("./goals")).listGoals().catch(() => [])).find((x) => x.id === lk.goalId);
+    if (!g?.week?.steps.some((x) => x.id === lk.stepId && !x.done_at)) last = null;
+  }
   const seenTitles = new Set<string>();
   if (last) {
     const key = last.key ?? `own:${last.title}`;

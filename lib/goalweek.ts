@@ -57,19 +57,22 @@ async function weekHours(): Promise<Map<string, { hours: number; planned: number
   return new Map((lb?.data.goals ?? []).filter((g) => g.id).map((g) => [g.id!, { hours: g.hours, planned: g.planned }]));
 }
 
+/** Count hours only when there are enough of them to round. A short daily plan counts days. */
+const byHours = (g: Goal, h?: { hours: number; planned: number | null }) => !!h?.planned && h.planned >= (g.plan ? 2 : 1);
+
 /** "9 of 10 hours", "4 of 5 evenings", "2 of 5 days", or "Quiet 2 days". */
 function metric(g: Goal, h: { hours: number; planned: number | null } | undefined, ev: { free: number; of: number } | null): string | null {
   const q = quietDays(g);
   if (isQuiet(g)) return `Quiet ${q} days`;
   if (isEvenings(g.name)) return ev ? `${ev.free} of ${ev.of} evenings` : null;
-  if (h?.planned) return `${Math.round(h.hours)} of ${Math.round(h.planned)} ${Math.round(h.planned) === 1 ? "hour" : "hours"}`;
+  if (byHours(g, h)) return `${Math.round(h!.hours)} of ${Math.round(h!.planned!)} ${Math.round(h!.planned!) === 1 ? "hour" : "hours"}`;
   if (g.plan) return `${sitsThisWeek(g)} of ${g.plan.days} days`;
   return h?.hours ? `${Math.round(h.hours) || "Under 1"} ${Math.round(h.hours) > 1 ? "hours" : "hour"}` : null;
 }
 
 export type Slot = { start: number; end: number };
 /** Open time left today, and the next days with room this week. */
-export async function openTime(): Promise<{ today: Slot[]; days: { ymd: string; label: string; min: number }[] }> {
+export async function openTime(): Promise<{ today: Slot[]; days: { ymd: string; label: string; min: number }[]; booked: Map<string, string> }> {
   const now = Date.now();
   const [{ dayShape }, { calendarWeek }] = await Promise.all([import("./day"), import("./blocks")]);
   const [shape, week] = await Promise.all([dayShape().catch(() => null), calendarWeek().catch(() => null)]);
@@ -81,7 +84,9 @@ export async function openTime(): Promise<{ today: Slot[]; days: { ymd: string; 
   const raw: Slot[] = shape?.windows.map((w) => ({ start: w.start, end: w.end })) ?? (week?.connected && dow(t) % 6 && end - now > 20 * 60_000 ? [{ start: now, end }] : []);
   const today = raw.flatMap((w) => cut(w, held)).map((w) => ({ ...w, start: Math.ceil(Math.max(w.start, now) / 300_000) * 300_000 })).filter((w) => w.end - w.start >= 10 * 60_000);
   const days = (week?.days ?? []).filter((d) => d.ymd > t && dow(d.ymd) % 6 && d.openMin >= 30).map((d) => ({ ymd: d.ymd, label: new Date(`${d.ymd}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }), min: d.openMin }));
-  return { today, days };
+  // Steps that already have a block: "at 10:10", or "Tuesday at 9:00".
+  const booked = new Map((week?.days ?? []).flatMap((d) => d.held.filter((h) => Date.parse(h.end) > now).flatMap((h) => h.tasks.map((x) => [x.key, `${d.ymd === t ? "" : `${new Date(`${d.ymd}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" })} `}at ${hm(Date.parse(h.start))}`] as [string, string]))));
+  return { today, days, booked };
 }
 function cut(w: Slot, held: number[][]): Slot[] {
   let out = [w];
@@ -101,7 +106,7 @@ function leftMin(goals: Goal[], hours: Map<string, { hours: number; planned: num
   let m = 0;
   for (const g of goals) {
     const h = hours.get(g.id);
-    if (h?.planned) m += Math.max(0, h.planned - h.hours) * 60;
+    if (byHours(g, h)) m += Math.max(0, h!.planned! - h!.hours) * 60;
     else if (g.plan && !isEvenings(g.name)) m += Math.min(Math.max(0, g.plan.days - sitsThisWeek(g)), daysLeft + (satToday(g) ? 0 : 1)) * g.plan.minutes;
   }
   return Math.round(m);
@@ -115,13 +120,15 @@ export async function goalsView(focusUntil: Date): Promise<GoalsView> {
   const goals = await listGoals().catch(() => [] as Goal[]);
   const live = activeGoals(goals);
   const { listIdeas } = await import("./ideas");
-  const [hours, ev, open, ideas] = await Promise.all([live.length ? weekHours() : new Map(), live.some((g) => isEvenings(g.name)) ? eveningsFree() : null, live.length ? openTime() : { today: [], days: [] }, listIdeas()]);
+  const [hours, ev, open, ideas] = await Promise.all([live.length ? weekHours() : new Map(), live.some((g) => isEvenings(g.name)) ? eveningsFree() : null, live.length ? openTime() : { today: [], days: [], booked: new Map<string, string>() }, listIdeas()]);
   const used: Slot[] = [];
   const row = (g: Goal): GoalRowT => {
     const h = hours.get(g.id), w = weekNow(g), quiet = isQuiet(g);
     let firstOpen = true, nextDay = 0;
     const steps = (w?.steps ?? []).map((s) => {
       if (s.done_at) return { ...s, sub: "Done", slot: null };
+      const at = open.booked.get(stepKey(g.id, s.id));
+      if (at) { firstOpen = false; return { ...s, sub: `On your calendar ${at}`, slot: null }; }
       const min = quiet && firstOpen ? Math.min(10, s.minutes) : s.minutes;
       let slot: Slot | null = null, sub = `${min} min`;
       if (firstOpen) {

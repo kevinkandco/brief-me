@@ -37,13 +37,21 @@ export function guessGoal(text: string, goals: Goal[]): Goal | null {
   return top >= 2 ? best : null;
 }
 
+/** Said while focusing on a goal and nothing else fits: it goes with that goal. */
+async function focusGoal(goals: Goal[]): Promise<Goal | null> {
+  const [s] = await sql()<{ working: Parameters<typeof import("./goalweek").sessionGoal>[0] | null }[]>`
+    select working from away_sessions where user_id = ${USER_ID} and mode = 'focus' and ended_at is null order by started_at desc limit 1`.catch(() => []);
+  const g = s?.working ? await (await import("./goalweek")).sessionGoal(s.working).catch(() => null) : null;
+  return g ? goals.find((x) => x.id === g.id) ?? null : null;
+}
+
 export type KeptIdea = { ok: true; id: string; title: string; idea: true; goal: { id: string; name: string } | null };
 /** Keep an idea. goalId: what he picked ("" or null = loose); left out = guess. */
 export async function keepIdea(said: string, via: string, goalId?: string | null): Promise<KeptIdea | { ok: false; error: string }> {
   const text = said.replace(IDEA_RE, "").trim().replace(/^\w/, (c) => c.toUpperCase()).slice(0, 1000);
   if (!text) return { ok: false, error: "Say the idea after \u201cIdea:\u201d" };
   const goals = await listGoals().catch(() => [] as Goal[]);
-  const g = goalId === undefined ? guessGoal(text, goals) : goalId ? goals.find((x) => x.id === goalId) ?? null : null;
+  const g = goalId === undefined ? guessGoal(text, goals) ?? (await focusGoal(goals)) : goalId ? goals.find((x) => x.id === goalId) ?? null : null;
   const [row] = await sql()<{ id: string }[]>`
     insert into ideas (user_id, text, goal_id, guessed, via) values (${USER_ID}, ${text}, ${g?.id ?? null}, ${goalId === undefined}, ${via.slice(0, 40)}) returning id`.catch((e) => { console.error("keep idea", e); return []; });
   if (!row) return { ok: false, error: "Couldn't keep it. Try again." };

@@ -14,3 +14,6 @@
 .ib-hint{margin:8px 0 0;text-align:center;font-size:12.5px;line-height:18px;color:var(--mute)}
 .ask-a .ib-undo{all:unset;flex:none;font-size:13.5px;line-height:22px;color:var(--green);cursor:pointer}
 @media (max-width:640px){.ib-foot button.ib-g,.ib-foot button.ib-k{min-height:38px}}
+/* Over the page, the line needs its own ground. */
+.ask.floating .ask-box.idea{background:var(--card)}
+.ask.floating .ib-hint{width:fit-content;margin:8px auto 0;padding:3px 11px;border-radius:9px;background:var(--card)}

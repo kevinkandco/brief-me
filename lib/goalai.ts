@@ -33,7 +33,7 @@ export async function suggestResults(said: string): Promise<{ text: string; by: 
 /** What a goal is called: short, as he'd say it. */
 function plainName(said: string): string {
   const s = said.trim().split(/[.!?\n]|,? because |,? so (?:that )?i /i)[0].replace(/^\s*(i (?:want|would like|'d like|need|plan) to|my goal is(?: to)?|i'd like to|to)\s+/i, "").trim();
-  const n = s || said.trim();
+  const n = (plainBy(said) && s.replace(/,?\s+(?:by|before)\s+\S.{0,24}$/i, "").trim()) || s || said.trim();
   return (n.length > 60 ? `${n.slice(0, 59).replace(/\s\S*$/, "")}…` : n).replace(/^\w/, (c) => c.toUpperCase());
 }
 function plainBy(said: string): string | null {

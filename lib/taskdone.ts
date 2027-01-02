@@ -61,6 +61,18 @@ export async function markDone(key: string | null, title: string | null): Promis
     }
   }
   const hit = await find(id, name);
+  // One Brief Me keeps itself (lib/tasks.ts). Copied in from a tool, it's checked off in both.
+  const tasks = await import("./tasks");
+  const own = await tasks.findRow(id ?? hit?.task.id ?? null, name);
+  if (own) {
+    await tasks.completeTask(own);
+    void (await import("./tasklist")).pushSoon();
+    if (!hit) {
+      await closeLoops(own.id);
+      await db`insert into events (user_id, type, summary, source) values (${USER_ID}, 'handled', ${`You marked "${own.title}" done`}, 'brief-me')`.catch(() => null);
+      return { title: own.title, source: own.origin ?? await tasks.homeSource(), queued: false, id: own.id };
+    }
+  }
   if (!hit) return name ? { title: name, source: null, queued: false, id: null } : null;
   const { snap, task } = hit;
   // Already written as done and not reopened since: nothing to send again.
@@ -68,26 +80,29 @@ export async function markDone(key: string | null, title: string | null): Promis
   Object.assign(task, { done: true, done_by: "you", done_at: new Date().toISOString(), undone_at: null, write: needs ? "complete" : null, write_error: null });
   await put(snap);
   // Close loops that were about this task, with the same honest reason.
-  if (task.id) {
-    await db`update loops set status = 'closed', closed_reason = 'You marked it done', closed_at = now()
-             where user_id = ${USER_ID} and status in ('open','waiting','snoozed') and context->'task'->>'id' = ${task.id}`.catch(() => null);
-  }
+  if (task.id) await closeLoops(task.id);
   await db`insert into events (user_id, type, summary, source) values (${USER_ID}, 'handled', ${`You marked "${task.title}" done`}, ${snap.source})`.catch(() => null);
   return { title: task.title, source: snap.source, queued: needs, id: task.id ?? null };
 }
 
+const closeLoops = (taskId: string) => sql()`update loops set status = 'closed', closed_reason = 'You marked it done', closed_at = now()
+  where user_id = ${USER_ID} and status in ('open','waiting','snoozed') and context->'task'->>'id' = ${taskId}`.catch(() => null);
+const reopenLoops = (taskId: string) => sql()`update loops set status = 'open', closed_reason = null, closed_at = null
+  where user_id = ${USER_ID} and status = 'closed' and closed_reason in ('You marked it done', 'You marked it done in Focus') and context->'task'->>'id' = ${taskId}`.catch(() => null);
+
 /** Undo a Done. If the write hasn't gone out yet, it is simply dropped; if it has, the task is reopened in the tool. */
 export async function undoDone(source: string, id: string | null, title: string | null) {
-  const snap = (await latest()).find((s) => s.source === source);
+  const tasks = await import("./tasks");
+  const own = await tasks.findRow(id, title, "done");
+  const reopened = own ? await tasks.reopenTask(own.id) : false;
+  if (reopened) { await reopenLoops(own!.id); void (await import("./tasklist")).pushSoon(); }
+  const snap = (await latest()).find((s) => (source ? s.source === source : (s.plan.tasks ?? []).some((t) => same(t, id, null))));
   const task = snap?.plan.tasks?.find((t) => same(t, id, null)) ?? snap?.plan.tasks?.find((t) => same(t, null, title));
-  if (!snap || !task || task.done_by !== "you") return false;
+  if (!snap || !task || task.done_by !== "you") return reopened;
   const written = task.written === "complete";
   Object.assign(task, { done: false, done_by: undefined, done_at: undefined, undone_at: new Date().toISOString(), write: written ? "reopen" : null, write_error: null });
   await put(snap);
-  if (task.id) {
-    await sql()`update loops set status = 'open', closed_reason = null, closed_at = null
-                where user_id = ${USER_ID} and status = 'closed' and closed_reason in ('You marked it done', 'You marked it done in Focus') and context->'task'->>'id' = ${task.id}`.catch(() => null);
-  }
+  if (task.id) await reopenLoops(task.id);
   return true;
 }
 
@@ -161,6 +176,12 @@ export async function lastDone(sinceIso: string | null): Promise<{ title: string
   for (const s of await latest())
     for (const t of s.plan.tasks ?? [])
       if (t.done_by === "you" && t.done_at && (!sinceIso || t.done_at >= sinceIso) && (!best || t.done_at > best.t.done_at!)) best = { t, source: s.source };
+  const [own] = await sql()<{ id: string; title: string; at: string; dirty: boolean; origin: string | null; page_id: string | null }[]>`
+    select id, title, done_at as at, dirty, origin, page_id from tasks where user_id = ${USER_ID} and status = 'done' and done_at >= ${new Date(sinceIso ?? Date.now() - 12 * 3600_000)}
+    order by done_at desc limit 1`.catch(() => []);
+  if (own && own.id !== best?.t.id && (!best || new Date(own.at).toISOString() > best.t.done_at!)) {
+    return { title: own.title, source: own.origin ?? await (await import("./tasks")).homeSource(), id: own.id, at: new Date(own.at).toISOString(), state: "local" };
+  }
   if (!best) return null;
   const { t, source } = best;
   const state = t.write_error ? "failed" : t.write ? "pending" : t.written === "complete" ? "written" : "local";

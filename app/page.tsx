@@ -18,6 +18,8 @@ import { EventMenu, HeldRow, HiddenLine } from "./heldrow";
 import { ModeDock } from "./dock";
 import { StartHere } from "./starthere";
 import { IDEAS_COOKIE } from "@/lib/ideatime";
+import { SpreadLine, TaskNewsLines } from "./spread";
+import { after } from "next/server";
 import { briefName as briefNameOf, listenLength } from "@/lib/briefname";
 import { calendarDay, heldToday, startDueBlock, type DayRow } from "@/lib/blocks";
 import { clock as listTime, hm, hmFull } from "@/lib/day";
@@ -183,6 +185,16 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   // Newsletters you picked can go in a block too (lib/reading.ts).
   const readTasks: ListTask[] = wantsList ? await import("@/lib/reading").then(async (m) => (await m.upNext()).map(m.readTask)).catch(() => []) : [];
   const listTasks: ListTask[] = [...readTasks, ...listPicks.filter(mineNow).map((p) => toTask(p, true)), ...listRest.rest.filter(mineNow).map((p) => toTask(p, false))];
+  // Tasks with no day come back when there's a gap and today isn't already full of its own.
+  const nToday = listTasks.filter((x) => x.key.startsWith("task:")).length;
+  const noDay = wantsList && nToday < 6 ? await import("@/lib/tasks").then((m) => m.noDay(null, 8)).catch(() => []) : [];
+  const noDayTasks: ListTask[] = noDay.map((x) => ({ key: `task:${x.id}`, title: x.title, minutes: x.minutes, url: x.url ?? x.page_url, source: null, project: x.area, noDay: true }));
+  const { taskNews } = await import("@/lib/tasks");
+  const news = await taskNews().catch(() => ({ moved: null, stuck: null, spread: null }));
+  const over = jar.get("bm_spread")?.value === new Date().toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" }) ? null
+    : await import("@/lib/spread").then((m) => m.overfull()).catch(() => null);
+  // Sort them now, so the panel opens filled in.
+  if (over) after(() => import("@/lib/spread").then((m) => m.warm()).catch(() => undefined));
   const fromSrc = listRest.source ?? listPicks.find((p) => p.key.startsWith("task:"))?.source ?? null;
   const listFrom: ListFrom | null = listTasks.length ? { n: listTasks.filter((p) => p.key.startsWith("task:")).length + listRest.more, source: fromSrc, href: null } : null;
 
@@ -241,7 +253,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     slot: openStretch ? { start: Math.max(Math.ceil(openStretch.start / 300_000) * 300_000, Math.ceil(now / 300_000) * 300_000), end: Math.min(openStretch.end, Math.max(Math.ceil(openStretch.start / 300_000) * 300_000, Math.ceil(now / 300_000) * 300_000) + Math.max(30, Math.ceil(markMin / 5) * 5) * 60_000) } : null,
   } : null;
   const ideas = await startPoints({
-    more: listTasks.filter((t) => t.key.startsWith("task:") || t.key.startsWith("loop:")).map((t) => ({ ...t, why: null })),
+    more: [...listTasks.filter((t) => t.key.startsWith("task:") || t.key.startsWith("loop:")).map((t) => ({ ...t, why: null as string | null })), ...(freeEnd ? noDayTasks.filter((t) => (t.minutes ?? 30) * 60_000 <= freeEnd - now).slice(0, 3).map((t) => ({ ...t, why: "No day yet, and it fits" })) : [])],
     held: rest.flatMap((r) => (r.kind === "block" ? r.held.tasks.map((t) => t.key) : [])),
     marked: markedIn,
     notes: dueNotes,
@@ -267,7 +279,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}</p>
+        {over && !back && !timebox && !n ? null : <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}</p>}
+        {over ? <SpreadLine {...over} /> : null}
         {brief ? (
           <div className="h2-meta">
             <Link className={`h2-listen${fresh ? " new" : ""}`} href="/brief"><span className="pl"><Icon name="play" size={11} /></span>{briefName}{listen ? <span className="m"> · {listen}</span> : null}</Link>
@@ -275,6 +288,8 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         ) : null}
         {back ? <AwayLine r={away} briefAt={brief?.created_at ?? null} newSinceBrief={newer.length} agentDone={agentDone} /> : null}
         {homeClaude ? <ClaudeInPlace now={homeClaude} where="home" /> : null}
+
+        <TaskNewsLines news={news} />
 
         {/* A few ideas, or else the one next step: the only dark card on the page. */}
         {points.length ? <StartHere points={points} pool={ideas.pool} times={times} free={freeLine(now, freeEnd, meet)} later={later}
@@ -322,7 +337,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                     <span className="tx"><b>{r.s.title}</b>{rest.slice(0, i).some((x) => x.kind === "suggest" && x.s.detail === r.s.detail) ? null : <span className="n"> · {r.s.detail}</span>}</span>
                   )}
                   {r.kind === "suggest" ? <span className="dur sg-dur">{dur(r.start, r.end)}</span> : null}
-                  {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} hands={hands} /> : <span className="dur">{dur(r.start, r.end)}</span>}
+                  {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? [...listTasks, ...noDayTasks] : []} from={listFrom} canWrite={!!day?.canWrite} hands={hands} /> : <span className="dur">{dur(r.start, r.end)}</span>}
                   {r.kind === "suggest" ? <span className="h2-sp" aria-hidden /> : null}
                   {r.kind === "meeting" ? <EventMenu title={r.title} start={r.start} free={!!r.free} every={false} /> : null}
                 </li>

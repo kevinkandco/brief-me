@@ -2214,3 +2214,11 @@ html[data-theme=dark] .tri-fwd .mc p.mc-err{color:#F87415}
 .cu-rest .b-focus{margin-bottom:0}
 .cu-rest:not(:has(.b-focus))+*{border-top:0;margin-top:0;padding-top:4px}
 @media (max-width:640px){.guard:not(.m-focus) .g-pair{gap:10px;flex-wrap:nowrap}.guard:not(.m-focus) .g-pair .g-hold,.guard:not(.m-focus) .g-pair form button{min-width:0;width:164px;padding:0 10px}}
+/* Two tabs on the title line (Needs you, Goals) */
+.lp-side{display:flex;align-items:center;gap:12px;flex:none}
+.cal-seg a:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+html[data-theme=dark] .cal-seg a.on{background:#33383B}
+@media (max-width:640px){.lp-side{width:100%;justify-content:space-between}.cal-seg a{padding:8px 13px}}
+.wk-tabs{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:26px}
+.wk-tabs b{font-size:32px;line-height:40px;font-weight:700;letter-spacing:-.02em;color:var(--ink)}
+@media (max-width:640px){.wk-tabs b{font-size:28px;line-height:36px}}

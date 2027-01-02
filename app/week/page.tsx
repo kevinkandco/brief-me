@@ -1,6 +1,7 @@
 import Link from "next/link";
 import "./week.css";
 import { Nav } from "../nav";
+import { GoalTabs } from "../goals/tabs";
 import { LGroup, LRow, type LRowProps } from "../lrow";
 import { PrepListen } from "../prep";
 import { letGoGoalAction } from "../actions";
@@ -24,7 +25,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
   const sp = await searchParams;
   const t = await loadToday();
   const { profile, score, items, waitingRows } = t;
-  const nav = <Nav on="today" profile={profile} score={score} counts={{ needs: items.length, waiting: waitingRows.length }} crumb={[{ label: "Your week" }]} />;
+  const nav = <Nav on="goals" profile={profile} score={score} counts={{ needs: items.length, waiting: waitingRows.length }} crumb={[{ label: "Goals", href: "/goals" }, { label: "Look back" }]} />;
   const month = sp.range === "month";
   const lb = await getWeek(sp.w && /^\d{4}-\d{2}-\d{2}$/.test(sp.w) ? sp.w : null);
   const d = lb.data;
@@ -35,6 +36,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
 
   const header = (
     <header className="wk-head">
+      <div className="wk-tabs"><b>Goals</b><GoalTabs on="back" /></div>
       <div className="wk-eyebrow">
         <span>{month ? "YOUR MONTH" : `YOUR WEEK · ${d.range.toUpperCase()}`}</span>
         {!month ? (
@@ -81,7 +83,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
             <form action={letGoGoalAction}><input type="hidden" name="id" value={g.id!} /><button className="wk-btn quiet" type="submit">Park it</button></form>
           </div>
         ))}
-        {!m.goals.some((g) => g.id) ? <p className="wk-empty">No goals yet. Brief Me proposes them at the top of your brief, or add one in <Link href="/settings">What I know</Link>.</p> : null}
+        {!m.goals.some((g) => g.id) ? <p className="wk-empty">No goals yet. Add one on <Link href="/goals">Goals</Link>.</p> : null}
       </main>
     );
   }
@@ -106,7 +108,7 @@ export default async function WeekPage({ searchParams }: { searchParams: Promise
         <ul className="wk-goals">
           {d.goals.map((g) => <GoalLine key={g.name} g={g} />)}
         </ul>
-        {!ahead.length ? <p className="wk-empty">Time isn&apos;t tied to goals yet. Say yes to the goals Brief Me proposes in your brief, or add one in <Link href="/settings">What I know</Link>.</p> : null}
+        {!ahead.length ? <p className="wk-empty">Time isn&apos;t tied to goals yet. Add one on <Link href="/goals">Goals</Link>, or say yes to one I noticed there.</p> : null}
       </section>
 
       <div className="wk-two">

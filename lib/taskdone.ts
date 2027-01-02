@@ -46,6 +46,13 @@ export type DoneResult = { title: string; source: string | null; queued: boolean
  * A loop is closed as "You marked it done", and if it is a task in a task tool, that task is queued too.
  */
 export async function markDone(key: string | null, title: string | null): Promise<DoneResult | null> {
+  const { fromStepKey } = await import("./goalline");
+  const step = fromStepKey(key);
+  if (step) {
+    // A goal's own small step: it lives on the goal, not in a task tool.
+    const was = await (await import("./goalweek")).stepDone(step.goalId, step.stepId).catch(() => null);
+    return was ? { title: was.title, source: null, queued: false, id: null } : title ? { title, source: null, queued: false, id: null } : null;
+  }
   const db = sql();
   let id: string | null = key?.startsWith("task:") ? key.slice(5) : null;
   let name = title;

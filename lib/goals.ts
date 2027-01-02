@@ -16,13 +16,27 @@ import { knowledgeReady, suggest, syncLesson, type Known } from "./knowledge";
  *   moving  what counts as moving ("Investor calls held, a term sheet")
  *   ties    what Brief Me ties to it: tools, channels, docs, people (shown on What I know)
  *   learned the user's corrections, in plain words ("Brian at Miir counts here")
+ *   why, results, plan, week, draft, sits, paused_at  the Goals page (Jan 1 2027): see GoalMore below
  *   state   ahead | on_track | behind | quiet, with state_line, from the check-in
  * aliases hold lowercase people, emails, topics and channels that always count toward the goal.
  */
 
 export type Push = "push" | "guard" | "light";
 export type GoalState = "ahead" | "on_track" | "behind" | "quiet";
-export type Goal = {
+/** One way he'll know it worked. Counted by Brief Me when it can, ticked by him when it can't. */
+export type GoalResult = { id: string; text: string; by: string | null; done: boolean };
+/** The when and the if: when he works on it, and what happens when something takes that time. */
+export type GoalPlan = { text: string; minutes: number; days: number; when: string | null; gets: string | null; from: string; at?: string };
+/** A small step this week. moves counts how often it was put off; asked means "What's in the way?" was shown. */
+export type GoalStep = { id: string; title: string; minutes: number; done_at: string | null; moves: number; asked?: boolean };
+export type GoalWeek = { start: string; outcome: string | null; steps: GoalStep[]; by: "you" | "me" };
+/** Times he sat down to work on it (a Focus that went to it). The newest 80 are kept; sat counts them all. */
+export type Sit = { id: string; at: string; min: number };
+export type GoalMore = {
+  why: string | null; results: GoalResult[]; plan: GoalPlan | null; week: GoalWeek | null; draft: { url: string; label: string } | null;
+  sits: Sit[]; sat: number; pausedAt: string | null; tasks: string[]; not: string[]; weekTry: string | null;
+};
+export type Goal = GoalMore & {
   id: string; name: string; status: "suggested" | "confirmed" | "dismissed"; evidence: string | null; source: string;
   by: string | null; push: Push; moving: string | null; ties: string[]; learned: string[]; aliases: string[];
   state: GoalState | null; stateLine: string | null; letGoAt: string | null; updatedAt: Date;
@@ -32,7 +46,17 @@ const PRI: Record<Push, "always" | "normal" | "keep_out"> = { push: "always", gu
 const PUSH_OF: Record<string, Push> = { always: "push", normal: "guard", keep_out: "light" };
 const norm = (s: string) => s.trim().toLowerCase();
 
-type Sig = { by?: string | null; push?: Push; moving?: string | null; ties?: string[]; learned?: string[]; state?: GoalState | null; state_line?: string | null; let_go_at?: string | null };
+/** This week's Monday in Pacific time, "2027-01-04". */
+export function mondayOf(now = new Date()): string {
+  const ymd = now.toLocaleDateString("en-CA", { timeZone: "America/Los_Angeles" });
+  const d = new Date(`${ymd}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}
+
+export type Sig = { by?: string | null; push?: Push; moving?: string | null; ties?: string[]; learned?: string[]; state?: GoalState | null; state_line?: string | null; let_go_at?: string | null;
+  why?: string | null; results?: GoalResult[]; plan?: GoalPlan | null; week?: GoalWeek | null; draft?: { url: string; label: string } | null;
+  sits?: Sit[]; sat?: number; paused_at?: string | null; tasks?: string[]; not?: string[]; week_try?: string | null };
 
 function toGoal(k: Known & { signals?: Sig }): Goal {
   const s = (k.signals ?? {}) as Sig;
@@ -41,6 +65,9 @@ function toGoal(k: Known & { signals?: Sig }): Goal {
     by: s.by ?? null, push: s.push ?? PUSH_OF[k.priority] ?? "guard", moving: s.moving ?? k.note ?? null,
     ties: Array.isArray(s.ties) ? s.ties : [], learned: Array.isArray(s.learned) ? s.learned : [], aliases: k.aliases ?? [],
     state: s.state ?? null, stateLine: s.state_line ?? null, letGoAt: s.let_go_at ?? null, updatedAt: k.updated_at,
+    why: s.why ?? null, results: Array.isArray(s.results) ? s.results : [], plan: s.plan ?? null, week: s.week ?? null, draft: s.draft ?? null,
+    sits: Array.isArray(s.sits) ? s.sits : [], sat: s.sat ?? (s.sits?.length ?? 0), pausedAt: s.paused_at ?? null,
+    tasks: Array.isArray(s.tasks) ? s.tasks : [], not: Array.isArray(s.not) ? s.not : [], weekTry: s.week_try ?? null,
   };
 }
 
@@ -65,7 +92,8 @@ export async function listGoals(): Promise<Goal[]> {
   return rows.map(toGoal);
 }
 
-export const activeGoals = (g: Goal[]) => g.filter((x) => x.status === "confirmed" && !x.letGoAt);
+/** The ones that count: confirmed, not let go, not paused. */
+export const activeGoals = (g: Goal[]) => g.filter((x) => x.status === "confirmed" && !x.letGoAt && !x.pausedAt);
 
 export type GoalIn = { name: string; by?: string | null; push?: Push; evidence?: string | null; moving?: string | null; ties?: string[]; aliases?: string[]; score?: number };
 
@@ -80,7 +108,7 @@ export async function suggestGoals(list: GoalIn[], source: string, confirm = fal
 }
 
 /** Merge fields into a goal's signals and keep priority in step with push. */
-async function patch(id: string, s: Partial<Sig>, extra: { name?: string; status?: "confirmed" | "dismissed" } = {}) {
+export async function patch(id: string, s: Partial<Sig>, extra: { name?: string; status?: "confirmed" | "dismissed" } = {}) {
   const db = sql();
   const pri = s.push ? PRI[s.push] : null;
   await db`
@@ -108,6 +136,9 @@ export async function editGoal(id: string, f: { name?: string; by?: string | nul
 /** Let a goal go: it stops counting, its tasks stay where they are. Undo with keepGoal. */
 export async function letGo(id: string) { await patch(id, { let_go_at: new Date().toISOString() }); }
 export async function keepGoal(id: string) { await patch(id, { let_go_at: null }); }
+
+/** Pause: it stops counting until he brings it back. */
+export async function pauseGoal(id: string, on = true) { await patch(id, { paused_at: on ? new Date().toISOString() : null }); }
 
 /** The check-in's read on each goal: ahead, on track, behind or gone quiet, with one line why. */
 export async function setGoalStates(list: { name: string; state: GoalState; line: string }[]) {
@@ -212,7 +243,8 @@ const PUSH_TEXT: Record<Push, string> = { push: "PUSH (give it the best open win
 export function goalsText(goals: Goal[]): string {
   const live = activeGoals(goals);
   if (!live.length) return "";
+  const week = (g: Goal) => (g.week?.outcome && g.week.start === mondayOf() ? `. This week: ${g.week.outcome}` : "");
   return `GOALS (what I'm working toward, confirmed by me; rank where to focus by them, and work tied to no goal drops unless someone is waiting)\n${live.map((g) =>
-    `- ${g.name}${g.by ? ` (by ${g.by})` : ""}: ${PUSH_TEXT[g.push]}${g.state ? `; now ${g.state.replace("_", " ")}${g.stateLine ? `: ${g.stateLine}` : ""}` : ""}${g.moving ? `. Moving means: ${g.moving}` : ""}${g.aliases.length ? `. Always counts: ${g.aliases.slice(0, 8).join(", ")}` : ""}`
+    `- ${g.name}${g.by ? ` (by ${g.by})` : ""}: ${PUSH_TEXT[g.push]}${g.state ? `; now ${g.state.replace("_", " ")}${g.stateLine ? `: ${g.stateLine}` : ""}` : ""}${g.moving ? `. Moving means: ${g.moving}` : ""}${week(g)}${g.aliases.length ? `. Always counts: ${g.aliases.slice(0, 8).join(", ")}` : ""}`
   ).join("\n")}`;
 }

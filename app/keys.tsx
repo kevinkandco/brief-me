@@ -50,7 +50,7 @@ export const SHORTCUTS: Short[] = [
   { group: "Move around", label: "Home", k: ["H"] },
   { group: "Move around", label: "Brief", k: ["B"] },
   { group: "Move around", label: "Needs you (in Focus or Away: note something)", k: ["N"] },
-  { group: "Move around", label: "Waiting on others", k: ["⇧", "W"] },
+  { group: "Move around", label: "Waiting on", k: ["⇧", "W"] },
   { group: "Move around", label: "Calendar", k: ["J"] },
   { group: "Move around", label: "Reading", k: ["⇧", "R"] },
   { group: "Move around", label: "In a newsletter: done, next one / keep for later", k: ["E", "L"] },
@@ -85,7 +85,7 @@ export const SHORTCUTS: Short[] = [
   { group: "Mac app, from any app", label: "Bring up Brief Me", k: ["⌃", "⌥", "B"] },
 ];
 
-const PAGES: Record<string, string> = { h: "/", b: "/brief", n: "/needs", j: "/calendar" };
+const PAGES: Record<string, string> = { h: "/", b: "/brief", n: "/needs", o: "/goals", j: "/calendar" };
 const ITEM: Record<string, ItemKey> = { d: "done", c: "done", r: "reply", l: "later", w: "waiting", x: "dismiss", g: "source", a: "claude" };
 const OFF = /^\/(login|landing|k\/)/;
 
@@ -296,7 +296,9 @@ function Bar({ onClose, go }: { onClose: () => void; go: (href: string) => void 
     { label: "Home", k: ["H"], run: () => go("/") },
     { label: "Brief", k: ["B"], run: () => go("/brief") },
     { label: "Needs you", k: ["N"], run: () => go("/needs") },
-    { label: "Waiting on others", k: ["⇧", "W"], run: () => go("/waiting") },
+    { label: "Waiting on", k: ["⇧", "W"], run: () => go("/waiting") },
+    { label: "Goals", k: ["O"], run: () => go("/goals") },
+    { label: "Add a goal", run: () => go("/goals?add") },
     { label: "Calendar", k: ["J"], run: () => go("/calendar") },
     { label: "Reading", k: ["⇧", "R"], run: () => go("/read") },
     { label: "Go through one by one", k: ["T"], run: () => go("/triage?one") },

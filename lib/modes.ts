@@ -80,7 +80,11 @@ export async function callAfter(until: Date): Promise<CalEvent | null> {
 // ---- What you're working on -------------------------------------------------------------------------
 
 export type Pick = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; loop_id?: string | null; rank?: number | null; project?: string | null; rolled?: number | null };
-export type Working = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; at: string; done?: string[]; owns?: string[]; picked?: PickedTask[] };
+export type Working = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; at: string; done?: string[]; owns?: string[]; picked?: PickedTask[];
+  /** The goal it's for, when he said so: an id, or null for "Not for a goal". Left out = Brief Me works it out (lib/goalweek). */
+  goal?: string | null;
+  /** The last work that could be for a goal, kept when a task is checked off so the session still counts. */
+  lastGoal?: { key?: string | null; title: string; goal?: string | null } };
 /** Tasks you picked to work on together in this Focus when no calendar block holds them (Paper Pa1Q). */
 export type PickedTask = { key: string; title: string; url: string | null; minutes: number | null; source: string | null };
 
@@ -175,8 +179,17 @@ export async function setWorking(w: Omit<Working, "at"> | null) {
   // Tasks you typed stay in this session's list until you mark them done, even when you switch away.
   const owns = [...(prev?.owns ?? [])];
   if (w?.own && w.title && !owns.includes(w.title)) owns.push(w.title);
-  const value = w ? { ...w, at: new Date().toISOString(), done: prev?.done ?? [], owns, picked: prev?.picked ?? [] } : null;
+  const value = w ? { ...w, at: new Date().toISOString(), done: prev?.done ?? [], owns, picked: prev?.picked ?? [], ...(w.none ? { lastGoal: prev?.lastGoal } : { lastGoal: { key: w.key ?? null, title: w.title, ...(w.goal !== undefined ? { goal: w.goal } : {}) } }) } : null;
   await db`update away_sessions set working = ${value ? db.json(value as never) : null}
+           where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
+}
+/** Change one thing about what you're on (which goal it's for) without restarting it. */
+export async function patchWorking(f: Partial<Working>) {
+  const db = sql();
+  const prev = await getWorking();
+  if (!prev) return;
+  const last = f.goal !== undefined && prev.title ? { lastGoal: { key: prev.key ?? null, title: prev.title, goal: f.goal } } : {};
+  await db`update away_sessions set working = ${db.json({ ...prev, ...f, ...last } as never)}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }
 /** Undo a Done in this session: let the task back into the list. */
@@ -206,7 +219,7 @@ export async function workingDone(key?: string | null) {
   if (!prev && !key) return;
   const gone = key?.startsWith("own:") ? key.slice(4) : !key && prev?.own ? prev.title : null;
   const owns = (prev?.owns ?? []).filter((t) => t !== gone);
-  const value = { title: "", none: false, at: new Date().toISOString(), owns, picked: prev?.picked ?? [], done: gone ? prev?.done ?? [] : [...(prev?.done ?? []), key || prev?.key || prev?.title].filter(Boolean) };
+  const value = { title: "", none: false, at: new Date().toISOString(), owns, picked: prev?.picked ?? [], lastGoal: prev?.title ? { key: prev.key ?? null, title: prev.title, ...(prev.goal !== undefined ? { goal: prev.goal } : {}) } : prev?.lastGoal, done: gone ? prev?.done ?? [] : [...(prev?.done ?? []), key || prev?.key || prev?.title].filter(Boolean) };
   await db`update away_sessions set working = ${db.json({ ...value, cleared: true } as never)}
            where id = (select id from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1)`.catch(() => null);
 }

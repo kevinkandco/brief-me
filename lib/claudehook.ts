@@ -75,7 +75,7 @@ function toolWhat(e: HookEvent): string {
 
 /**
  * hold: Kevin is away, so the route keeps this hook open for a few minutes and he can answer from Brief Me.
- * Only PermissionRequest and a Stop that ends on a question are held. Everything else returns at once.
+ * The route only asks for this on a PermissionRequest. A held Stop keeps whatever he types in Claude waiting behind it.
  */
 export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { hold?: boolean; holdMs?: number; late?: boolean } = {}): Promise<{ ok: boolean; did: string; hold?: Hold }> {
   const sid = e.session_id?.trim();
@@ -145,10 +145,12 @@ export async function ingestHook(e: HookEvent, agent: Agent = "claude", opts: { 
         needs: clip(q, 280), did: firstSentences(msg), change: `${AG} asked you something`, change_at: now,
         next: hold ? `${AG} waits a few minutes for your reply here, then asks on your Mac` : ask ? `${AG} waits for you. Reply here any time and it picks up on your Mac` : `${AG} waits for your answer in ${TOOL} on your Mac`,
         ask: keepAsk(msg, now),
-        ...(ask ? { mac_ask: ask } : {}),
+        mac_ask: ask,
       }, clip(msg, 600));
-      if (!hold) return { ok: true, did: ask ? "question (reply any time)" : "question" };
       const [row] = await db<{ id: string }[]>`select id from loops where user_id = ${USER_ID} and dedupe_key = ${key}`;
+      // The same conversation may have reported this question itself: keep one item (lib/twins.ts).
+      if (agent === "claude" && row) await import("./twins").then((m) => m.pairQuestion(row.id)).catch(() => null);
+      if (!hold) return { ok: true, did: ask ? "question (reply any time)" : "question" };
       return { ok: true, did: "question (held)", hold: { key, at: now, kind: "question", loopId: row.id } };
     }
     // A finished turn with no question: Claude delivered. Show it under Handled as Claude's own work.

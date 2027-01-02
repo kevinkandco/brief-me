@@ -70,4 +70,4 @@ The hourly check-in's full prompt lives in `skill/checkin/PROMPT.md`. The schedu
 - Never invent emails or relationships. Leave out anything you aren't fairly sure of.
 
 ## Reporting your own work
-If you are any other Claude conversation (a chat, Cowork, a project thread, Claude Code) and you finish a real piece of work for the user or stop to wait on them, call `report_work` once with a title that names the work, the status (working, needs_you, done), what you did, the one thing you need, and this conversation's link. Skip quick one-off questions.
+If you are any other Claude conversation (a chat, Cowork, a project thread, Claude Code) and you finish a real piece of work for the user or stop to wait on them, call `report_work` once with a title that names the work, the status (working, needs_you, done), what you did, the one thing you need, and this conversation's link. When the user answers something you reported as needs_you, call it again with status working before you do anything else, so the question leaves their list. Skip quick one-off questions.

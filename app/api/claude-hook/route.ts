@@ -14,9 +14,8 @@ export const maxDuration = 300;
  * Claude Code on Kevin's Mac posts its hook events here (see mac/claude-hooks.sh).
  * The token lives in app_secrets 'claude_hook_token'.
  *
- * Most events answer at once with {}. The one exception: while Kevin is away, a permission request or a
- * question at the end of a turn is held open for a few minutes so he can answer from Brief Me (Allow once,
- * Deny, or a reply). If he doesn't, the hook returns {} and Claude Code asks on the Mac as usual.
+ * Most events answer at once with {}. The one exception: while Kevin is away, a permission request is held
+ * open for a few minutes so he can answer from Brief Me (Allow once, Deny, or a note). If he doesn't, the hook returns {} and Claude Code asks on the Mac as usual.
  * Brief Me never decides anything here; it only carries Kevin's own tap.
  */
 export async function POST(req: NextRequest) {
@@ -38,8 +37,10 @@ export async function POST(req: NextRequest) {
     const note = await keepGoingNote(body).catch(() => null);
     if (note) return NextResponse.json({ decision: "block", reason: note });
   }
+  // Never hold a Stop: Claude Code queues what Kevin types in Claude until the hook returns, so a held question made his
+  // own answer wait up to 275s and kept the question on his list meanwhile. Older hooks lose the short reply window here.
   // Only Claude Code's HTTP hooks can wait (Codex's forwarder gives up after 4s).
-  const holdable = agent === "claude" && (body.hook_event_name === "PermissionRequest" || (!late && body.hook_event_name === "Stop" && !body.stop_hook_active));
+  const holdable = agent === "claude" && body.hook_event_name === "PermissionRequest";
   const hold = holdable && (await awayLive());
   const r = await ingestHook(body, agent, { hold, holdMs: MAC_HOLD_MS, late }).catch((e) => {
     console.error("claude-hook", (e as Error).message);

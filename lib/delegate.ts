@@ -246,7 +246,11 @@ export async function editDelegate(id: string, e: { person?: Person; note?: stri
   if (e.channel) await db`update people_handoffs set channel = ${e.channel} where id = ${id}`;
   if (e.quiet_at) await db`update people_handoffs set quiet_at = ${new Date(e.quiet_at)} where id = ${id}`;
   if (typeof e.done_when === "string") await db`update people_handoffs set done_when = ${e.done_when} where id = ${id}`;
-  if (typeof e.nudge_auto === "number") await db`update people_handoffs set nudge_auto = ${Math.max(0, Math.min(2, Math.round(e.nudge_auto)))} where id = ${id}`;
+  if (typeof e.nudge_auto === "number") {
+    await db`update people_handoffs set nudge_auto = ${Math.max(0, Math.min(2, Math.round(e.nudge_auto)))} where id = ${id}`;
+    // Hold nudges after it's out: the Waiting row reads nudge counts from the loop, so keep it in step.
+    if (d.state !== "draft") await syncLoop(id);
+  }
   if (e.link !== undefined) {
     const cur = (await get(id))!;
     const f: FoundSet = cur.found ?? { chosen: null, why: null, others: [], subject: null };

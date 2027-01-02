@@ -6,7 +6,7 @@ import { chooseWork, pickSet } from "./actions";
 import "./nextfocus.css";
 import { HandLink, claudeState, type BlockRow } from "./focusblock";
 import type { PickT } from "./focuspick";
-import { GoalSquare } from "./goaltag";
+import { GoalPic } from "./goaltag";
 import type { TaskHand } from "@/lib/taskhand";
 import type { ClaudeNow } from "@/lib/claudeline";
 import { ReadBack, ReadRows, hasReading, useReadNav } from "./readpeek";
@@ -185,7 +185,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
                 const now = r.task.key === curKey;
                 return (
                   <div key={r.task.key} className={`lpk-r${now ? " now" : ""}`}>
-                    {r.task.goal ? <span className="lpk-gs" title={r.task.goal.name}><GoalSquare tone={now ? "now" : r.task.goal.tone} /></span> : <i className={`lpk-d${now ? " full" : " set"}`} aria-hidden />}
+                    {r.task.goal ? <span className="lpk-gs" title={r.task.goal.name}><GoalPic icon={r.task.goal.icon} guess={r.task.goal.guess} tone={now ? "now" : r.task.goal.tone} size={13} /></span> : <i className={`lpk-d${now ? " full" : " set"}`} aria-hidden />}
                     <span className="lpk-t">{r.task.title}</span>
                     <small>{now ? "now" : r.who === "person" ? r.hand?.line.split(" · ")[0] : r.task.minutes ? mins(r.task.minutes) : ""}</small>
                   </div>
@@ -215,7 +215,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
                 <form action={pickSet} className="lpk-r add" title={`Add ${p.title} to what you're working on`}
                   onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) e.currentTarget.requestSubmit(); }}>
                   <TaskFields t={p} block={block} op="add" />
-                  {p.goal ? <span className="lpk-gs" title={p.goal.name}><GoalSquare tone={p.goal.tone} /></span> : <i className="lpk-d" aria-hidden />}
+                  {p.goal ? <span className="lpk-gs" title={p.goal.name}><GoalPic icon={p.goal.icon} guess={p.goal.guess} tone={p.goal.tone} size={13} /></span> : <i className="lpk-d" aria-hidden />}
                   <button type="submit" className="lpk-t lpk-b">{p.title}</button>
                   <small className="lpk-m">{p.minutes ? mins(p.minutes) : ""}</small>
                   <button type="submit" className="lpk-add" aria-label={`Add ${p.title}`} tabIndex={-1}>+ Add</button>

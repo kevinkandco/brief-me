@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { blockTime } from "../actions/blocks";
 import { markFresh } from "../blockmenu";
-import { GoalSquare } from "../goaltag";
+import { GoalPic } from "../goaltag";
 import type { goalNews } from "@/lib/goalweek";
 
 type Item = Awaited<ReturnType<typeof goalNews>>[number];
@@ -35,7 +35,7 @@ function Row({ g }: { g: Item }) {
   });
   return (
     <li>
-      <GoalSquare tone={g.tone} />
+      <GoalPic icon={g.icon} tone={g.tone} size={15} />
       <span className="t"><Link href={`/goals?open=${g.id}`}>{g.name}</Link><small>{err ?? g.line}</small></span>
       {a.kind === "link" ? <Link className="gn-b" href={a.href}>{a.label}</Link>
         : done ? <span className="gn-ok" role="status">Blocked</span>

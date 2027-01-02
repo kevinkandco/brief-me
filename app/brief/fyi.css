@@ -57,7 +57,7 @@
 .gn ul{list-style:none;margin:0;padding:0}
 .gn li{display:flex;align-items:flex-start;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
 .gn li:last-child{border-bottom:0}
-.gn li>.gq{margin-top:7px}
+.gn li>.gpic{margin-top:4px}
 .gn .t{flex:1;min-width:0;font-size:15px;line-height:22px;font-weight:550;color:var(--ink)}
 .gn .t a{color:inherit;text-decoration:none}
 .gn .t a:hover{text-decoration:underline;text-underline-offset:3px}

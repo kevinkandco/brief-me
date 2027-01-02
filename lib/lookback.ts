@@ -133,13 +133,15 @@ export async function computeWeek(start: Date, now = new Date()): Promise<WeekDa
   // --- time against goals: task timers + Claude Code on the Mac (the larger of the two per goal, so the same
   // hours aren't counted twice when you time a task you did in Claude Code).
   const snaps = await weekPlans(start, weekEnd);
+  // Tasks settled as no goal, or still a guess: a shared word doesn't count them.
+  const loosely = new Set((await db<{ id: string }[]>`select id from tasks where user_id = ${USER_ID} and (goal_by = 'guess' or (goal_by is not null and goal is null))`.catch(() => [])).map((r) => r.id));
   const timer = new Map<string, number>(), planned = new Map<string, number>(), mac = new Map<string, number>();
   let timerUntied = 0, macUntied = 0;
   const seenDone = new Map<string, DoneRow>();
   const lastTasks = new Map<string, { t: PlanTask; source: string; day: string }>();
   for (const s of snaps) {
     for (const t of s.plan?.tasks ?? []) {
-      const g = goalOf(taskLike(t), `${t.title} ${t.project ?? ""}`);
+      const g = t.id && loosely.has(t.id) ? null : goalOf(taskLike(t), `${t.title} ${t.project ?? ""}`);
       const spent = (t.minutes_spent ?? 0) / 60, plan = (t.minutes_planned ?? 0) / 60;
       if (g) { timer.set(g, (timer.get(g) ?? 0) + spent); planned.set(g, (planned.get(g) ?? 0) + plan); } else timerUntied += spent;
       const key = (t.id ?? t.title).toLowerCase();
@@ -153,7 +155,8 @@ export async function computeWeek(start: Date, now = new Date()): Promise<WeekDa
   }
   const live_ = activeGoals(goals);
   const rows: GoalTime[] = live_.map((g) => {
-    const hours = r1(Math.max(timer.get(g.name) ?? 0, mac.get(g.name) ?? 0));
+    const sat = g.sits.filter((x) => Date.parse(x.at) >= start.getTime() && Date.parse(x.at) < weekEnd.getTime()).reduce((n, x) => n + x.min, 0) / 60; // Focus and calendar time that counted
+    const hours = r1(Math.max(timer.get(g.name) ?? 0, mac.get(g.name) ?? 0, sat));
     const p = planned.get(g.name);
     return { id: g.id, name: g.name, hours, planned: p ? r1(p) : null, tone: "even" as Tone, line: g.stateLine };
   });
@@ -162,7 +165,7 @@ export async function computeWeek(start: Date, now = new Date()): Promise<WeekDa
     const g = live_.find((x) => x.id === r.id)!;
     if (g.state === "ahead") r.tone = "ahead";
     else if (g.state === "behind" || g.state === "quiet") r.tone = "behind";
-    else if (r.planned && r.hours < r.planned * 0.7) r.tone = "behind";
+    else if (r.planned && r.hours < r.planned * 0.7) { if (!g.plan && !g.rhythm) r.tone = "behind"; } // a goal with a plan only turns orange when it goes quiet
     else if (r.planned && r.hours > r.planned * 1.1) r.tone = "ahead";
     else if (!r.planned && r.hours >= 10) r.tone = "ahead";
   }

@@ -3,6 +3,7 @@ import { sql, USER_ID } from "./db";
 import { notion, notionReady } from "./notion";
 import { getIntegration, saveIntegration } from "./realtime";
 import { completeTask, getTask, type Patch, type Step, type Task } from "./tasks";
+import * as gm from "./goalmatch";
 
 /**
  * Your task list, kept in a tool you can open yourself (integrations provider 'task_list'). Brief Me works from its
@@ -92,10 +93,13 @@ export async function takeRows(rows: ListRow[]): Promise<{ added: number; change
     const same = (Object.keys(f) as (keyof typeof f)[]).every((k) => (f[k] ?? null) === (t[k] ?? null)) && stepsText(steps) === stepsText(t.steps ?? []) && status === t.status;
     if (same) continue;
     changed++;
+    // A goal written in the list is his answer. Cleared there, it's his answer too.
+    if ((f.goal ?? null) !== (t.goal ?? null)) await db`update tasks set goal_by = 'you', goal_guess = null, goal_why = null where user_id = ${USER_ID} and id = ${t.id}`.catch(() => null);
     await db`update tasks set ${db({ ...f, page_id: page, page_url: r.page_url ?? t.page_url, steps: db.json(steps as never), ...(t.first_day || !f.day ? {} : { first_day: f.day }) } as never)}, updated_at = now() where user_id = ${USER_ID} and id = ${t.id}`;
     if (status === "done" && t.status === "open") { await completeTask({ ...t, ...f, steps } as Task); await db`update tasks set dirty = false where user_id = ${USER_ID} and id = ${t.id}`; }
     else if (status !== t.status) await db`update tasks set status = ${status}, done_at = ${status === "done" ? new Date() : null} where user_id = ${USER_ID} and id = ${t.id}`;
   }
+  if (added) gm.matchSoon();
   return { added, changed };
 }
 

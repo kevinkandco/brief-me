@@ -57,7 +57,7 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
     const r = await addParsed({ title: t.title, day: t.day, minutes: t.minutes, repeats: t.repeats, area: t.area }).catch(() => null);
     if (!r) { setAnswer("That didn't save. Try again."); return; }
     setQ(""); setFix({}); setFound([]); setAnswer(null);
-    sayTask({ line: r.line, title: r.title, batch: r.batch, slot: r.slot, task: { key: r.key, title: r.title, minutes: r.minutes } });
+    sayTask({ line: r.line, title: r.title, batch: r.batch, slot: r.slot, task: { key: r.key, title: r.title, minutes: r.minutes }, match: r.key });
     router.refresh();
   });
   const wrap = useRef<HTMLDivElement>(null);

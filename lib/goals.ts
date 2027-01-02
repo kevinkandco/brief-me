@@ -30,11 +30,26 @@ export type GoalPlan = { text: string; minutes: number; days: number; when: stri
 /** A small step this week. moves counts how often it was put off; asked means "What's in the way?" was shown. */
 export type GoalStep = { id: string; title: string; minutes: number; done_at: string | null; moves: number; asked?: boolean };
 export type GoalWeek = { start: string; outcome: string | null; steps: GoalStep[]; by: "you" | "me" };
-/** Times he sat down to work on it (a Focus that went to it). The newest 80 are kept; sat counts them all. */
-export type Sit = { id: string; at: string; min: number };
+/**
+ * Everything that counted toward it: a Focus, a finished task, something on the calendar, or a day he marked himself.
+ * at is when it ended. The newest SITS are kept; sat counts the Focus ones over all time.
+ */
+export type SitFrom = "focus" | "task" | "calendar" | "you";
+export type Sit = { id: string; at: string; min: number; what?: string; from?: SitFrom };
+export const SITS = 200;
+/** A goal to keep up: how often is enough, and the calendar words that count toward it. No end date and no weekly outcome. */
+export type Rhythm = { times: number; unit: "times" | "days" | "nights"; minutes: number; words: string[]; at?: string };
 export type GoalMore = {
   why: string | null; results: GoalResult[]; plan: GoalPlan | null; week: GoalWeek | null; draft: { url: string; label: string } | null;
   sits: Sit[]; sat: number; pausedAt: string | null; tasks: string[]; not: string[]; weekTry: string | null;
+  /** The picture on its ring and its tasks (lib/goalline PICS). Null = picked from its name. */
+  icon: string | null; rhythm: Rhythm | null;
+  /** Mondays of weeks that are off: nothing is counted against them. */
+  away: string[];
+  /** Things on the calendar he said didn't count. */
+  skips: string[];
+  /** How far back the calendar has been counted. */
+  countedFrom: string | null;
 };
 export type Goal = GoalMore & {
   id: string; name: string; status: "suggested" | "confirmed" | "dismissed"; evidence: string | null; source: string;
@@ -56,7 +71,8 @@ export function mondayOf(now = new Date()): string {
 
 export type Sig = { by?: string | null; push?: Push; moving?: string | null; ties?: string[]; learned?: string[]; state?: GoalState | null; state_line?: string | null; let_go_at?: string | null;
   why?: string | null; results?: GoalResult[]; plan?: GoalPlan | null; week?: GoalWeek | null; draft?: { url: string; label: string } | null;
-  sits?: Sit[]; sat?: number; paused_at?: string | null; tasks?: string[]; not?: string[]; week_try?: string | null };
+  sits?: Sit[]; sat?: number; paused_at?: string | null; tasks?: string[]; not?: string[]; week_try?: string | null;
+  icon?: string | null; rhythm?: Rhythm | null; away?: string[]; skips?: string[]; counted_from?: string | null };
 
 function toGoal(k: Known & { signals?: Sig }): Goal {
   const s = (k.signals ?? {}) as Sig;
@@ -68,6 +84,7 @@ function toGoal(k: Known & { signals?: Sig }): Goal {
     why: s.why ?? null, results: Array.isArray(s.results) ? s.results : [], plan: s.plan ?? null, week: s.week ?? null, draft: s.draft ?? null,
     sits: Array.isArray(s.sits) ? s.sits : [], sat: s.sat ?? (s.sits?.length ?? 0), pausedAt: s.paused_at ?? null,
     tasks: Array.isArray(s.tasks) ? s.tasks : [], not: Array.isArray(s.not) ? s.not : [], weekTry: s.week_try ?? null,
+    icon: s.icon ?? null, rhythm: s.rhythm ?? null, away: Array.isArray(s.away) ? s.away : [], skips: Array.isArray(s.skips) ? s.skips : [], countedFrom: s.counted_from ?? null,
   };
 }
 
@@ -243,7 +260,7 @@ const PUSH_TEXT: Record<Push, string> = { push: "PUSH (give it the best open win
 export function goalsText(goals: Goal[]): string {
   const live = activeGoals(goals);
   if (!live.length) return "";
-  const week = (g: Goal) => (g.week?.outcome && g.week.start === mondayOf() ? `. This week: ${g.week.outcome}` : "");
+  const week = (g: Goal) => (g.rhythm ? `. Something to keep up: ${g.rhythm.times} ${g.rhythm.unit} a week, no end date, so never call it behind` : g.week?.outcome && g.week.start === mondayOf() ? `. This week: ${g.week.outcome}` : "");
   return `GOALS (what I'm working toward, confirmed by me; rank where to focus by them, and work tied to no goal drops unless someone is waiting)\n${live.map((g) =>
     `- ${g.name}${g.by ? ` (by ${g.by})` : ""}: ${PUSH_TEXT[g.push]}${g.state ? `; now ${g.state.replace("_", " ")}${g.stateLine ? `: ${g.stateLine}` : ""}` : ""}${g.moving ? `. Moving means: ${g.moving}` : ""}${week(g)}${g.aliases.length ? `. Always counts: ${g.aliases.slice(0, 8).join(", ")}` : ""}`
   ).join("\n")}`;

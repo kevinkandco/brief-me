@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setIdeaStateAction, setWorkGoalAction } from "./actions/goals";
-import { GoalSquare } from "./goaltag";
+import { GoalPic } from "./goaltag";
 import { PopMenu } from "./popmenu";
 import type { GoalTagT, IdeaRow } from "@/lib/goalline";
 import "./focusgoal.css";
@@ -22,13 +22,13 @@ export function ForGoal({ goal, all, work, none, after }: {
   return (
     <div className="fg">
       <button type="button" className="ft-label fg-b" aria-haspopup="menu" aria-expanded={open} disabled={busy} title="Change the goal" onClick={() => setOpen(!open)}>
-        {goal ? <><GoalSquare tone="now" /><span>For {goal.name}</span></> : <span>{none}</span>}{after ? <span>· {after}</span> : null}
+        {goal ? <><GoalPic icon={goal.icon} tone="now" /><span>For {goal.name}</span></> : <span>{none}</span>}{after ? <span>· {after}</span> : null}
       </button>
       {open ? (
         <PopMenu className="fg-menu" label="Which goal is this for?" onClose={() => setOpen(false)}>
           {all.map((g) => (
             <button type="button" role="menuitemradio" aria-checked={g.id === goal?.id} key={g.id} onClick={() => (g.id === goal?.id ? setOpen(false) : pick(g.id))}>
-              <GoalSquare tone={g.id === goal?.id ? "now" : "even"} />
+              <GoalPic icon={g.icon} tone={g.id === goal?.id ? "now" : "even"} />
               <span>{g.name}{g.id === goal?.id && g.thisWeek ? <small>This week: {g.thisWeek.charAt(0).toLowerCase() + g.thisWeek.slice(1)}</small> : null}</span>
               {g.id === goal?.id ? <i aria-hidden>✓</i> : null}
             </button>

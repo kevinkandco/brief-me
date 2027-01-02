@@ -9,7 +9,7 @@
 .guard .fg-menu>button:hover,.guard .fg-menu>button:focus-visible{background:rgba(255,255,255,.08)}
 .fg-menu>button>span{flex:1;min-width:0}
 .fg-menu small{display:block;font-size:12.5px;line-height:17px;color:rgba(255,255,255,.6)}
-.fg-menu>button>i:last-child:not(.gq){font-style:normal;color:#7FD6AD}
+.fg-menu>button>i:last-child:not(.gpic){font-style:normal;color:#7FD6AD}
 .fg-menu hr{width:auto;height:1px;border:0;margin:5px 6px;background:rgba(255,255,255,.1)}
 .guard .fg-menu .fg-no{color:rgba(255,255,255,.72)}
 .fg-idea{display:flex;align-items:flex-start;gap:12px;padding:9px 12px;font-size:14px;line-height:20px;color:#fff}

@@ -35,7 +35,7 @@ export type StartPoint = {
   /** One line, a few words: why this one. */
   why: string;
   /** The goal it moves, shown after the minutes in place of why. */
-  goal?: { name: string; tone: GoalTone } | null;
+  goal?: { name: string; tone: GoalTone; icon?: string } | null;
   action: StartAction;
   /** What a focus on it would work on, when you can choose the time. Null for things you only open. */
   focus: { title: string; key: string; source: string | null; url: string | null } | null;
@@ -89,15 +89,18 @@ async function lastFocus(): Promise<{ title: string; key: string | null; source:
   return { title: w.title, key: w.key ?? null, source: w.source ?? null, url: w.url ?? null, ended: new Date(r.ended_at) };
 }
 
-type GoalOf = (p: Pick) => { id: string; name: string; behind: boolean; tone: GoalTone } | null;
+type GoalOf = (p: Pick) => { id: string; name: string; behind: boolean; tone: GoalTone; icon?: string } | null;
 
 /** Goal lookup for picks: loop picks by their own goal tag, task picks by channel/objective. */
 async function goalLookup(picks: Pick[]): Promise<GoalOf> {
   const { listGoals, goalMatcher, activeGoals } = await import("./goals");
   const goals = await listGoals().catch(() => []);
   if (!activeGoals(goals).length) return () => null;
-  const { toneOf } = await import("./goalweek");
+  const { goalsFor, tagOf } = await import("./goalweek");
   const match = goalMatcher(goals);
+  // A task's goal is settled on the task itself (lib/goalmatch.ts).
+  const mine = picks.filter((p) => !p.loop_id && p.key.startsWith("task:"));
+  const settled = new Map((await goalsFor(mine.map((p) => ({ key: p.key, title: p.title })), goals).catch(() => [])).map((g, i) => [mine[i].key, g]));
   const loopIds = picks.map((p) => p.loop_id).filter((x): x is string => !!x);
   const ctx = loopIds.length ? await sql()<{ id: string; counterparty: string | null; title: string; source: string | null; context: Record<string, unknown> | null }[]>`
     select id, counterparty, title, source, context from loops where user_id = ${USER_ID} and id = any(${loopIds}::uuid[])`.catch(() => []) : [];
@@ -105,10 +108,10 @@ async function goalLookup(picks: Pick[]): Promise<GoalOf> {
   return (p) => {
     const l = p.loop_id ? byId.get(p.loop_id) : null;
     const told = goals.find((x) => x.tasks.includes(p.key));
-    const g = told ?? (l ? match(l as never) : match({ title: p.title, context: { task: { title: p.title, project: p.project ?? undefined } } }));
+    const g = told ?? (settled.has(p.key) ? settled.get(p.key) : l ? match(l as never) : match({ title: p.title, context: { task: { title: p.title, project: p.project ?? undefined } } }));
     const full = g ? activeGoals(goals).find((x) => x.id === g.id) : null;
     if (!full || full.not.includes(p.key)) return null;
-    return { id: full.id, name: full.name, behind: full.state === "behind" || full.state === "quiet", tone: toneOf(full) };
+    return { behind: full.state === "behind" || full.state === "quiet", ...tagOf(full) };
   };
 }
 
@@ -213,10 +216,10 @@ export async function startPoints(inp: StartInput): Promise<{ points: StartPoint
   const stuck = steps.find((s) => s.step.moves >= 3 && !s.step.asked);
   const next = stuck ?? steps[0];
   if (next) {
-    const { toneOf } = await import("./goalweek");
+    const { tagOf } = await import("./goalweek");
     const t = { title: next.step.title, key: next.key, source: null, url: null };
     out.push({
-      key: next.key, kind: "goal", title: next.step.title, minutes: next.minutes, why: next.goal.name, goal: { name: next.goal.name, tone: toneOf(next.goal) },
+      key: next.key, kind: "goal", title: next.step.title, minutes: next.minutes, why: next.goal.name, goal: { name: next.goal.name, tone: tagOf(next.goal).tone, icon: tagOf(next.goal).icon },
       focus: t, task: null, score: next.goal.id === inp.themeGoal ? 1.2 : 1.7,
       // Put off three times: ask once what's in the way, in place of offering it again.
       action: stuck ? { type: "link", label: "What's in the way?", href: `/goals?stuck=${next.goal.id}` } : { type: "focus", label: "Focus", untilIso: inp.focusUntil.toISOString(), minutes: next.minutes, ...t },
@@ -263,7 +266,7 @@ export async function startPoints(inp: StartInput): Promise<{ points: StartPoint
       ? (isLoop ? { type: "link", label: "Open it", href: `/triage?item=${p.loop_id}` } : p.url ? { type: "link", label: "Open it", href: p.url } : focusAct(p))
       : focusAct(p);
     (known.has(p.key) ? out : pool).push({
-      key: p.key, kind: g?.behind ? "goal" : isLoop ? "focus" : "task", title: p.title, minutes: p.minutes ?? null, why, goal: g && (!isLoop || g.behind) ? { name: g.name, tone: g.tone } : null,
+      key: p.key, kind: g?.behind ? "goal" : isLoop ? "focus" : "task", title: p.title, minutes: p.minutes ?? null, why, goal: g && (!isLoop || g.behind) ? { name: g.name, tone: g.tone, icon: g.icon } : null,
       focus: { title: p.title, key: p.key, source: p.source, url: p.url },
       action, task: { key: p.key, title: p.title, source: p.source, url: p.url, minutes: p.minutes ?? null },
       score: (themed ? 2.1 : g?.behind ? 2.2 : isLoop ? 2.5 + (p.rank ?? i) * 0.3 : 5 + i * 0.2) + (fitsNow ? 0 : 1.5),

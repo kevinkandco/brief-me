@@ -5,6 +5,8 @@ import { addTask, adopt, areas, change, idOfKey, likely, newsSeen, peekTask, sea
 import { gapOn, canTake, roomDays, roomLabel, type RoomDay, type Slot } from "@/lib/room";
 import { dayInLine, dayLabel, nextMonday, parseRepeat, plusDays, todayYmd, weekdayShort, type Parsed } from "@/lib/tasktext";
 import { pushSoon } from "@/lib/tasklist";
+import type { GoalTagT } from "@/lib/goalline";
+import { matchSoon } from "@/lib/goalmatch";
 
 /** Everything the task panel, the Day menu, the week board and the ask box do to a task (lib/tasks.ts). */
 
@@ -49,14 +51,16 @@ export type TaskDetail = {
   firstFit: string | null;
   /** The next gap on its day that fits it, for Block it. */
   slot: Slot | null;
-  goals: string[]; areas: string[]; repeatsNext: string | null;
+  /** The goal it moves, or my guess at one. */
+  tag: GoalTagT | null; goals: GoalTagT[]; areas: string[]; repeatsNext: string | null;
 };
 export async function taskDetail(key: string): Promise<TaskDetail | null> {
   const id = idOfKey(key);
   const t = id ? await peekTask(id) : null;
   if (!t) return null;
-  const [days, lk, goals, ar] = await Promise.all([
-    roomDays(), likely(t), import("@/lib/goals").then((g) => g.listGoals()).catch(() => []), areas(),
+  const gw = await import("@/lib/goalweek");
+  const [days, lk, goals, ar, [tag]] = await Promise.all([
+    roomDays(), likely(t), gw.goalTags().catch(() => []), areas(), gw.tagsFor([{ key: `task:${t.id}`, title: t.title }]).catch(() => [null]),
   ]);
   const need = lk?.minutes ?? t.minutes ?? 30;
   const fit = days.find((d) => d.ymd !== t.day && canTake(d, t.area) && d.left >= need);
@@ -67,7 +71,7 @@ export async function taskDetail(key: string): Promise<TaskDetail | null> {
     key, task: { id: t.id, title: t.title, status: t.status, day: t.day, minutes: t.minutes, spent: t.spent, repeats: t.repeats, skipped: t.skipped, area: t.area, goal: t.goal, notes: t.notes, steps: t.steps ?? [], url: t.url, page_url: t.page_url, origin: t.origin, after_event: t.after_event, people: t.people, due: t.due, moves: t.moves },
     source: t.origin, days: days.slice(0, 7).map(cell), likely: lk, firstFit: fit?.ymd ?? null,
     slot: gapOn(days.find((d) => d.ymd === (t.day && t.day >= today ? t.day : today)), t.minutes ?? 30),
-    goals: goals.filter((g) => g.status === "confirmed" && !g.letGoAt).map((g) => g.name), areas: ar, repeatsNext: rule ? nextOccurrence(rule, t.day && t.day > today ? t.day : today) : null,
+    tag: tag ?? null, goals: goals.map(({ id, name, tone, icon }) => ({ id, name, tone, icon })), areas: ar, repeatsNext: rule ? nextOccurrence(rule, t.day && t.day > today ? t.day : today) : null,
   };
 }
 
@@ -97,8 +101,8 @@ export async function letGo(key: string) {
 }
 export async function undoTasks(batch: string) { const n = await undoBatch(batch); fresh(); return n; }
 
-/** Title, minutes, notes, steps, repeats, goal, area. */
-export async function editTask(key: string, patch: { title?: string; minutes?: number | null; spent?: number; notes?: string | null; steps?: Step[]; repeats?: string | null; goal?: string | null; area?: string | null }) {
+/** Title, minutes, notes, steps, repeats, area. Its goal goes through tieTask. */
+export async function editTask(key: string, patch: { title?: string; minutes?: number | null; spent?: number; notes?: string | null; steps?: Step[]; repeats?: string | null; area?: string | null }) {
   const id = idOfKey(key);
   if (!id) return false;
   const p: Patch = {};
@@ -111,8 +115,7 @@ export async function editTask(key: string, patch: { title?: string; minutes?: n
     if (patch.repeats && !parseRepeat(patch.repeats)) return false;
     p.repeats = patch.repeats || null; p.skipped = null;
   }
-  if (patch.goal !== undefined) p.goal = patch.goal || null;
-  if (patch.area !== undefined) p.area = patch.area?.slice(0, 80) || null;
+    if (patch.area !== undefined) p.area = patch.area?.slice(0, 80) || null;
   const r = await change([{ id, patch: p }], "you");
   fresh();
   return r.n > 0;
@@ -140,6 +143,7 @@ export async function addParsed(p: Pick<Parsed, "title" | "day" | "minutes" | "r
   if (!p.title.trim()) return null;
   const { task, batch } = await addTask({ title: p.title, day: p.day, minutes: p.minutes, repeats: p.repeats && parseRepeat(p.repeats) ? p.repeats : null, area: p.area });
   fresh();
+  matchSoon();
   const min = task.minutes ?? 30;
   const slot = task.day ? gapOn((await roomDays()).find((d) => d.ymd === task.day), min) : null;
   return { ok: true, batch, key: `task:${task.id}`, title: task.title, day: task.day, minutes: min, slot, line: task.day ? `Added to ${dayInLine(task.day)}` : "Added with no day. I'll bring it back when it fits" };

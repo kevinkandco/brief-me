@@ -2,13 +2,13 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { setThemeAction, themeIdeaAction } from "./actions/goals";
-import { GoalSquare } from "./goaltag";
+import { GoalPic } from "./goaltag";
 import { PopMenu } from "./popmenu";
 import type { ThemeIdea } from "@/lib/themes";
 import "./themechip.css";
 
 /** A day's theme in Calendar week: an all-day "Theme: …" event on your own calendar. Tap to change it or take it off. */
-export function ThemeChip({ day, label, theme, tone, goals, canWrite }: { day: string; /** "Tuesday" */ label: string; theme: { name: string; recurring: boolean } | null; tone: string | null; goals: { id: string; name: string; tone: string }[]; canWrite: boolean }) {
+export function ThemeChip({ day, label, theme, tone, goals, canWrite }: { day: string; /** "Tuesday" */ label: string; theme: { name: string; recurring: boolean } | null; tone: string | null; goals: { id: string; name: string; tone: string; icon?: string }[]; canWrite: boolean }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
@@ -21,7 +21,7 @@ export function ThemeChip({ day, label, theme, tone, goals, canWrite }: { day: s
     if (!r.ok) { setErr(r.error); return; }
     setOpen(false); setText(""); router.refresh();
   });
-  const face = theme ? <>{tone ? <GoalSquare tone={tone} /> : null}<span>{theme.name}</span></> : <span>+ Theme</span>;
+  const face = theme ? <>{tone ? <GoalPic icon={goals.find((g) => g.name === theme.name)?.icon} tone={tone} size={12} /> : null}<span>{theme.name}</span></> : <span>+ Theme</span>;
   return (
     <div className={`tc${theme ? "" : " add"}`}>
       {canWrite ? <button type="button" className="tc-b" aria-haspopup="menu" aria-expanded={open} aria-label={theme ? `${label}'s theme: ${theme.name}. Change it` : `Add a theme for ${label}`} disabled={busy} onClick={() => setOpen(!open)}>{face}</button> : <span className="tc-b">{face}</span>}
@@ -31,7 +31,7 @@ export function ThemeChip({ day, label, theme, tone, goals, canWrite }: { day: s
             <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`What is ${label} for?`} aria-label={`What is ${label} for?`} maxLength={80} autoComplete="off" enterKeyHint="done" />
             {text.trim() ? <button type="submit" disabled={busy}>Set</button> : null}
           </form>
-          {goals.filter((g) => g.name !== theme?.name).map((g) => <button type="button" role="menuitem" key={g.id} disabled={busy} onClick={() => set(g.name)}><GoalSquare tone={g.tone} /><span>{g.name}</span></button>)}
+          {goals.filter((g) => g.name !== theme?.name).map((g) => <button type="button" role="menuitem" key={g.id} disabled={busy} onClick={() => set(g.name)}><GoalPic icon={g.icon} tone={g.tone} /><span>{g.name}</span></button>)}
           {theme ? <button type="button" role="menuitem" className="off" disabled={busy} onClick={() => set("")}><span>Take it off{theme.recurring ? " this day" : ""}</span></button> : null}
           <p>{err ?? `${theme?.recurring ? "Changes this day only. " : ""}It goes on your calendar, and gets first pick of the day's open time.`}</p>
         </PopMenu>

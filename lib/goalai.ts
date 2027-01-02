@@ -1,4 +1,5 @@
-import type { Goal, GoalPlan } from "./goals";
+import type { Goal, GoalPlan, Rhythm } from "./goals";
+import { everyWords, isPic, picFor, PICS, rhythmOf } from "./goalline";
 
 /**
  * The few things about a goal Claude helps word: results you could check, the when + if plan, this week's outcome with
@@ -60,6 +61,36 @@ export async function draftPlan(what: string, when: string, results: string[] = 
     plan: { text: clean(r.text, 300) || fall.plan.text, minutes: minutes >= 5 && minutes <= 240 ? minutes : 17, days: days >= 1 && days <= 7 ? days : 5, when: clean(r.when, 80) || fall.plan.when, gets: clean(r.gets, 120) || gets, from: when.slice(0, 600) },
   };
 }
+
+const KEPT: Record<string, string[]> = { weights: ["workout", "gym", "strength", "lifting", "run", "yoga"], run: ["run", "running"], book: ["reading", "read"], moon: [], learn: ["lesson", "class"] };
+const PLAIN = new Set(["better", "more", "play", "stay", "keep", "every", "week", "day", "night", "times", "twice", "once", "get", "regularly", "often", "practice", "spend", "time", "with", "the", "and", "want", "fit", "read", "books", "feel", "good", "great", "habit", "a", "an", "at", "to", "of", "in", "on", "my", "up"]);
+/** Calendar words that would count toward it, guessed from its name. */
+export function plainWords(name: string): string[] {
+  const own = name.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !PLAIN.has(w));
+  // "Stay fit" takes any workout. "Yoga" means yoga, so the gym doesn't count for it.
+  const pic = picFor(name), broad = pic !== "weights" || !own.length || /\b(fitness|exercise|work ?outs?)\b/i.test(name);
+  return [...new Set([...own, ...(broad ? KEPT[pic] ?? [] : [])])].slice(0, 6);
+}
+export type KeepDraft = { name: string; why: string | null; icon: string; plan: GoalPlan; rhythm: Rhythm };
+/** Something to keep up: how often is enough, when it usually happens, and what on the calendar counts. */
+export async function draftKeep(what: string, often: string, when: string): Promise<KeepDraft> {
+  const r0 = rhythmOf(often) ?? rhythmOf(what) ?? { times: 2, unit: "times" as const };
+  const name0 = plainName(what).replace(/,?\s+(?:once|twice|(?:two|three|four|five|six|\d) (?:times|days|nights)|every (?:day|night|week)).*$/i, "") || plainName(what);
+  const w = when.split(/[.!?\n]/)[0].trim(), gets = when.split(/[.!?\n]/).slice(1).join(". ").trim() || null;
+  const long = /weights|racket|run|people/.test(picFor(name0)) ? (picFor(name0) === "racket" ? 60 : 45) : 25;
+  const text = `${cap1(everyWords(r0))}${w ? `, ${w.charAt(0).toLowerCase()}${w.slice(1)}` : ""}. If something takes that time, I use the next gap that week.`;
+  const fall: KeepDraft = { name: name0, why: what.match(/because\s+(.+)/i)?.[1]?.trim() ?? null, icon: picFor(name0), plan: { minutes: long, days: r0.times, when: w || null, gets, from: when.slice(0, 600), text }, rhythm: { ...r0, minutes: long, words: plainWords(name0) } };
+  const r = await json<{ name?: string; why?: string; text?: string; minutes?: number; when?: string; gets?: string; words?: string[]; icon?: string }>(
+    `Turn someone's own words about a habit into a short name and a plan of one or two sentences: how often and when, then what happens in a hard week. Example: "Tuesdays and Thursdays before lunch. If a meeting takes one, I play on Saturday." First person. Use their own times and obstacle and don't invent any. minutes is how long one session usually lasts. words are 1 to 6 lower-case words or short names that would appear in the title of a calendar event that IS this habit, like ["tennis", "hitting session"]; leave out words that also name other kinds of events. icon is one of: ${PICS.map(([n]) => n).join(", ")}. Return {"name": "Play better tennis", "why": "their reason in their own words, or empty", "text": "...", "minutes": 60, "when": "Tuesdays and Thursdays before lunch", "gets": "meetings", "words": ["tennis"], "icon": "racket"}.`,
+    `Today is ${today()}.\nWhat they want and why: ${what.slice(0, 1200)}\nHow often is enough: ${everyWords(r0)}\nWhen they could do it and what gets in the way: ${when.slice(0, 800) || "they didn't say"}`, 500);
+  if (!r) return fall;
+  const minutes = Math.round(Number(r.minutes)), m = minutes >= 5 && minutes <= 240 ? minutes : long;
+  const words = [...new Set((Array.isArray(r.words) ? r.words : []).map((x) => clean(x, 40).toLowerCase()).filter((x) => x.length > 2))].slice(0, 6);
+  return { name: clean(r.name, 60) || name0, why: clean(r.why, 300) || fall.why, icon: isPic(r.icon) ? r.icon : fall.icon,
+    plan: { text: clean(r.text, 300) || text, minutes: m, days: r0.times, when: clean(r.when, 80) || w || null, gets: clean(r.gets, 120) || gets, from: when.slice(0, 600) },
+    rhythm: { ...r0, minutes: m, words: words.length ? words : fall.rhythm.words } };
+}
+const cap1 = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One outcome for this week and the first one or two small steps toward it. */
 export async function draftWeek(g: Goal, ctx: { last: string | null; open: string[]; done: string[]; ideas: string[] }): Promise<{ outcome: string; steps: { title: string; minutes: number }[] } | null> {

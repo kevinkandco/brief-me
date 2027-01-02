@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { awayAnswerAction, awayGiveAction, awayResumeAction, awayStopAction, awaySuggestAction, awayWhenAction, chooseWork, noteAction, noteUndoAction, noteWhenAction } from "./actions";
 import { CheckedLine, DoneCircle, isRecent, type CheckedT, type PickT } from "./focuspick";
 import { GoalMark } from "./goaltag";
+import type { GoalTagT } from "@/lib/goalline";
 import { TaskResultPanel } from "./taskhand";
 import type { ClaudeItem, ClaudeNow } from "@/lib/claudeline";
 import type { AwayPick, AwaySuggest } from "@/lib/awaybatch";
@@ -308,14 +309,14 @@ function TaskSheet({ all, setAll, quick, rest, checked, suggest, field, onGive }
     </>
   );
 }
-function TaskRow({ t, sub, children }: { t: { key: string; title: string; url?: string | null; goal?: { name: string } | null }; sub?: string; children?: ReactNode }) {
+function TaskRow({ t, sub, children }: { t: { key: string; title: string; url?: string | null; goal?: GoalTagT | null }; sub?: string; children?: ReactNode }) {
   return (
     <li className="as-r">
       <form action={chooseWork}>
         <input type="hidden" name="op" value="done" /><input type="hidden" name="key" value={t.key} /><input type="hidden" name="title" value={t.title} />
         <DoneCircle title={t.title} />
       </form>
-      <span className="as-t">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}{t.goal ? <GoalMark name={t.goal.name} className="as-goal" /> : sub ? <small>{sub}</small> : null}</span>
+      <span className="as-t">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}{t.goal ? <GoalMark name={t.goal.name} icon={t.goal.icon} guess={t.goal.guess} className="as-goal" /> : sub ? <small>{sub}</small> : null}</span>
       {children}
     </li>
   );

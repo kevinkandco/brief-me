@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { sql, USER_ID } from "./db";
 import type { Plan, PlanTask } from "./firewall";
 import { dayInLine, daysBetween, nextOccurrence, parseRepeat, plusDays, todayYmd } from "./tasktext";
+import * as gm from "./goalcount";
 
 /**
  * Tasks Brief Me keeps itself (migration 0031). Anything you add here lives in this table, and a task from a
@@ -160,18 +161,22 @@ export async function completeTask(t: Task, at = new Date()): Promise<Task | nul
   const [hit] = await db<{ id: string }[]>`update tasks set status = 'done', done_at = ${at}, dirty = true, updated_at = now()
     where user_id = ${USER_ID} and id = ${t.id} and status = 'open' returning id`;
   if (!hit) return null;
+  // What it moved counts that goal's day (lib/goalmatch.ts).
+  await gm.countTask(t.id).catch((e) => console.error("countTask", (e as Error).message));
   const rule = parseRepeat(t.repeats);
   if (!rule) return null;
   const today = todayYmd(at.getTime());
   const day = nextOccurrence(rule, t.day && t.day > today ? t.day : today);
   const row = { user_id: USER_ID, id: `bm${Date.now().toString(36)}${randomUUID().slice(0, 6)}`, title: t.title, day, first_day: day, minutes: t.minutes, repeats: t.repeats, area: t.area, goal: t.goal, notes: t.notes, url: t.url, people: t.people, prev_id: t.id, steps: db.json((t.steps ?? []).map((s) => ({ ...s, done: false })) as never) };
   const [next] = await db<Task[]>`insert into tasks ${db(row as never)} returning ${cols()}`;
+  if (next) await db`update tasks n set goal_by = o.goal_by, goal_guess = o.goal_guess, goal_why = o.goal_why from tasks o where n.user_id = ${USER_ID} and n.id = ${next.id} and o.user_id = n.user_id and o.id = ${t.id}`.catch(() => null);
   return next ?? null;
 }
 export async function reopenTask(id: string): Promise<boolean> {
   const db = sql();
   const r = await db`update tasks set status = 'open', done_at = null, dirty = true, updated_at = now() where user_id = ${USER_ID} and id = ${id} and status = 'done' returning id`;
   if (!r.length) return false;
+  await gm.uncountTask(id).catch(() => null);
   for (const n of await db<{ id: string }[]>`select id from tasks where user_id = ${USER_ID} and prev_id = ${id} and status = 'open'`) await remove(n.id);
   return true;
 }

@@ -281,3 +281,24 @@ button.sh-open:hover{text-decoration:underline;text-decoration-color:var(--line2
   .tk-chips>button{padding:8px 13px}
   .tn{flex-wrap:wrap}
 }
+
+/* Goals on tasks: the picture on a card, what a finished task moved, and the goal row in the panel */
+.wb-t>.gk{width:22px;height:22px;margin:-2px -4px -2px 0;border-radius:6px}
+.wb-t>.gk .gi{width:14px;height:14px}
+.gk.un{opacity:0}
+.wb-t:hover>.gk.un,.dt-r:hover>.gk.un,.gk.un:focus-visible,.gk.un[aria-expanded=true]{opacity:1}
+@media (hover:none){.dt-r>.gk.un{opacity:1}.wb-t>.gk.un{display:none}}
+.wb-t:hover>.tk-day{right:32px}
+.toast.tk-moved{display:flex;align-items:center;gap:16px;padding:14px 20px 14px 16px;border:1px solid var(--line2);border-radius:18px;background:var(--card);color:var(--ink);box-shadow:0 18px 40px rgb(0 0 0 / 18%);z-index:70}
+html[data-theme=dark] .toast.tk-moved{box-shadow:0 18px 40px rgb(0 0 0 / 45%)}
+.tk-moved b{display:block;font-size:16px;line-height:23px;font-weight:600}
+.tk-moved small{display:block;font-size:13.5px;line-height:19px;color:var(--mute)}
+.tk-moved button{all:unset;cursor:pointer;margin-left:12px;font-size:13.5px;color:var(--green);font-weight:500}
+.tk-moved button:focus-visible{outline:2px solid var(--green);outline-offset:3px;border-radius:4px}
+.tk-toast .tk-tie{display:inline-flex;align-items:center;gap:6px;margin-left:14px;padding-left:14px;border-left:1px solid color-mix(in srgb,currentColor 25%,transparent)}
+.tk-tie button{margin-left:4px}
+.tk-goals>button{display:inline-flex;align-items:center;gap:8px}
+.tk-goals>button .gi{color:var(--green)}
+.tk-goals>.guess{border:1px dashed var(--green);color:var(--ink)}
+.tk-row>button small .gi{display:inline-block;vertical-align:-2px;margin-right:7px;color:var(--green)}
+@media (max-width:640px){.toast.tk-toast:has(.tk-tie){flex-wrap:wrap;border-radius:16px;justify-content:center;row-gap:6px}.tk-toast .tk-tie{border:0;padding:0;margin:0}}

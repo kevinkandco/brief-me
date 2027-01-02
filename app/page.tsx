@@ -248,7 +248,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
   const theme = await themes.themeToday().catch(() => null);
   const themeGoal = themes.goalOfTheme(theme, goals);
   const restTags = goals.length ? await gw.tagsFor(rest.map((r) => (r.kind === "block" ? { key: r.held.tasks[0]?.key ?? null, title: r.held.tasks[0]?.title ?? r.held.title ?? "" } : { key: null, title: r.kind === "meeting" ? [r.title, ...r.people].join(" ") : "" })), goals).catch(() => []) : [];
-  const themeLine = theme && !back ? ` ${new Date(now).toLocaleDateString("en-US", { weekday: "long", timeZone: "America/Los_Angeles" })} is for ${themeGoal && themeGoal.name.toLowerCase() === theme.name.toLowerCase() ? theme.name : theme.name.charAt(0).toLowerCase() + theme.name.slice(1)}.` : "";
+  const themeLine = theme && !back ? ` ${new Date(now).toLocaleDateString("en-US", { weekday: "long", timeZone: "America/Los_Angeles" })} is for ${theme.name}.` : "";
 
   const homeClaude = await (await import("@/lib/claudenow")).claudeNow().catch(() => null);
 

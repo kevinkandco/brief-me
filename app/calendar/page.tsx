@@ -146,14 +146,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           const theme = themes.get(d.ymd) ?? null;
           const canTheme = writers.length > 0 && d.ymd >= todayYmd;
           if (weekend && !rows.length && !theme && !canTheme) return null;
+          const chip = (<ThemeChip day={d.ymd} label={dateLabel(d.ymd, { weekday: "long" })} theme={theme ? { name: theme.name, recurring: theme.recurring } : null}
+                tone={gtags.find((g) => g.id === themesLib.goalOfTheme(theme, goals)?.id)?.tone ?? null} goals={gtags.map(({ id, name, tone }) => ({ id, name, tone }))} canWrite={canTheme} />);
           return (
             <section key={d.ymd} className={`lg cal-wd${d.ymd === todayYmd ? " is-today" : ""}${d.ymd < todayYmd ? " past" : ""}`}>
               <div className="lg-h">
-                <Link href={q(d.ymd, false)}>{d.ymd === todayYmd ? "Today · " : ""}{dateLabel(d.ymd, { weekday: "short", month: "short", day: "numeric" })}</Link>
+                <span className="tc-day"><Link href={q(d.ymd, false)}>{d.ymd === todayYmd ? "Today · " : ""}{dateLabel(d.ymd, { weekday: "short", month: "short", day: "numeric" })}</Link>{theme ? null : chip}</span>
                 <span>{[d.meetings.length ? plural(d.meetings.length, "event") : "Nothing on", d.ymd >= todayYmd && d.openMin >= 30 && !weekend ? `${dur(0, d.openMin * 60_000)} open` : null].filter(Boolean).join(" · ")}</span>
               </div>
-              <ThemeChip day={d.ymd} label={dateLabel(d.ymd, { weekday: "long" })} theme={theme ? { name: theme.name, recurring: theme.recurring } : null}
-                tone={gtags.find((g) => g.id === themesLib.goalOfTheme(theme, goals)?.id)?.tone ?? null} goals={gtags.map(({ id, name, tone }) => ({ id, name, tone }))} canWrite={canTheme} />
+              {theme ? chip : null}
               {rows.length ? <ul className="lg-list">{rows}</ul> : null}
             </section>
           );

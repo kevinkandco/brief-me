@@ -385,7 +385,8 @@ export async function calendarWeek(now = new Date(), ymd?: string) {
     const ws = new Date(`${d}T08:00:00${offsetOf(d)}`).getTime(), we = new Date(`${d}T18:00:00${offsetOf(d)}`).getTime();
     const busy = [...meetings.filter((m) => !m.free).map((m) => [m.start, m.end]), ...mine.map((h) => [new Date(h.start).getTime(), new Date(h.end).getTime()])]
       .map(([s, e]) => [Math.max(s, ws), Math.min(e, we)]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
-    let cur = ws, open = 0;
+    // Today counts from now: what's left, not what there was.
+    let cur = d === ymdOf(t) ? Math.max(ws, t) : ws, open = 0;
     for (const [s, e] of busy) { if (s > cur) open += s - cur; cur = Math.max(cur, e); }
     if (we > cur) open += we - cur;
     days.push({ ymd: d, meetings, held: mine, openMin: Math.round(open / 60_000) });

@@ -230,12 +230,12 @@ export const isRecent = (c: CheckedT | null) => !!c && (c.state === "failed" || 
 
 /** "Done in Sunsama." with Undo, under the task you just checked off. */
 export function CheckedLine({ checked }: { checked: CheckedT }) {
-  const tool = checked.source.charAt(0).toUpperCase() + checked.source.slice(1);
+  const tool = checked.source === "briefme" ? null : checked.source.charAt(0).toUpperCase() + checked.source.slice(1);
   return (
     <div className={`ft-checked s-${checked.state}`} role="status">
       <span className="ft-ck" aria-hidden><Check /></span>
       <span className="ft-ckt">{checked.title}</span>
-      <span>{checked.state === "pending" ? `Done. Marking it done in ${tool}…` : checked.state === "failed" ? `Done here. Couldn't update ${tool}, so I'll try again next check-in.` : `Done in ${tool}.`}</span>
+      <span>{checked.state === "pending" ? `Done. Marking it done in ${tool}…` : checked.state === "failed" ? `Done here. Couldn't update ${tool}, so I'll try again next check-in.` : tool ? `Done in ${tool}.` : "Done."}</span>
       <form action={chooseWork}>
         <input type="hidden" name="op" value="undo" /><input type="hidden" name="source" value={checked.source} />
         <input type="hidden" name="id" value={checked.id ?? ""} /><input type="hidden" name="title" value={checked.title} />

@@ -84,7 +84,7 @@ export type Working = { title: string; key?: string | null; source?: string | nu
 /** Tasks you picked to work on together in this Focus when no calendar block holds them (Paper Pa1Q). */
 export type PickedTask = { key: string; title: string; url: string | null; minutes: number | null; source: string | null };
 
-const SOURCE: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", sunsama: "Sunsama", calendar: "Calendar", claude: "Claude", capture: "You said" };
+const SOURCE: Record<string, string> = { gmail: "Gmail", slack: "Slack", notion: "Notion", sunsama: "Sunsama", calendar: "Calendar", claude: "Claude", capture: "You said", briefme: "Brief Me" };
 const srcName = (s: string | null) => (s ? SOURCE[s.toLowerCase()] ?? s[0].toUpperCase() + s.slice(1) : null);
 
 /** Up to three picks for a focus session: the brief's Where to focus first, then today's plan in the user's task tool. */
@@ -169,9 +169,16 @@ export async function getWorking(): Promise<Working | null> {
     select working from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
   return r?.working ?? null;
 }
+/** Time on what you were on goes on that task (lib/tasks creditFocus). Until the planned end at most. */
+async function spent(prev: Working | null) {
+  if (!prev?.key?.startsWith("task:")) return;
+  const [s] = await sql()<{ planned_until: Date | null }[]>`select planned_until from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
+  await (await import("./tasks")).creditFocus(prev, s?.planned_until ?? null).catch(() => null);
+}
 export async function setWorking(w: Omit<Working, "at"> | null) {
   const db = sql();
   const prev = await getWorking();
+  await spent(prev);
   // Tasks you typed stay in this session's list until you mark them done, even when you switch away.
   const owns = [...(prev?.owns ?? [])];
   if (w?.own && w.title && !owns.includes(w.title)) owns.push(w.title);
@@ -204,6 +211,7 @@ export async function workingDone(key?: string | null) {
   const db = sql();
   const prev = await getWorking();
   if (!prev && !key) return;
+  await spent(prev);
   const gone = key?.startsWith("own:") ? key.slice(4) : !key && prev?.own ? prev.title : null;
   const owns = (prev?.owns ?? []).filter((t) => t !== gone);
   const value = { title: "", none: false, at: new Date().toISOString(), owns, picked: prev?.picked ?? [], done: gone ? prev?.done ?? [] : [...(prev?.done ?? []), key || prev?.key || prev?.title].filter(Boolean) };

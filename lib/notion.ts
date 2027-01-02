@@ -23,7 +23,7 @@ export function notionPageId(...candidates: (string | null | undefined)[]): stri
   return null;
 }
 
-async function notion<T>(path: string, init?: RequestInit): Promise<T> {
+export async function notion<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API}/${path}`, {
     ...init,
     headers: { Authorization: `Bearer ${process.env.NOTION_TOKEN}`, "Notion-Version": VERSION, "Content-Type": "application/json", ...(init?.headers ?? {}) },

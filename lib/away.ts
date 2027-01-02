@@ -49,6 +49,7 @@ type Session = { id: string; mode: string; started_at: Date; planned_until: Date
 export async function startAway(mode: string, until: Date | null, reading = false) {
   try {
     const db = sql();
+    await creditRunning();
     await db`update away_sessions set ended_at = now() where user_id = ${USER_ID} and ended_at is null`;
     await db`insert into away_sessions (user_id, mode, planned_until) values (${USER_ID}, ${mode}, ${until})`;
   } catch { /* migration not applied yet */ }
@@ -56,7 +57,15 @@ export async function startAway(mode: string, until: Date | null, reading = fals
   await import("./spotify").then((m) => m.musicStart(mode, reading)).catch(() => null);
 }
 
+/** The task you were on gets the time up to now. */
+async function creditRunning() {
+  const [s] = await sql()<{ working: import("./modes").Working | null; planned_until: Date | null }[]>`
+    select working, planned_until from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
+  if (s?.working) await (await import("./tasks")).creditFocus(s.working, s.planned_until).catch(() => null);
+}
+
 export async function endAway(expired = false) {
+  await creditRunning().catch(() => null);
   try {
     await sql()`update away_sessions set ended_at = least(now(), coalesce(planned_until, now())) where user_id = ${USER_ID} and ended_at is null`;
   } catch { /* migration not applied yet */ }

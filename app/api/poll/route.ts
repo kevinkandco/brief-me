@@ -51,6 +51,8 @@ export async function POST(req: NextRequest) {
   after(() => tickWaiting().then(() => undefined).catch((e) => console.error("waiting", (e as Error).message)));
   // Claude's work with a date: outlines he didn't get to, and the alerts that go with one (lib/backwork.ts).
   after(() => tickBack().then(() => undefined).catch((e) => console.error("back to you", (e as Error).message)));
+  // Your task list: edits you made there, and anything still to send (lib/tasklist.ts; itself every 3 minutes).
+  after(() => import("@/lib/tasklist").then((m) => m.tickTaskList()).catch((e) => console.error("task list", (e as Error).message)));
   // Scheduled tasks: runs left waiting count as stopped, and the one alert a task can send (lib/sched.ts).
   after(() => tickTasks().catch((e) => console.error("scheduled tasks", (e as Error).message)));
   // Fire the check-in only when there's a reason (lib/gate.ts). Never let it break the poll.

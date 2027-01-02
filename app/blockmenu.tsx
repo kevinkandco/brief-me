@@ -7,6 +7,7 @@ import { blockTime } from "./actions/blocks";
 import { Icon } from "./icons";
 import { allReading, isReadKey } from "@/lib/readkey";
 import { HandOffMenu, TaskHandLine } from "./taskhand";
+import { DayButton, isTaskKey, openTask } from "./tasks";
 import type { TaskHand } from "@/lib/taskhand";
 
 /** One task you could put in a block. `pick` = the brief's (or task tool's) best fit. */
@@ -17,7 +18,7 @@ const handFor = (hands: Record<string, TaskHand> | undefined, t: { key: string; 
   return (id ? hands[`id:${id}`] : null) ?? hands[`t:${t.title.trim().toLowerCase()}`] ?? null;
 };
 
-export type ListTask = { key: string; title: string; minutes: number | null; url: string | null; source: string | null; project?: string | null; rolled?: number | null; pick?: boolean };
+export type ListTask = { key: string; title: string; minutes: number | null; url: string | null; source: string | null; project?: string | null; rolled?: number | null; pick?: boolean; /** No day yet, offered because it fits. */ noDay?: boolean };
 export type BlockOption = { key: string; title: string; sub: string | null; minutes: number | null; url: string | null };
 export type BlockSlot = { start: number; end: number; mode: "focus" | "away"; options?: BlockOption[] };
 /** Where the list came from, for the header link ("21 open in Sunsama ↗"). */
@@ -129,7 +130,7 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
       const t = e.target as Node;
       if (panel.current?.contains(t) || anchor.current?.contains(t)) return;
       // A hand-off panel opened from a row lives outside the list: working in it keeps the list open.
-      if ((t as HTMLElement).closest?.(".bl-keep, [role=dialog], .tr-scrim, .ip-root")) return;
+      if ((t as HTMLElement).closest?.(".bl-keep, [role=dialog], .tr-scrim, .ip-root, .tk-toast")) return;
       onClose();
     };
     window.addEventListener("keydown", esc);
@@ -166,8 +167,9 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
   const toggleReads = () => setSel((s) => (readOn ? s.filter((k) => !isReadKey(k)) : [...s, ...reads.map((t) => t.key)].slice(0, 12)));
   const work = list.filter((t) => !isReadKey(t.key));
   const shown = needle ? list.filter((t) => t.title.toLowerCase().includes(needle) || (t.project ?? "").toLowerCase().includes(needle)) : work;
+  const waiting = needle ? [] : shown.filter((t) => t.noDay);
   const best = needle ? [] : shown.filter((t) => t.pick && (!t.minutes || t.minutes <= stretch)).slice(0, 3);
-  const others = shown.filter((t) => !best.includes(t));
+  const others = shown.filter((t) => !best.includes(t) && !waiting.includes(t));
   // A ticked task sits with what fits; the rest is measured against what is left.
   const room = (t: ListTask) => (sel.includes(t.key) ? Infinity : Math.max(0, left));
   const fits = others.filter((t) => t.minutes && t.minutes <= room(t));
@@ -179,6 +181,7 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
     [needle ? "Matches" : leftLabel, fits],
     [picked.length ? "Longer than what's left" : "Longer than this stretch", longer, "dim"],
     ["No estimate", noEst],
+    ["No day yet, and it fits", waiting.filter((t) => (t.minutes ?? 30) <= room(t))],
   ];
 
   const toggle = (k: string) => setSel((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]));
@@ -238,13 +241,14 @@ function BlockList({ slot, list, from, canWrite, anchor, pending, err, onClose, 
               const sub = [t.project, t.source].filter(Boolean).join(" · ");
               return (
                 <div key={t.key} className="bl-rw">
-                <div className={`bl-r${on ? " on" : ""}`}>
+                <div className={`bl-r${on ? " on" : ""}`} data-kr={t.key}>
                   <button type="button" className="bl-c" role="checkbox" aria-checked={on} aria-label={`${on ? "Untick" : "Tick"} ${t.title}`} onClick={() => toggle(t.key)}>{on ? <Icon name="check" size={11} /> : null}</button>
                   <button type="button" className="bl-t" title={`Block ${t.minutes ? len(t.minutes) : "this stretch"} for this one${sub ? ` · ${sub}` : ""}`} disabled={pending} onClick={() => onHold("focus", [t])}>{t.title}</button>
                   {t.rolled && t.rolled >= 2 ? <span className="bl-old">{t.rolled} days</span> : null}
+                  <DayButton k={t.key} />
                   {canHand(t) && !handFor(hands, t) ? (
                     <HandOffMenu variant="dots" task={{ key: t.key, title: t.title, source: t.source, url: t.url, minutes: t.minutes }}
-                      extra={t.url ? <a role="menuitem" href={t.url} target="_blank" rel="noreferrer"><span>Open in {t.source ? t.source.charAt(0).toUpperCase() + t.source.slice(1) : "your list"} ↗</span></a> : null} />
+                      extra={<>{isTaskKey(t.key) ? <button type="button" role="menuitem" onClick={() => openTask(t.key, t.title)}><span>Open the task</span></button> : null}{t.url ? <a role="menuitem" href={t.url} target="_blank" rel="noreferrer"><span>Open in {t.source ? t.source.charAt(0).toUpperCase() + t.source.slice(1) : "your list"} ↗</span></a> : null}</>} />
                   ) : null}
                   <span className="bl-m">{t.minutes ? len(t.minutes) : ""}</span>
                 </div>

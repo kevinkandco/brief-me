@@ -368,3 +368,47 @@ export async function otherTime(g: Goal, minutes: number): Promise<{ start: stri
   }
   return null;
 }
+
+/** The square and name for each piece of work, or null when it isn't for a goal. */
+export async function tagsFor(list: WorkLike[], goals?: Goal[]): Promise<(GoalTagT | null)[]> {
+  return list.length ? (await goalsFor(list, goals).catch(() => list.map(() => null))).map((g) => (g ? tagOf(g) : null)) : [];
+}
+
+/** What the Focus done screen says: how long, which goal it moved, and what comes next. Null when it wasn't for a goal. */
+export async function focusDone(sessionId: string): Promise<{
+  goal: GoalTagT; min: number; sat: number; now: { key: string | null; title: string; done: boolean; step: { goalId: string; stepId: string } | null } | null;
+  next: { key: string; title: string; minutes: number } | null; keep: number;
+} | null> {
+  const [s] = await sql()<{ started_at: Date; ended_at: Date | null; working: (WorkLike & { lastGoal?: WorkLike; done?: string[] }) | null }[]>`
+    select started_at, ended_at, working from away_sessions where user_id = ${USER_ID} and id::text = ${sessionId} and mode = 'focus'`.catch(() => []);
+  if (!s?.working || !s.ended_at) return null;
+  const min = Math.round((new Date(s.ended_at).getTime() - new Date(s.started_at).getTime()) / 60_000);
+  if (min < 5) return null;
+  const g = await sessionGoal(s.working);
+  if (!g) return null;
+  const steps = weekNow(g)?.steps ?? [];
+  // What you were on when it ended, or the goal's step you checked off during it.
+  const doneStep = (s.working.done ?? []).slice().reverse().map((k) => fromStepKey(k)).find((k) => k?.goalId === g.id) ?? null;
+  const on = s.working.title ? { key: s.working.key ?? null, title: s.working.title } : s.working.lastGoal ? { key: s.working.lastGoal.key ?? null, title: s.working.lastGoal.title } : null;
+  const ref = fromStepKey(on?.key) ?? (on ? null : doneStep);
+  const step = ref ? steps.find((x) => x.id === ref.stepId) ?? null : null;
+  const now = step && ref ? { key: stepKey(g.id, step.id), title: step.title, done: !!step.done_at, step: ref }
+    : on ? { ...on, done: (s.working.done ?? []).some((d) => d === on.key || d === on.title), step: null } : null;
+  const nx = steps.find((x) => !x.done_at && x.id !== step?.id) ?? null;
+  return { goal: tagOf(g), min, sat: g.sat, now, keep: g.plan?.minutes ?? 20, next: nx ? { key: stepKey(g.id, nx.id), title: nx.title, minutes: nx.minutes } : null };
+}
+
+/** The Focus that just ended, when it went to a goal. Long enough on a small step counts it as done; the screen offers "Not finished?". */
+export async function justFocused(): Promise<string | null> {
+  const [s] = await sql()<{ id: string }[]>`
+    select id from away_sessions where user_id = ${USER_ID} and mode = 'focus' and ended_at > now() - interval '5 minutes' order by ended_at desc limit 1`.catch(() => []);
+  const d = s ? await focusDone(s.id) : null;
+  if (!s || !d) return null;
+  if (d.now?.step && !d.now.done) {
+    const g = (await listGoals()).find((x) => x.id === d.goal.id);
+    const st = g?.week?.steps.find((x) => x.id === d.now!.step!.stepId);
+    // A quiet goal is offered as ten minutes, whatever the step says.
+    if (st && d.min >= Math.min(st.minutes, 10) - 1 && d.min >= st.minutes * 0.5) await stepDone(d.goal.id, st.id).catch(() => null);
+  }
+  return s.id;
+}

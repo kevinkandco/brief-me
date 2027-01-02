@@ -1,3 +1,5 @@
+import { IDEA_RE, isIdea } from "./goalline";
+export { IDEA_RE, isIdea };
 import { sql, USER_ID } from "./db";
 import { activeGoals, goalMatcher, listGoals, type Goal } from "./goals";
 import type { IdeaRow } from "./goalline";
@@ -7,8 +9,6 @@ import type { IdeaRow } from "./goalline";
  * note line in Focus and Away, the widget, Siri, Claude. No date, no task, no alert. Brief Me guesses which goal it
  * goes with, he can change it, and it comes back when he focuses on that goal. Loose ones open from Goals.
  */
-export const IDEA_RE = /^\s*ideas?\s*[:\u2013\u2014-]\s*/i;
-export const isIdea = (s: string) => IDEA_RE.test(s) && s.replace(IDEA_RE, "").trim().length > 1;
 
 const STOP = new Set("the a an and or of to in on for with my your our at by is be it that this from as into more every new get make do up out about".split(" "));
 const words = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter((w) => w.length > 2 && !STOP.has(w)).map((w) => w.replace(/(ings?|ers?|es|s)$/, ""));
@@ -45,7 +45,8 @@ export async function keepIdea(said: string, via: string, goalId?: string | null
   const goals = await listGoals().catch(() => [] as Goal[]);
   const g = goalId === undefined ? guessGoal(text, goals) : goalId ? goals.find((x) => x.id === goalId) ?? null : null;
   const [row] = await sql()<{ id: string }[]>`
-    insert into ideas (user_id, text, goal_id, guessed, via) values (${USER_ID}, ${text}, ${g?.id ?? null}, ${goalId === undefined}, ${via.slice(0, 40)}) returning id`;
+    insert into ideas (user_id, text, goal_id, guessed, via) values (${USER_ID}, ${text}, ${g?.id ?? null}, ${goalId === undefined}, ${via.slice(0, 40)}) returning id`.catch((e) => { console.error("keep idea", e); return []; });
+  if (!row) return { ok: false, error: "Couldn't keep it. Try again." };
   return { ok: true, id: row.id, title: text, idea: true, goal: g ? { id: g.id, name: g.name } : null };
 }
 

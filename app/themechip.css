@@ -1,0 +1,22 @@
+.tc{position:relative;margin:2px 0 8px}
+.tc .tc-b{all:unset;box-sizing:border-box;display:inline-flex;align-items:center;gap:9px;max-width:100%;min-height:34px;padding:6px 12px;border-radius:9px;background:var(--mint2);font-size:13.5px;line-height:20px;font-weight:550;color:var(--ink)}
+.tc button.tc-b{cursor:pointer}
+.tc .tc-b>span{min-width:0;overflow-wrap:anywhere}
+.tc.add .tc-b{background:none;border:1px dashed var(--line2);font-weight:400;color:var(--faint)}
+.tc button.tc-b:hover{color:var(--ink);border-color:var(--mute)}
+.tc button:focus-visible,.tc-say button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.tri-pop.tc-menu{position:absolute;left:0;top:calc(100% + 6px);z-index:30;width:290px;max-width:calc(100vw - 40px);box-sizing:border-box}
+.tc-menu form{display:flex;gap:8px;align-items:center;margin:0;padding:4px 6px 6px;border-bottom:1px solid var(--line)}
+.tc-menu input{all:unset;flex:1;min-width:0;padding:7px 5px;font-size:14px;color:var(--ink)}
+.tc-menu input::placeholder{color:var(--faint)}
+.tc-menu form button{all:unset;padding:5px 11px;border-radius:7px;background:var(--green2,var(--green));color:#fff;font-size:13px;cursor:pointer}
+.tri-pop.tc-menu>button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;min-height:38px;padding:8px 11px;border-radius:8px;font-size:14px;color:var(--ink);cursor:pointer}
+.tri-pop.tc-menu>button:hover,.tri-pop.tc-menu>button:focus-visible{background:var(--mint2)}
+.tri-pop.tc-menu>button.off{color:var(--mute)}
+.tc-menu p{margin:2px 0 0;padding:7px 11px 6px;border-top:1px solid var(--line);font-size:12.5px;line-height:17px;color:var(--mute)}
+.tc-say{display:flex;align-items:center;gap:10px;margin:18px 0 0;padding-top:16px;border-top:1px solid var(--line);font-size:14px;line-height:21px;color:var(--sub)}
+.tc-say span{flex:1;min-width:0}
+.tc-say button{all:unset;box-sizing:border-box;flex:none;padding:5px 12px;border:1px solid var(--line2);border-radius:8px;font-size:13px;line-height:18px;font-weight:500;color:var(--ink);cursor:pointer}
+.tc-say button.y{color:var(--green)}
+.cal-wd.past .tc{pointer-events:none}
+@media (max-width:640px){.tc-menu input{font-size:16px}.tc-say button{padding:9px 15px}}

@@ -1,0 +1,26 @@
+.fg{position:relative;display:flex;justify-content:center}
+.guard .fg-b{all:unset;box-sizing:border-box;position:relative;display:inline-flex;align-items:center;gap:9px;max-width:100%;cursor:pointer;font:400 12px/16px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.66);margin-bottom:10px}
+.fg-b::before{content:"";position:absolute;inset:-14px -12px}
+.guard .fg-b:hover{color:#fff}
+.guard .fg-b:focus-visible{outline:2px solid #7FD6AD;outline-offset:5px;border-radius:4px}
+.fg-i{display:inline-flex}
+.tri-pop.fg-menu{position:absolute;top:calc(100% + 4px);left:50%;transform:translateX(-50%);z-index:30;width:320px;max-width:calc(100vw - 40px);max-height:46dvh;overflow:auto;box-sizing:border-box;text-align:left;background:#15191B;border-color:rgba(255,255,255,.14);animation:none}
+.guard .fg-menu>button{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:12px;width:100%;min-height:42px;padding:9px 12px;border-radius:9px;font-size:14px;line-height:19px;color:#fff;cursor:pointer}
+.guard .fg-menu>button:hover,.guard .fg-menu>button:focus-visible{background:rgba(255,255,255,.08)}
+.fg-menu>button>span{flex:1;min-width:0}
+.fg-menu small{display:block;font-size:12.5px;line-height:17px;color:rgba(255,255,255,.6)}
+.fg-menu>button>i:last-child:not(.gq){font-style:normal;color:#7FD6AD}
+.fg-menu hr{width:auto;height:1px;border:0;margin:5px 6px;background:rgba(255,255,255,.1)}
+.guard .fg-menu .fg-no{color:rgba(255,255,255,.72)}
+.fg-idea{display:flex;align-items:flex-start;gap:12px;padding:9px 12px;font-size:14px;line-height:20px;color:#fff}
+.fg-idea+.fg-idea{border-top:1px solid rgba(255,255,255,.08)}
+.fg-idea span{flex:1;min-width:0;overflow-wrap:anywhere}
+.guard .fg-idea button{all:unset;flex:none;position:relative;font-size:13px;line-height:20px;color:rgba(255,255,255,.66);cursor:pointer}
+.fg-idea button::before{content:"";position:absolute;inset:-10px -8px}
+.guard .fg-idea button:hover,.guard .fg-idea button:focus-visible{color:#fff}
+.ft-draft{text-decoration:none}
+/* Away: a goal's name under its step, always grey. Nothing here is ever behind. */
+.st-goal,.as-goal{display:flex;margin-top:2px;font-size:13px;line-height:18px;color:rgba(255,255,255,.6)}
+.lpk-gs{flex:none;display:inline-flex;width:8px}
+.lpk-ng{padding-top:14px}
+@media (max-width:640px){.guard .fg-menu>button{min-height:46px;font-size:15px}}

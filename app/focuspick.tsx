@@ -11,9 +11,14 @@ import { ClaudeInPlace } from "./claudenow";
 import { FocusContext } from "./focusctx";
 import type { ClaudeNow } from "@/lib/claudeline";
 import type { ModeReading } from "@/lib/reading";
+import { ForGoal, GoalIdeas } from "./focusgoal";
+import { GoalMark } from "./goaltag";
+import type { GoalTagT, IdeaRow } from "@/lib/goalline";
 
-export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean; /** Marked for this focus in triage (Paper Pb1U): it leads, and isn't one of your picks. */ marked?: boolean };
-export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string } | null;
+export type PickT = { key: string; title: string; why: string | null; source: string | null; url: string | null; minutes?: number | null; rank?: number | null; own?: boolean; /** Marked for this focus in triage (Paper Pb1U): it leads, and isn't one of your picks. */ marked?: boolean; /** The goal it moves (lib/goalweek tagsFor). */ goal?: GoalTagT | null };
+export type WorkingT = { title: string; key?: string | null; source?: string | null; url?: string | null; none?: boolean; own?: boolean; done?: string[]; at?: string; goalTag?: GoalTagT | null } | null;
+/** Goals in Focus: the ones to choose from, tags for tasks you typed, and what you kept for each. */
+export type FocusGoals = { all: (GoalTagT & { thisWeek: string | null; draft: string | null })[]; owns: Record<string, GoalTagT | null>; ideas: IdeaRow[] };
 
 export const Hidden = ({ p }: { p: PickT }) => (
   <>
@@ -43,9 +48,9 @@ const Check = () => (
  * today's list. No start button: whatever is showing is what you're on. "Your list" (or L) opens the whole list on
  * the left (Paper Pa1Q); the chips under the title are the set you picked for this stretch, + Add brings in more.
  */
-export function FocusTask({ picks, rest, working, owns = [], checked = null, hands = {}, block = null, cnow = null, until = null, reading = null, readAsk = 0 }: { reading?: ModeReading | null; /** Goes up each time "Read something" is asked for. */ readAsk?: number; picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null; hands?: Record<string, TaskHand>; block?: BlockT | null; cnow?: ClaudeNow | null; until?: string | null }) {
+export function FocusTask({ picks, rest, working, owns = [], checked = null, hands = {}, block = null, cnow = null, until = null, reading = null, readAsk = 0, goals = null }: { goals?: FocusGoals | null; reading?: ModeReading | null; /** Goes up each time "Read something" is asked for. */ readAsk?: number; picks: PickT[]; rest: RestT; working: WorkingT; owns?: string[]; checked?: CheckedT | null; hands?: Record<string, TaskHand>; block?: BlockT | null; cnow?: ClaudeNow | null; until?: string | null }) {
   // Tasks you typed come first and stay until you mark them done.
-  const mine: PickT[] = owns.map((t) => ({ key: `own:${t}`, title: t, why: null, source: null, url: null, own: true }));
+  const mine: PickT[] = owns.map((t) => ({ key: `own:${t}`, title: t, why: null, source: null, url: null, own: true, goal: goals?.owns[t] ?? null }));
   // A focus block with several tasks (Paper Pa1D): its tasks are what this focus is about. The ones Claude (or a person)
   // has, and the ones you've done, leave the arrows; the arrows step through what's still yours in the block.
   // Anything you type during the block joins it, under Yours, and can be handed off like the rest.
@@ -113,6 +118,13 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   const inClaude = !!(cur?.key ?? working?.key)?.startsWith("loop:") && /^claude/i.test(cur?.source ?? working?.source ?? "");
   const meta = saved ? [cur?.source ? `From ${cur.source}` : null]
     : [cur?.source ? `From ${cur.source}` : null, why ? why.charAt(0).toLowerCase() + why.slice(1) : cur?.minutes ? `${cur.minutes} min` : null];
+
+  // The goal this moves, in place of the label (goals design, screen 5). Tap it to change a wrong match.
+  const tag = (saved ? working?.goalTag : undefined) !== undefined && saved ? working!.goalTag ?? null : cur?.goal ?? null;
+  const goal = tag ? goals?.all.find((g) => g.id === tag.id) ?? null : null;
+  const forGoal = goals?.all.length && title && !working?.none && (goal || (saved && !block))
+    ? <ForGoal goal={goal} all={goals.all} work={{ key: cur?.key ?? working?.key ?? null, title }} none={label} after={!saved && total > 1 ? `${i + 1} of ${total}` : null} /> : null;
+  const ideas = goal ? goals!.ideas.filter((x) => x.goalId === goal.id) : [];
 
   const claudeRows = rows.filter((r) => r.who === "claude" && !r.done);
   const firstYours = yoursOpen[0] ?? null;
@@ -190,7 +202,7 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
   ) : null;
   return (
     <div className="ft">
-      <div className="ft-label">{label}</div>
+      {forGoal && !own ? forGoal : <div className="ft-label">{label}</div>}
       {title && !working?.none && !own ? (
         <div className="ft-row">
           {flip("l")}
@@ -210,6 +222,8 @@ export function FocusTask({ picks, rest, working, owns = [], checked = null, han
           ) : null}
           {meta.filter(Boolean).map((m, k) => <span key={k}>{m}</span>)}
           {handTask && !hand && !inClaude ? <HandOffMenu task={handTask} /> : null}
+          {ideas.length ? <GoalIdeas ideas={ideas} /> : null}
+          {goal?.draft ? <a className="fp-link ft-draft" href={goal.draft} target="_blank" rel="noreferrer"><span className="fp-u">Open the draft</span> ↗</a> : null}
           <button type="button" className="fp-link" aria-expanded={lp} onClick={() => setLp(true)}><span className="fp-u">{working?.none ? "Pick something" : "Your list"}</span></button>
         </div>
       ) : null}
@@ -235,7 +249,7 @@ export function CheckedLine({ checked }: { checked: CheckedT }) {
     <div className={`ft-checked s-${checked.state}`} role="status">
       <span className="ft-ck" aria-hidden><Check /></span>
       <span className="ft-ckt">{checked.title}</span>
-      <span>{checked.state === "pending" ? `Done. Marking it done in ${tool}…` : checked.state === "failed" ? `Done here. Couldn't update ${tool}, so I'll try again next check-in.` : `Done in ${tool}.`}</span>
+      <span>{checked.source === "goal" ? "Done." : checked.state === "pending" ? `Done. Marking it done in ${tool}…` : checked.state === "failed" ? `Done here. Couldn't update ${tool}, so I'll try again next check-in.` : `Done in ${tool}.`}</span>
       <form action={chooseWork}>
         <input type="hidden" name="op" value="undo" /><input type="hidden" name="source" value={checked.source} />
         <input type="hidden" name="id" value={checked.id ?? ""} /><input type="hidden" name="title" value={checked.title} />
@@ -282,7 +296,7 @@ export function SmallThing({ things, evening, checked = null }: { things: PickT[
             <input type="hidden" name="op" value="done" /><input type="hidden" name="key" value={t.key} /><input type="hidden" name="title" value={t.title} />
             <DoneCircle title={t.title} />
           </form>
-          <span className="st-title">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}</span>
+          <span className="st-title">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}{t.goal ? <GoalMark name={t.goal.name} className="st-goal" /> : null}</span>
           <button type="button" className="st-x" aria-label={evening ? `Not tonight: ${t.title}` : `Not now: ${t.title}`} title={evening ? "Not tonight" : "Not now"} onClick={() => setSkipped((s) => [...s, t.key])}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
           </button>

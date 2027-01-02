@@ -37,3 +37,9 @@ export const verbOf = (name: string): { now: string; past: string } | null => { 
 export const sitLine = (name: string) => { const v = verbOf(name); return v ? `sit down to ${v.now}` : `work on ${name}`; };
 
 export type { Goal, GoalPlan, GoalResult, GoalStep };
+
+/** "Idea: …" anywhere: kept with no date and no task. */
+export const IDEA_RE = /^\s*ideas?\s*[:\u2013\u2014-]\s*/i;
+export const isIdea = (s: string) => IDEA_RE.test(s) && s.replace(IDEA_RE, "").trim().length > 1;
+/** When a kept idea comes back. */
+export const ideaBack = (goal: string | null) => (goal ? `I\u2019ll bring it back when you ${sitLine(goal)}.` : "It waits on Goals.");

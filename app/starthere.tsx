@@ -6,6 +6,7 @@ import { setMode, startMarkAction } from "./actions";
 import { blockTime } from "./actions/blocks";
 import { markFresh } from "./blockmenu";
 import { Icon } from "./icons";
+import { GoalMark } from "./goaltag";
 import { PopMenu } from "./popmenu";
 import { TaskHandoff, TaskResultPanel, type HandKind } from "./taskhand";
 import { IDEAS_COOKIE, at, len, slotStarts, span, todayAt, type Slot } from "@/lib/ideatime";
@@ -110,7 +111,7 @@ function StartRow({ p, times, later, others, was, onSwap }: {
       const start = choice.start, end = start + choice.minutes * 60_000;
       return <button type="button" className="sh-go" disabled={pending} onClick={() => block(start, end)}>{pending ? "Blocking…" : `Block ${span(start, end)}`}</button>;
     }
-    if (a.type === "focus") return focusForm(a.label, <input type="hidden" name="until_iso" value={a.untilIso} />);
+    if (a.type === "focus") return focusForm(a.label, a.minutes ? <input type="hidden" name="minutes" value={a.minutes} /> : <input type="hidden" name="until_iso" value={a.untilIso} />);
     if (a.type === "block") return <button type="button" className="sh-go" disabled={pending} onClick={() => block(Date.parse(a.start), Date.parse(a.end))}>{pending ? "Blocking…" : a.label}</button>;
     if (a.type === "result") return <button type="button" className="sh-go" onClick={() => { pick(); setResult(true); }}>{a.label}</button>;
     return /^https?:/.test(a.href)
@@ -122,7 +123,7 @@ function StartRow({ p, times, later, others, was, onSwap }: {
     <div className={`sh-r k-${p.kind}`}>
       <div className="sh-body">
         <span className="sh-t"><span className="sh-tt" title={p.title}>{p.title}</span>{p.more ? <span className="sh-more">+{p.more} more</span> : null}</span>
-        <span className="sh-d" title={p.why}>{p.minutes ? `${len(p.minutes)} · ` : ""}<span className="sh-w">{p.why}</span></span>
+        <span className={`sh-d${p.goal ? " g" : ""}`} title={p.why}>{p.goal ? <>{p.minutes ? <span>{len(p.minutes)}</span> : null}<GoalMark {...p.goal} /></> : <>{p.minutes ? `${len(p.minutes)} · ` : ""}<span className="sh-w">{p.why}</span></>}</span>
         {err ? <span className="sh-err" role="alert">{err}</span> : null}
       </div>
       <div className="sh-act">
@@ -194,7 +195,7 @@ function AdjustMenu({ p, times, later, others, was, choice, onChoice, onSwap, on
     onClose();
     router.refresh();
   });
-  const canDone = /^(resume:)?(task|loop):/.test(p.key);
+  const canDone = /^(resume:)?(task|loop|goal):/.test(p.key);
   const canTime = !!p.focus && (times.now !== null || slots.length > 0);
   const canSwap = others.length > 0 || !!was;
 

@@ -88,7 +88,7 @@ export function registerTools(server: McpServer) {
           const all = await listGoals().catch(() => []);
           return {
             note: "Long-term goals. Confirmed ones rank where to focus (push first, most of all when behind; untied work drops unless someone waits). Propose missing ones with remember(goals, confirm=false) when a meeting, objective or doc shows one; never re-propose one listed here.",
-            confirmed: all.filter((x) => x.status === "confirmed" && !x.letGoAt).map((x) => ({ name: x.name, by: x.by, push: x.push, state: x.state, moving: x.moving, always_counts: x.aliases })),
+            confirmed: all.filter((x) => x.status === "confirmed" && !x.letGoAt).map((x) => ({ name: x.name, by: x.by, push: x.push, state: x.state, moving: x.moving, always_counts: x.aliases, paused: !!x.pausedAt || undefined, why: x.why ?? undefined, results: x.results.length ? x.results : undefined, plan: x.plan ?? undefined, this_week: x.week ? { week_of: x.week.start, outcome: x.week.outcome, steps: x.week.steps.map((s) => ({ title: s.title, minutes: s.minutes, done: !!s.done_at, moved: s.moves })), written_by: x.week.by } : null })),
             waiting_for_a_tap: all.filter((x) => x.status === "suggested").map((x) => x.name),
             let_go: all.filter((x) => x.letGoAt).map((x) => x.name),
           };
@@ -775,15 +775,29 @@ export function registerTools(server: McpServer) {
     {
       title: "Tie work to the user's goals",
       description:
-        "Every check-in, after reading everything: (1) state: for each confirmed goal in get_state.goals, say whether it's ahead, on_track, behind or quiet, with one plain line why, from where the hours went and what moved; (2) tie: for open items you judged, say which goal each feeds (by goal name) or null for none, with sure=false when you're guessing. The brief shows a small goal tag on each row; a ring marks guesses for the user to check. Never overwrite a tie the user set themselves.",
+        "Every check-in, after reading everything: (1) state: for each confirmed goal in get_state.goals, say whether it's ahead, on_track, behind or quiet, with one plain line why, from where the hours went and what moved; (2) tie: for open items you judged, say which goal each feeds (by goal name) or null for none, with sure=false when you're guessing. The brief shows a small goal tag on each row; a ring marks guesses for the user to check. Never overwrite a tie the user set themselves. (3) weeks: on the first run of a week, this week's outcome and next steps for goals that have none.",
       inputSchema: {
         states: z.array(z.object({ name: z.string(), state: z.enum(["ahead", "on_track", "behind", "quiet"]), line: z.string().max(160).describe("\"Planned 18h, got 11. Behind for the third week.\"") })).max(12).optional(),
         ties: z.array(z.object({ loop_id: z.string().uuid(), goal: z.string().nullable(), sure: z.boolean().default(true) })).max(80).optional(),
+        weeks: z.array(z.object({
+          name: z.string().describe("The goal, by name from get_state.goals"),
+          outcome: z.string().max(120).describe("What this week gets to, in plain words: \"ten chapter ideas, cut to five\""),
+          steps: z.array(z.object({ title: z.string().max(120), minutes: z.number().int().min(5).max(120) })).min(1).max(4).describe("The next two or so steps, smallest first, each startable without deciding anything"),
+        })).max(8).optional().describe("This week's outcome and steps for a goal that has none yet (this_week null or from an earlier week). Never replaces what the user wrote."),
       },
     },
-    async ({ states, ties }) => {
+    async ({ states, ties, weeks }) => {
       const g = await import("./goals");
-      return json({ states: states?.length ? await g.setGoalStates(states) : 0, tied: ties?.length ? await g.tieLoops(ties) : 0 });
+      let weeksSet = 0;
+      if (weeks?.length) {
+        const { setWeek } = await import("./goalweek");
+        const all = await g.listGoals();
+        for (const w of weeks) {
+          const hit = g.activeGoals(all).find((x) => x.name.toLowerCase() === w.name.toLowerCase());
+          if (hit && await setWeek(hit.id, { outcome: w.outcome, steps: w.steps }, "me").catch(() => null)) weeksSet++;
+        }
+      }
+      return json({ weeks: weeksSet, states: states?.length ? await g.setGoalStates(states) : 0, tied: ties?.length ? await g.tieLoops(ties) : 0 });
     }
   );
 
@@ -827,7 +841,7 @@ export function registerTools(server: McpServer) {
     {
       title: "Remember something for the user",
       description:
-        "When the user tells you something to remember or do later ('remind me to…', 'I need to…', 'don't let me forget…'), save it here. Brief Me reads around it on the next check-in (what it really needs, prep, knock-on effects), files it in their task tool if they use one, and brings it back at the right moment with a reason. Don't ask them for a due date or a project.",
+        "When the user tells you something to remember or do later ('remind me to…', 'I need to…', 'don't let me forget…'), save it here. Brief Me reads around it on the next check-in (what it really needs, prep, knock-on effects), files it in their task tool if they use one, and brings it back at the right moment with a reason. Don't ask them for a due date or a project. If it's an idea rather than something to do (they start with 'Idea:' or say it's an idea), pass it as 'Idea: …': it's kept with the goal it fits, with no date, no task and no alert, and comes back when they sit down to that goal.",
       inputSchema: { text: z.string().min(2).describe("Their words"), when: z.string().optional().describe("Only if they said when, in their words or ISO") },
     },
     async ({ text, when }) => json(await capture(text, "claude", when ?? null))

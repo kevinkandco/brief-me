@@ -14,7 +14,7 @@ const clock = (d: Date | string | number) => new Date(d).toLocaleTimeString("en-
 export async function saveNote(text: string, via: string, at: string | null, line: string | null) {
   const v = ["focus", "away", "offline", "vacation"].includes(via) ? via : "focus";
   const r = await capture(text, v, at);
-  if (!r.ok) return r;
+  if (!r.ok || "idea" in r) return r;
   if (line) await setNoteWhen(r.id, at, line);
   return r;
 }

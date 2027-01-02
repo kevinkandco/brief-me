@@ -14,6 +14,7 @@ import { EventFromQuery, type PanelEvent } from "../eventpanel";
 import { evKey } from "@/lib/evkey";
 import { BlockFromQuery, type BlockShared } from "../blockpanel";
 import { panelBlocks } from "@/lib/blockpanel";
+import { ThemeChip, ThemeSuggest } from "../themechip";
 import type { ListTask } from "../blockmenu";
 
 export const dynamic = "force-dynamic";
@@ -90,6 +91,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   if (week && wk) {
     const sunday = wk.days[6].ymd;
     const title = `${dateLabel(wk.monday, { month: "short", day: "numeric" })} – ${dateLabel(sunday, wk.monday.slice(5, 7) === sunday.slice(5, 7) ? { day: "numeric" } : { month: "short", day: "numeric" })}`;
+    // Theme days (goals design, screen 11): an all-day "Theme: …" on your own calendar says what a day is for.
+    const themesLib = await import("@/lib/themes");
+    const goals = await (await import("@/lib/goals")).listGoals().catch(() => []);
+    const { goalTags } = await import("@/lib/goalweek");
+    const themes = await themesLib.themesBetween(wk.monday, sunday).catch(() => new Map());
+    const [gtags, writers, suggest] = await Promise.all([
+      goals.length ? goalTags().catch(() => []) : [], import("@/lib/blocks").then((m) => m.calendarWriters()).catch(() => []),
+      themesLib.themeIdea(wk.monday, themes).catch(() => null),
+    ]);
     const total = wk.days.reduce((a, d) => a + d.meetings.length, 0);
     const wrow = (d: WeekDay) => [
       ...d.meetings.map((m) => {
@@ -133,19 +143,24 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
         {wk.days.map((d) => {
           const rows = wrow(d);
           const weekend = [5, 6].includes(wk.days.indexOf(d));
-          if (weekend && !rows.length) return null;
+          const theme = themes.get(d.ymd) ?? null;
+          const canTheme = writers.length > 0 && d.ymd >= todayYmd;
+          if (weekend && !rows.length && !theme && !canTheme) return null;
           return (
             <section key={d.ymd} className={`lg cal-wd${d.ymd === todayYmd ? " is-today" : ""}${d.ymd < todayYmd ? " past" : ""}`}>
               <div className="lg-h">
                 <Link href={q(d.ymd, false)}>{d.ymd === todayYmd ? "Today · " : ""}{dateLabel(d.ymd, { weekday: "short", month: "short", day: "numeric" })}</Link>
                 <span>{[d.meetings.length ? plural(d.meetings.length, "event") : "Nothing on", d.ymd >= todayYmd && d.openMin >= 30 && !weekend ? `${dur(0, d.openMin * 60_000)} open` : null].filter(Boolean).join(" · ")}</span>
               </div>
+              <ThemeChip day={d.ymd} label={dateLabel(d.ymd, { weekday: "long" })} theme={theme ? { name: theme.name, recurring: theme.recurring } : null}
+                tone={gtags.find((g) => g.id === themesLib.goalOfTheme(theme, goals)?.id)?.tone ?? null} goals={gtags.map(({ id, name, tone }) => ({ id, name, tone }))} canWrite={canTheme} />
               {rows.length ? <ul className="lg-list">{rows}</ul> : null}
             </section>
           );
         })}
         <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
         <Suspense fallback={null}><EventFromQuery events={wk.days.flatMap((d) => d.meetings.map(toPanel))} preps={mp} /></Suspense>
+        {suggest ? <ThemeSuggest idea={suggest} /> : null}
         <p className="lp-foot">Pick a day to see its open stretches and block time.</p>
       </main>
     );

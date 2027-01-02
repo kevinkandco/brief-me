@@ -29,6 +29,8 @@ import { callAfter, focusPicks, todayRest, getWorking, smallThings, suggestSmall
 import { runningDispatches } from "@/lib/firewall";
 import { ClaudeInPlace } from "./claudenow";
 import { clock, loadToday, partOfDay, plural } from "@/lib/today";
+import { GoalMark } from "./goaltag";
+import { cap, isEvenings, num } from "@/lib/goalline";
 
 const dur = (s: number, e: number) => { const m = Math.round((e - s) / 60_000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
 import { sql, USER_ID } from "@/lib/db";
@@ -124,14 +126,38 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     const quick = small.filter(free);
     if (isAway) restAll.rest = restAll.rest.filter(free);
     const rest = { ...restAll, rest: restAll.rest.filter((p) => !done.has(p.key) && !done.has(p.title) && mine(p)) };
+    // Goals (goals design, screens 5 and 7): a goal's next step sits with the rest of today, and every task shows the goal it moves.
+    const gw = await import("@/lib/goalweek");
+    const { listGoals } = await import("@/lib/goals");
+    const allGoals = m === "vacation" ? [] : await listGoals().catch(() => []);
     const hour = Number(new Date().toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: "America/Los_Angeles" }));
+    const nightNow = hour >= 17 || hour < 6;
+    const stepPicks = m === "focus" || (isAway && !nightNow) ? (await gw.nextSteps().catch(() => []))
+      .filter((s) => !isEvenings(s.goal.name) && !done.has(s.key) && !picks.some((p) => p.key === s.key) && (m === "focus" || s.minutes <= 15))
+      .map((s) => ({ key: s.key, title: s.step.title, why: null as string | null, source: null as string | null, url: null as string | null, minutes: s.minutes as number | null })) : [];
+    if (m === "focus") rest.rest = [...stepPicks, ...rest.rest];
+    else quick.unshift(...stepPicks.slice(0, 1));
+    const tagged = async <T extends { key: string; title: string }>(list: T[]) => { const t = await gw.tagsFor(list, allGoals); return list.map((p, i) => ({ ...p, goal: t[i] ?? null })); };
+    const blockTasks = setOnly.length + marks.list.length > 1 ? blockPicks : picks.slice(0, marks.list.length + 3);
+    const [gPicks, gRest, gQuick, gBlock, gOwns, [gNow]] = await Promise.all([tagged(picks), tagged(rest.rest), tagged(quick), tagged(blockTasks), tagged((working?.owns ?? []).map((t) => ({ key: `own:${t}`, title: t }))),
+      working?.title ? gw.tagsFor([working], allGoals) : Promise.resolve([null])]);
+    const ideasFor = m === "focus" ? await (await import("@/lib/ideas")).listIdeas().catch(() => []) : [];
+    const focusGoals = m === "focus" && allGoals.length ? {
+      all: (await gw.goalTags().catch(() => [])).map((g) => ({ ...g, draft: allGoals.find((x) => x.id === g.id)?.draft?.url ?? null })),
+      owns: Object.fromEntries(gOwns.map((o) => [o.title, o.goal])), ideas: ideasFor,
+    } : null;
+    const evenings = isAway && nightNow && allGoals.some((g) => g.status === "confirmed" && !g.pausedAt && isEvenings(g.name)) ? await gw.eveningsFree().catch(() => null) : null;
+    // A goal's step you just checked off: same line and Undo as any other task.
+    const lastKey = working?.done?.at(-1);
+    const stepHit = !checked && lastKey?.startsWith("goal:") ? await gw.stepByKey(lastKey).catch(() => null) : null;
+    const checkedNow = stepHit?.step.done_at ? { title: stepHit.step.title, source: "goal", id: lastKey!, at: stepHit.step.done_at, state: "local" as const } : checked;
     // End focus ▾ (Pa1E E): what "Claude keeps going" would mean right now.
     const keep = m === "focus" ? await (await import("@/lib/leave")).keepGoingOffer(working).catch(() => null) : null;
     return (
       <Guard worth={catchUpWorth(away) || batch.done + batch.needs > 0 || cnow.needs.some((x) => x.kind !== "ready")} reading={reading} keep={keep} place={m === "focus" && working?.title && !working.none ? working.title : null} mode={away.session.mode} startedAt={new Date(away.session.started_at).toISOString()} until={until ? new Date(until).toISOString() : null}
         untilLabel={untilLabel} watched={away.watched} interrupts={away.interrupts} held={away.held}
-        picks={picks} working={working?.title || working?.none ? working : null} small={smallOn ? quick : []} quick={quick} evening={hour >= 17 || hour < 6}
-        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={rest} block={setOnly.length + marks.list.length > 1 || (marks.list.length && picks.length > 1) ? { tasks: setOnly.length + marks.list.length > 1 ? blockPicks : picks.slice(0, marks.list.length + 3), done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checked} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
+        picks={gPicks} working={working?.title || working?.none ? { ...working, goalTag: gNow } : null} small={smallOn ? gQuick : []} quick={gQuick} evening={nightNow} goals={focusGoals} evenings={evenings ? `${cap(num(evenings.free))} ${evenings.free === 1 ? "evening" : "evenings"} free this week.` : null}
+        claudeOn={running.length} claudeDone={batch.done} claudeStuck={batch.needs} cnow={cnow} music={music} meetings={coming.meetings} prepNext={m === "focus" ? coming.prepNext : null} rest={{ ...rest, rest: gRest }} block={setOnly.length + marks.list.length > 1 || (marks.list.length && picks.length > 1) ? { tasks: gBlock, done: [...done], id: blockNow?.id ?? null } : null} owns={working?.owns ?? []} checked={checkedNow} hands={hands} prep={call ? Math.round((call.start.getTime() - new Date(until!).getTime()) / 60000) : null}
         peek={{
           since: new Date(away.session.started_at).toISOString(),
           needs: away.needs.map(row), other: [...away.fyis, ...away.updated.filter((u) => u.status === "open" && u.kind !== "they_owe")].map(row),
@@ -215,6 +241,15 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
         ? { eyebrow: focusRank(top.context) !== null ? "Where to focus" : top.urgency === "now" ? "Needs you now" : "Next up", title: top.title, detail: (top.context?.focus?.why ?? top.why ?? "").split(/(?<=[.!?])\s/)[0] || `${plural(n, "thing")} in Needs you.`, href: `/triage?item=${top.id}`, cta: "Open it" }
         : null;
 
+  // Goals on home (goals design, screen 3): each row of today names the goal it moves, and a theme gives its goal first pick.
+  const gw = await import("@/lib/goalweek");
+  const goals = await (await import("@/lib/goals")).listGoals().catch(() => []);
+  const themes = await import("@/lib/themes");
+  const theme = await themes.themeToday().catch(() => null);
+  const themeGoal = themes.goalOfTheme(theme, goals);
+  const restTags = goals.length ? await gw.tagsFor(rest.map((r) => (r.kind === "block" ? { key: r.held.tasks[0]?.key ?? null, title: r.held.tasks[0]?.title ?? r.held.title ?? "" } : { key: null, title: r.kind === "meeting" ? [r.title, ...r.people].join(" ") : "" })), goals).catch(() => []) : [];
+  const themeLine = theme && !back ? ` ${new Date(now).toLocaleDateString("en-US", { weekday: "long", timeZone: "America/Los_Angeles" })} is for ${themeGoal && themeGoal.name.toLowerCase() === theme.name.toLowerCase() ? theme.name : theme.name.charAt(0).toLowerCase() + theme.name.slice(1)}.` : "";
+
   const homeClaude = await (await import("@/lib/claudenow")).claudeNow().catch(() => null);
 
   // Ideas for right now (Paper Pa1I, Pa2E): two or three, each with why and one button. Replaces the single card.
@@ -244,6 +279,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
     more: listTasks.filter((t) => t.key.startsWith("task:") || t.key.startsWith("loop:")).map((t) => ({ ...t, why: null })),
     held: rest.flatMap((r) => (r.kind === "block" ? r.held.tasks.map((t) => t.key) : [])),
     marked: markedIn,
+    themeGoal: themeGoal?.id ?? null,
     notes: dueNotes,
     now, freeUntil: freeEnd, nextMeeting: meet, preps: todayPreps, claude: homeClaude, picks: startPicks, focusUntil: fdef.until,
     // The brief already has its Listen pill under the greeting, so it isn't a starting point too.
@@ -267,7 +303,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
       <div className="calmhome">
         <span className="live" />
         <h1>Good {partOfDay()}, {name}</h1>
-        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}</p>
+        <p className="sub">{back ? `Welcome back. ${receiptLead(away, n - newNeeds)}` : timebox ? `You're in your ${timebox.title} block until ${fmtTime(timebox.end)}.` : n ? `${plural(n, "thing needs", "things need")} you. Everything else is handled.` : "You're caught up. I'll hold anything that can wait."}{themeLine}</p>
         {brief ? (
           <div className="h2-meta">
             <Link className={`h2-listen${fresh ? " new" : ""}`} href="/brief"><span className="pl"><Icon name="play" size={11} /></span>{briefName}{listen ? <span className="m"> · {listen}</span> : null}</Link>
@@ -311,7 +347,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
               {rest.map((r, i) => <Fragment key={`f-${r.kind}-${r.start}`}>{laterNotes.filter((x) => x.when!.getTime() <= r.start && (i === 0 || x.when!.getTime() > rest[i - 1].start)).map((x) => <NoteRow key={x.id} n={x} />)}{r.kind === "block" ? (
                 <HeldRow key={`block-${r.held.id}`} time={listTime(r.start)} canWrite={!!day?.canWrite} tasks={listTasks} from={listFrom}
                   roomEnd={rest.slice(i + 1).find((x) => x.kind !== "suggest" && !(x.kind === "meeting" && x.free))?.start ?? r.end}
-                  on={false} marked={r === nextFocusRow ? rowMarks.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes })) : undefined} picks={fprefs.order === "after" ? "after" : "first"} h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
+                  goal={restTags[i] ?? null} on={false} marked={r === nextFocusRow ? rowMarks.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes })) : undefined} picks={fprefs.order === "after" ? "after" : "first"} h={{ id: r.held.id, mode: r.held.mode, start: r.start, end: r.end, title: r.held.title, tasks: r.held.tasks.map((t) => ({ key: t.key, title: t.title, minutes: t.minutes })) }} />
               ) : (
                 <li key={`${r.kind}-${r.start}`} className={`h2-r k-${r.kind}${r.kind === "suggest" ? ` m-${r.s.mode}-s` : ""}${r.kind === "meeting" && r.free ? " is-free" : ""}`} data-ev={r.kind === "meeting" ? evKey(r) : undefined}>
                   <span className="tm">{listTime(r.start)}</span>
@@ -321,6 +357,7 @@ export default async function Calm({ searchParams }: { searchParams: Promise<{ i
                   ) : (
                     <span className="tx"><b>{r.s.title}</b>{rest.slice(0, i).some((x) => x.kind === "suggest" && x.s.detail === r.s.detail) ? null : <span className="n"> · {r.s.detail}</span>}</span>
                   )}
+                  {restTags[i] && r.kind === "meeting" ? <GoalMark {...restTags[i]} className="h2-goal" /> : null}
                   {r.kind === "suggest" ? <span className="dur sg-dur">{dur(r.start, r.end)}</span> : null}
                   {r.kind === "suggest" ? <BlockMenu compact slot={{ start: r.start, end: r.end, mode: r.s.mode, options: r.s.options }} tasks={r.s.mode === "focus" ? listTasks : []} from={listFrom} canWrite={!!day?.canWrite} hands={hands} /> : <span className="dur">{dur(r.start, r.end)}</span>}
                   {r.kind === "suggest" ? <span className="h2-sp" aria-hidden /> : null}

@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { chooseWork, pickSet } from "./actions";
 import "./nextfocus.css";
 import { HandLink, claudeState, type BlockRow } from "./focusblock";
 import type { PickT } from "./focuspick";
+import { GoalSquare } from "./goaltag";
 import type { TaskHand } from "@/lib/taskhand";
 import type { ClaudeNow } from "@/lib/claudeline";
 import { ReadBack, ReadRows, hasReading, useReadNav } from "./readpeek";
@@ -144,6 +145,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
   const handed = new Set(claude.map((h) => (h.title ?? "").trim().toLowerCase()));
   const inSet = new Set(rows.flatMap((r) => [r.task.key, r.task.title.toLowerCase()]));
   const restRows = list.filter((p) => !inSet.has(p.key) && !inSet.has(p.title.toLowerCase()) && !handed.has(p.title.trim().toLowerCase()));
+  const goalRows = restRows.filter((p) => p.goal);
   const show = (f: Filter) => filter === "all" || filter === f;
   const mine = rows.filter((r) => r.who !== "claude" || r.done);
   // Finished things, yours and Claude's, leave their groups and fold into one Done line at the bottom (round 4).
@@ -183,7 +185,7 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
                 const now = r.task.key === curKey;
                 return (
                   <div key={r.task.key} className={`lpk-r${now ? " now" : ""}`}>
-                    <i className={`lpk-d${now ? " full" : " set"}`} aria-hidden />
+                    {r.task.goal ? <span className="lpk-gs" title={r.task.goal.name}><GoalSquare tone={now ? "now" : r.task.goal.tone} /></span> : <i className={`lpk-d${now ? " full" : " set"}`} aria-hidden />}
                     <span className="lpk-t">{r.task.title}</span>
                     <small>{now ? "now" : r.who === "person" ? r.hand?.line.split(" · ")[0] : r.task.minutes ? mins(r.task.minutes) : ""}</small>
                   </div>
@@ -206,16 +208,19 @@ export function ListPeek({ open, setOpen, rows, list, more, source, hands, cnow,
           {show("yours") && restRows.length ? (
             <div className="lpk-g">
               <div className="lpk-h">{rows.length > 1 ? "Rest of today" : "Today"} · {restRows.length + more}</div>
-              {restRows.map((p) => (
+              {[...goalRows, ...restRows.filter((p) => !p.goal)].map((p, n) => (
+                <Fragment key={p.key}>
+                {goalRows.length && n === goalRows.length ? <div className="lpk-h lpk-ng">Not for a goal</div> : null}
                 // The whole row adds the task, and so does the + Add pill (it used to be a label, so clicks on it did nothing).
-                <form key={p.key} action={pickSet} className="lpk-r add" title={`Add ${p.title} to what you're working on`}
+                <form action={pickSet} className="lpk-r add" title={`Add ${p.title} to what you're working on`}
                   onClick={(e) => { if (!(e.target as HTMLElement).closest("button")) e.currentTarget.requestSubmit(); }}>
                   <TaskFields t={p} block={block} op="add" />
-                  <i className="lpk-d" aria-hidden />
+                  {p.goal ? <span className="lpk-gs" title={p.goal.name}><GoalSquare tone={p.goal.tone} /></span> : <i className="lpk-d" aria-hidden />}
                   <button type="submit" className="lpk-t lpk-b">{p.title}</button>
                   <small className="lpk-m">{p.minutes ? mins(p.minutes) : ""}</small>
                   <button type="submit" className="lpk-add" aria-label={`Add ${p.title}`} tabIndex={-1}>+ Add</button>
                 </form>
+                </Fragment>
               ))}
               {more ? <p className="lpk-more">{more} more{source ? ` in ${source.charAt(0).toUpperCase()}${source.slice(1)}` : ""}</p> : null}
             </div>

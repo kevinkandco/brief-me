@@ -77,3 +77,4 @@
 .ent.goal.behind{color:var(--hi)}
 .ent.goal.behind i{background:var(--hi)}
 .ent.goal.guess{box-shadow:inset 0 0 0 1px var(--green)}
+.gl-line{display:flex;align-items:center;gap:10px;margin:0;padding:7px 0;font-size:14px}.gl-line a{color:var(--ink);text-decoration:none}.gl-line a:hover{text-decoration:underline;text-underline-offset:3px}

@@ -90,10 +90,21 @@ type Snap = { day: string; source: string; plan: Plan };
 
 /** The last snapshot per task tool per day in the week. */
 async function weekPlans(from: Date, to: Date): Promise<Snap[]> {
-  return sql()<Snap[]>`
+  const snaps = await sql()<Snap[]>`
     select distinct on (source, day) to_char(day, 'YYYY-MM-DD') as day, source, plan from plan_snapshots
     where user_id = ${USER_ID} and day >= ${ymdOf(from)}::date and day < ${ymdOf(to)}::date
     order by source, day, created_at desc`.catch(() => []);
+  // Tasks Brief Me keeps itself (lib/tasks.ts), on the day they were planned for or finished.
+  const own = await sql()<{ day: string; id: string; title: string; done: boolean; minutes: number | null; spent: number; area: string | null; goal: string | null; url: string | null; origin: string | null }[]>`
+    select to_char(coalesce((done_at at time zone 'America/Los_Angeles')::date, day), 'YYYY-MM-DD') as day, id, title, status = 'done' as done, minutes, spent, area, goal, url, origin from tasks
+    where user_id = ${USER_ID} and status in ('open', 'done') and coalesce((done_at at time zone 'America/Los_Angeles')::date, day) >= ${ymdOf(from)}::date
+      and coalesce((done_at at time zone 'America/Los_Angeles')::date, day) < ${ymdOf(to)}::date`.catch(() => []);
+  const ids = new Set(own.map((t) => t.id));
+  const days = [...new Set(own.map((t) => t.day))];
+  return [
+    ...snaps.map((s) => ({ ...s, plan: { ...s.plan, tasks: (s.plan?.tasks ?? []).filter((t) => !ids.has(t.id ?? t.title)) } })),
+    ...days.map((day) => ({ day, source: "briefme", plan: { tasks: own.filter((t) => t.day === day).map((t) => ({ id: t.id, title: t.title, done: t.done, minutes_planned: t.minutes, minutes_spent: t.spent, project: t.area, objective: t.goal, url: t.url })) } as Plan })),
+  ];
 }
 
 const taskLike = (t: PlanTask) => ({ title: t.title, context: { project: t.project ?? undefined, task: { title: t.title, project: t.project ?? undefined, objective: t.objective ?? undefined } } });

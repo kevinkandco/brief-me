@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { TaskNewsLines } from "../spread";
 import { VOICE_EAGERLY } from "@/lib/audio";
 import { Nav } from "../nav";
 import { Player, type Mark } from "../player";
@@ -293,6 +294,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const keptN = (fyiData?.kept ?? 0) || keptEmails;
   const fyiLabel = keptN ? `${plural(keptN, "email")} kept out` : fyiData?.archived ? `${plural(fyiData.archived, "email")} moved out of your inbox` : wrapped.length ? `${plural(wrapped.length, "thing")} wrapped up without you` : "Handled quietly";
 
+  const taskNewsNow = await import("@/lib/tasks").then((m) => m.taskNews()).catch(() => ({ moved: null, stuck: null, spread: null }));
   return (
     <main className="shell brief-page">
       <Nav on="today" profile={profile} score={t.score} crumb={[{ label: "Brief" }]} />
@@ -328,6 +330,7 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
           </details>
         ) : null}
       </header>
+      <TaskNewsLines news={taskNewsNow} />
 
       {catching && caught.length ? (
         <section className="lb needs cu" id="ch-catchup">

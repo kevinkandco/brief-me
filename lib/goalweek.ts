@@ -256,6 +256,10 @@ export async function goalsFor(list: WorkLike[], goals?: Goal[]): Promise<(Goal 
     const { todaysPlans } = await import("./firewall");
     for (const p of await todaysPlans().catch(() => [])) for (const t of p.plan.tasks ?? []) tasks.set(`task:${t.id ?? t.title}`, { project: t.project ?? undefined, objective: t.objective ?? undefined });
   }
+  // The goal he set on the task itself (its panel in Brief Me).
+  const taskIds = list.map((w) => (w.key?.startsWith("task:") ? w.key.slice(5) : "")).filter(Boolean);
+  const own = new Map<string, string>(taskIds.length ? (await sql()<{ id: string; goal: string }[]>`
+    select id, goal from tasks where user_id = ${USER_ID} and goal is not null and id = any(${taskIds})`.catch(() => [])).map((r) => [`task:${r.id}`, r.goal.trim().toLowerCase()]) : []);
   return list.map((w) => {
     if (w.goal !== undefined) return w.goal ? live.find((g) => g.id === w.goal) ?? null : null;
     const k = fromStepKey(w.key);
@@ -263,6 +267,9 @@ export async function goalsFor(list: WorkLike[], goals?: Goal[]): Promise<(Goal 
     const tk = w.key || w.title;
     const told = live.find((g) => g.tasks.includes(tk));
     if (told) return told;
+    const set = own.get(w.key ?? "");
+    const mine = set ? live.find((g) => g.name.trim().toLowerCase() === set) : null;
+    if (mine) return mine;
     const l = loops.find((x) => w.key === `loop:${x.id}`);
     const t = tasks.get(w.key ?? "");
     const m = l ? match(l as never) : match({ title: w.title, context: { task: { title: w.title, project: w.project ?? t?.project, objective: t?.objective } } });

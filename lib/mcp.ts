@@ -60,6 +60,8 @@ export function registerTools(server: McpServer) {
       return json({
         timebox: timebox ? { ...timebox, rule: "Kevin is in a planned block: interrupt only if it's critical (a real person blocked AND money, legal or a customer at risk, or a meeting within the hour changed). Hold everything else for the next brief." } : null,
         plans: plans.map((p) => ({ source: p.source, at: p.created_at, plan: p.plan })),
+        // The user's own task list (lib/tasklist.ts), when they keep one: what it is, and what to write there.
+        task_list: await (await import("./tasklist")).listForCheckin().catch(() => null),
         task_tool_writes: await (async () => {
           const pending = [
             ...await (await import("./taskdone")).pendingWrites().catch(() => []),
@@ -820,6 +822,44 @@ export function registerTools(server: McpServer) {
     async ({ source, id, title, action, dispatch_id, ok, error }) => action === "attach"
       ? json(dispatch_id ? await (await import("./taskhand")).attachWritten(dispatch_id, ok, error ?? null) : { ok: false, error: "dispatch_id is required for attach" })
       : json(await (await import("./taskdone")).taskWritten(source, id ?? null, title ?? null, action, ok, error ?? null))
+  );
+
+  server.registerTool(
+    "task_list",
+    {
+      title: "The user's own task list",
+      description:
+        "The user's tasks live in Brief Me, mirrored to the list in get_state.task_list (often a Notion database). Use add when the user asks for a task or a captured thing should become one: it shows in Brief Me at once and reaches the list by itself. Use change to move one to another day, set its minutes, notes or steps, finish it or let it go, by the id from get_state plans or find. Use find to look tasks up by words. During a check-in, when get_state.task_list.in_step is false: make each of its writes in the list (create the page when page_id is null, with exactly the given properties), report them in written, then read pages edited since read_since and pass them in rows with read_to.",
+      inputSchema: {
+        add: z.array(z.object({ title: z.string().min(1).max(300), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("The day to do it, Pacific. Leave out for no day yet."), minutes: z.number().int().min(5).max(600).nullable().optional(), repeats: z.string().nullable().optional().describe("In plain words: every Wednesday"), area: z.string().nullable().optional(), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional().describe("Only a real deadline"), notes: z.string().nullable().optional(), url: z.string().nullable().optional(), goal: z.string().nullable().optional() })).max(40).optional(),
+        change: z.array(z.object({ id: z.string(), title: z.string().optional(), day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), minutes: z.number().int().min(5).max(600).nullable().optional(), repeats: z.string().nullable().optional(), area: z.string().nullable().optional(), due: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), notes: z.string().nullable().optional(), status: z.enum(["open", "done", "gone"]).optional().describe("gone = let it go. Only when the user said so.") })).max(40).optional(),
+        find: z.string().optional(),
+        written: z.array(z.object({ id: z.string(), ok: z.boolean(), page_id: z.string().nullable().optional(), page_url: z.string().nullable().optional(), updated_at: z.string().nullable().optional().describe("As given in the write"), error: z.string().nullable().optional() })).max(200).optional(),
+        rows: z.array(z.object({ id: z.string().nullable().optional().describe("The page's Brief Me ID"), page_id: z.string(), page_url: z.string().nullable().optional(), title: z.string(), status: z.string().nullable().optional(), day: z.string().nullable().optional(), due: z.string().nullable().optional(), minutes: z.number().nullable().optional(), repeats: z.string().nullable().optional(), area: z.string().nullable().optional(), goal: z.string().nullable().optional(), notes: z.string().nullable().optional(), steps: z.string().nullable().optional(), people: z.string().nullable().optional(), url: z.string().nullable().optional() })).max(200).optional(),
+        read_to: z.string().optional().describe("ISO time the list was read up to"),
+      },
+    },
+    async (i) => {
+      const tk = await import("./tasks"), tl = await import("./tasklist");
+      const added = [];
+      for (const a of i.add ?? []) { const { task } = await tk.addTask(a); added.push({ id: task.id, title: task.title, day: task.day }); }
+      let changed = 0;
+      for (const { id, status, ...p } of i.change ?? []) {
+        const [t] = await tk.adopt([id]);
+        if (!t) continue;
+        if (Object.keys(p).length) await tk.change([{ id, patch: p }], "you");
+        if (status === "done" || (status === "open" && t.status === "done")) {
+          const td = await import("./taskdone");
+          if (status === "done") await td.markDone(`task:${id}`, t.title); else await td.undoDone(t.origin ?? "", id, t.title);
+        } else if (status && status !== t.status) await tk.change([{ id, patch: { status } }], "you");
+        changed++;
+      }
+      for (const w of i.written ?? []) await tl.written(w.id, w);
+      const took = i.rows?.length ? await tl.takeRows(i.rows) : null;
+      if (i.read_to) await tl.pulledTo(i.read_to);
+      if (added.length || changed) tl.pushSoon();
+      return json({ ok: true, added, changed, written: i.written?.length ?? 0, took, found: i.find ? await tk.searchTasks(i.find, 20) : undefined });
+    }
   );
 
   server.registerTool(

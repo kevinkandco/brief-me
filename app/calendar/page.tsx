@@ -14,8 +14,13 @@ import { EventFromQuery, type PanelEvent } from "../eventpanel";
 import { evKey } from "@/lib/evkey";
 import { BlockFromQuery, type BlockShared } from "../blockpanel";
 import { panelBlocks } from "@/lib/blockpanel";
-import { ThemeChip, ThemeSuggest } from "../themechip";
+import { ThemeSuggest } from "../themechip";
 import type { ListTask } from "../blockmenu";
+import { Ask } from "../ask";
+import { DayTasks, WeekBoard, type BoardDay, type BoardTask } from "../weekboard";
+import { noDay, tasksBetween } from "@/lib/tasks";
+import { todaysPlans } from "@/lib/firewall";
+import { isWeekend } from "@/lib/tasktext";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +28,19 @@ const TZ = "America/Los_Angeles";
 const hour = (ms: number) => Number(new Date(ms).toLocaleString("en-US", { hour: "numeric", hourCycle: "h23", timeZone: TZ }));
 const dur = (s: number, e: number) => { const m = Math.round((e - s) / 60_000); return m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`; };
 const time = (ms: number) => clock(ms);
+
+const DEFAULT_MIN = 30;
+/** Each day's tasks: your own list, and for today whatever your task tool has on today too. */
+async function tasksFor(from: string, to: string, today: string): Promise<(ymd: string) => BoardTask[]> {
+  const [mine, plans] = await Promise.all([tasksBetween(from, to), from <= today && today <= to ? todaysPlans().catch(() => []) : []]);
+  const by = new Map<string, BoardTask[]>();
+  for (const t of mine) if (t.day && t.day !== today) by.set(t.day, [...(by.get(t.day) ?? []), { id: t.id, title: t.title, minutes: t.minutes, done: t.status === "done" }]);
+  const seen = new Set<string>();
+  by.set(today, plans.flatMap((p) => (p.plan.tasks ?? []).map((x) => ({ id: x.id ?? x.title, title: x.title, minutes: x.minutes_planned ?? null, done: !!x.done }))).filter((x) => !seen.has(x.id) && !!seen.add(x.id)));
+  return (ymd) => by.get(ymd) ?? [];
+}
+const load = (l: BoardTask[]) => l.filter((t) => !t.done).reduce((s, t) => s + (t.minutes ?? DEFAULT_MIN), 0);
+const hoursOpen = (m: number) => { const h = Math.round(m / 30) / 2; return h < 1 ? `${Math.round(m / 5) * 5} minutes` : `${h % 1 ? h.toFixed(1) : h} ${h === 1 ? "hour" : "hours"}`; };
 
 /**
  * Calendar (Paper D, Dec 10): today as one list in the same rows as Needs you. Meetings show whether prep is
@@ -100,69 +118,38 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       goals.length ? goalTags().catch(() => []) : [], import("@/lib/blocks").then((m) => m.calendarWriters()).catch(() => []),
       themesLib.themeIdea(wk.monday, themes).catch(() => null),
     ]);
-    const total = wk.days.reduce((a, d) => a + d.meetings.length, 0);
-    const wrow = (d: WeekDay) => [
-      ...d.meetings.map((m) => {
-        const at = m.start;
-        const mprep = prepAt(mp, m.start, m.title);
-        const ready = mprep && !mprep.nothing_new;
-        return { at, el: (
-          <li key={`m-${m.start}-${m.title}`} className={`lr wide${m.past ? " dim" : ""}${m.free ? " cal-shown" : ""}`} data-ev={evKey(m)}>
-            <div className="lr-main">
-              <span className="lr-when">{time(m.start)}</span>
-              <Link className="lr-t ev-open" href={evHref(m)} scroll={false}><span className="lr-text"><b>{m.title}</b>{m.people.length ? <><span className="lr-dash"> — </span><span className="lr-subj">with {m.people.slice(0, 3).join(", ")}</span></> : null}</span></Link>
-              <span className="lr-acts">{mprep ? <Link className="lr-btn" href={evHref(m)} scroll={false} title="Open prep" aria-label="Open prep"><Icon name="doc" size={13} /></Link> : <span className="lr-btn ghost" aria-hidden />}<span className="lr-btn ghost" aria-hidden /></span>
-              <span className={`lr-pill${m.past ? " none" : ready ? " t-teal" : mprep ? " t-grey" : " none"}`}>{m.past ? "" : ready ? "Prep ready" : mprep ? "Nothing new" : ""}</span>
-              <span className="lr-time">{dur(m.start, m.end)}</span>
-            </div>
-          </li>
-        ) };
-      }),
-      ...d.held.map((h) => ({ at: new Date(h.start).getTime(), el: (
-        <li key={`b-${h.id}`} className="lr wide held">
-          <div className="lr-main">
-            <span className="lr-when">{time(new Date(h.start).getTime())}</span>
-            <Link className="lr-t ev-open" href={(() => { const b = q(d.ymd, false); return `${b}${b.includes("?") ? "&" : "?"}blk=${encodeURIComponent(h.id)}`; })()}><span className="lr-text"><b>{h.mode === "focus" && allReading(h.tasks) ? "Reading" : h.mode === "focus" ? (h.tasks.length > 1 ? `Focus, ${h.tasks.length} tasks` : `Focus${h.title ? `: ${h.title}` : ""}`) : "Away, off your phone"}</b><span className="lr-dash"> — </span><span className="lr-subj">starts by itself</span></span></Link>
-            <span className="lr-acts"><UnblockButton id={h.id} /><span className="lr-btn ghost" aria-hidden /></span>
-            <span className="lr-pill t-teal">{h.mode === "focus" ? "Auto focus" : "Auto away"}</span>
-            <span className="lr-time">{dur(new Date(h.start).getTime(), new Date(h.end).getTime())}</span>
-          </div>
-        </li>
-      ) })),
-    ].sort((a, b) => a.at - b.at).map((x) => x.el);
+    const [of, none] = await Promise.all([tasksFor(wk.monday, sunday, todayYmd), noDay(null, 200).catch(() => [])]);
+    const days: BoardDay[] = wk.days.map((d) => {
+      const tasks = of(d.ymd);
+      const meets = d.meetings.map((m) => { const mprep = prepAt(mp, m.start, m.title); return { at: m.start, key: `m-${m.start}-${m.title}`, time: time(m.start).replace(/ (AM|PM)$/, ""), title: m.title, href: evHref(m), past: m.past, free: !!m.free, block: false, prep: !m.past && !!mprep && !mprep.nothing_new }; });
+      const held = d.held.map((h) => { const b = q(d.ymd, false); return { at: Date.parse(h.start), key: `b-${h.id}`, time: time(Date.parse(h.start)).replace(/ (AM|PM)$/, ""), title: h.mode === "focus" && allReading(h.tasks) ? "Reading" : h.mode === "focus" ? (h.tasks.length > 1 ? `Focus, ${h.tasks.length} tasks` : `Focus${h.title ? `: ${h.title}` : ""}`) : "Away", href: `${b}${b.includes("?") ? "&" : "?"}blk=${encodeURIComponent(h.id)}`, past: Date.parse(h.end) <= now, free: false, block: true, prep: false }; });
+      // A task with a block already has its time.
+      const inBlock = new Set(d.held.flatMap((h) => h.tasks.map((x) => x.key)));
+      return {
+        ymd: d.ymd, wd: dateLabel(d.ymd, { weekday: "short" }), date: String(Number(d.ymd.slice(8))), href: q(d.ymd, false), today: d.ymd === todayYmd, past: d.ymd < todayYmd,
+        open: d.openMin, planned: load(tasks.filter((x) => !inBlock.has(`task:${x.id}`))),
+        theme: (() => { const th = themes.get(d.ymd) ?? null; return th ? { name: th.name, recurring: th.recurring, tone: gtags.find((g) => g.id === themesLib.goalOfTheme(th, goals)?.id)?.tone ?? null } : null; })(), canTheme: writers.length > 0 && d.ymd >= todayYmd,
+        events: [...meets, ...held].sort((x, y) => x.at - y.at).map(({ at: _at, ...e }) => e), tasks,
+      };
+    }).filter((d) => !isWeekend(d.ymd) || d.today || d.theme || d.events.length || d.tasks.length);
+    const room = days.filter((d) => !d.past && !isWeekend(d.ymd)).map((d) => ({ d, left: d.open - d.planned })).sort((x, y) => y.left - x.left);
+    const roomiest = room[0] && room[0].left >= 30 ? room[0].d : null;
+    const line = !wk.connected ? "Connect Google Calendar in Settings to see your week here."
+      : sunday < todayYmd ? null : roomiest ? (room.length > 1 ? `${roomiest.today ? "Today" : dateLabel(roomiest.ymd, { weekday: "long" })} has the most room.` : `${hoursOpen(room[0].left)} still open.`) : room.length ? "Every day is full." : null;
     return (
-      <main className="shell listpage calpage">
+      <main className="shell listpage calpage wkpage">
         <Nav on="calendar" profile={profile} score={score} counts={counts} />
         <header className="lp-head">
           <div>
             <h1>{title}</h1>
-            <p className="sub">{wk.connected ? (total ? `${plural(total, "event")} this week` : "Nothing on your calendar this week") : "Connect Google Calendar in Settings to see your week here."}</p>
+            {line ? <p className="sub">{line}</p> : null}
           </div>
           {controls}
         </header>
-        {wk.days.map((d) => {
-          const rows = wrow(d);
-          const weekend = [5, 6].includes(wk.days.indexOf(d));
-          const theme = themes.get(d.ymd) ?? null;
-          const canTheme = writers.length > 0 && d.ymd >= todayYmd;
-          if (weekend && !rows.length && !theme && !canTheme) return null;
-          const chip = (<ThemeChip day={d.ymd} label={dateLabel(d.ymd, { weekday: "long" })} theme={theme ? { name: theme.name, recurring: theme.recurring } : null}
-                tone={gtags.find((g) => g.id === themesLib.goalOfTheme(theme, goals)?.id)?.tone ?? null} goals={gtags.map(({ id, name, tone }) => ({ id, name, tone }))} canWrite={canTheme} />);
-          return (
-            <section key={d.ymd} className={`lg cal-wd${d.ymd === todayYmd ? " is-today" : ""}${d.ymd < todayYmd ? " past" : ""}`}>
-              <div className="lg-h">
-                <span className="tc-day"><Link href={q(d.ymd, false)}>{d.ymd === todayYmd ? "Today · " : ""}{dateLabel(d.ymd, { weekday: "short", month: "short", day: "numeric" })}</Link>{theme ? null : chip}</span>
-                <span>{[d.meetings.length ? plural(d.meetings.length, "event") : "Nothing on", d.ymd >= todayYmd && d.openMin >= 30 && !weekend ? `${dur(0, d.openMin * 60_000)} open` : null].filter(Boolean).join(" · ")}</span>
-              </div>
-              {theme ? chip : null}
-              {rows.length ? <ul className="lg-list">{rows}</ul> : null}
-            </section>
-          );
-        })}
+        <WeekBoard days={days} noDay={none.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes, done: false }))} goals={gtags.map(({ id, name, tone }) => ({ id, name, tone }))} />
+        {suggest ? <ThemeSuggest idea={suggest} /> : null}
         <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
         <Suspense fallback={null}><EventFromQuery events={wk.days.flatMap((d) => d.meetings.map(toPanel))} preps={mp} /></Suspense>
-        {suggest ? <ThemeSuggest idea={suggest} /> : null}
-        <p className="lp-foot">Pick a day to see its open stretches and block time.</p>
       </main>
     );
   }
@@ -171,7 +158,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   const meetingsAll = day.rows.filter((r) => r.kind === "meeting" && !r.free).length;
   const left = day.rows.filter((r) => r.kind === "meeting" && !r.past && !r.free).length;
   const openMin = day.shape?.freeMin ?? 0;
-  const sugg = day.rows.filter((r) => r.kind === "suggest").length;
+  const wkOf = await calendarWeek(new Date(), sel);
+  const dayTasks = await tasksFor(wkOf.monday, wkOf.days[6].ymd, todayYmd);
+  const mine = dayTasks(sel);
+  const strip = wkOf.days.map((d) => ({ ymd: d.ymd, open: d.openMin, planned: load(dayTasks(d.ymd)) }));
   const groups: [string, DayRow[]][] = [
     [day.isToday ? "This morning" : "Morning", day.rows.filter((r) => hour(r.start) < 12)],
     [day.isToday ? "This afternoon" : "Afternoon", day.rows.filter((r) => hour(r.start) >= 12 && hour(r.start) < 17)],
@@ -228,24 +218,29 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   };
 
   return (
-    <main className="shell listpage calpage">
+    <main className={`shell listpage calpage${day.isPast ? "" : " hasask"}`}>
       <Nav on="calendar" profile={profile} score={score} counts={counts} />
       <header className="lp-head">
         <div>
           <h1>{day.isToday ? new Date().toLocaleDateString("en-US", { weekday: "long", timeZone: TZ }) : dateLabel(sel, { weekday: "long", month: "short", day: "numeric" })}</h1>
           <p className="sub">{!day.connected ? "Connect Google Calendar in Settings to see your day here."
-            : day.isPast ? (meetingsAll ? `${plural(meetingsAll, "meeting")}` : "No meetings")
-            : [day.isToday ? (left ? `${plural(left, "meeting")} left` : "No more meetings today") : meetingsAll ? plural(meetingsAll, "meeting") : "No meetings yet", openMin >= 30 ? `${dur(0, openMin * 60_000)} open` : null, sugg ? `${plural(sugg, "block")} I'd hold for you` : null].filter(Boolean).join(" · ")}</p>
+            : day.isPast ? (meetingsAll ? plural(meetingsAll, "meeting") : "No meetings")
+            : [day.isToday ? (left ? `${plural(left, "meeting")} left` : "No more meetings today") : meetingsAll ? plural(meetingsAll, "meeting") : "No meetings yet", openMin >= 30 ? `${hoursOpen(openMin)} ${day.isToday ? "still " : ""}open` : null].filter(Boolean).join(", ")+"."}</p>
         </div>
         {controls}
       </header>
+      <nav className="ds" aria-label="This week">
+        {strip.map((d) => { const full = d.open ? d.planned / d.open : d.planned ? 2 : 0; return <Link key={d.ymd} href={q(d.ymd, false)} className={`${d.ymd === sel ? "on" : ""}${d.ymd < todayYmd ? " past" : ""}`} aria-current={d.ymd === sel ? "date" : undefined} aria-label={dateLabel(d.ymd, { weekday: "long", month: "long", day: "numeric" })}><span>{dateLabel(d.ymd, { weekday: "narrow" })}</span><b>{Number(d.ymd.slice(8))}</b><i aria-hidden>{d.ymd >= todayYmd ? <u className={full > 1 ? "full" : ""} style={{ width: `${Math.min(100, Math.round(full * 100))}%` }} /> : null}</i></Link>; })}
+      </nav>
       {groups.map(([label, rows]) => rows.length ? <section key={label} className="lg"><div className="lg-h"><span>{label}</span></div><ul className="lg-list">{rows.map(row)}</ul></section> : null)}
       {day.connected && !day.rows.length ? <p className="lp-empty">Nothing on your calendar {day.isToday ? "today" : "this day"}.</p> : null}
+      {mine.length ? <DayTasks key={sel} tasks={[...mine].sort((a, b) => Number(a.done) - Number(b.done))} label="Tasks" total={load(mine)} /> : null}
       {day.tomorrowLine ? <p className="lp-tom">{day.tomorrowLine}</p> : null}
       <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
       <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(day.rows, t.away?.live ? t.away.session.mode : null)} shared={blockShared} /></Suspense>
       <Suspense fallback={null}><EventFromQuery events={day.rows.flatMap((r) => (r.kind === "meeting" ? [toPanel(r)] : []))} preps={mp} /></Suspense>
       <p className="lp-foot">{day.canWrite ? "Blocks go on each connected Google calendar as busy. Focus or Away starts by itself; delete the event from any of them to cancel." : <>Blocks are held here and start by themselves. <a href="/api/google/connect">Reconnect Google</a> once to put them on your calendar too.</>}</p>
+      {day.isPast ? null : <Ask floating day={sel} placeholder="Add a task, or ask for one" suggestions={[]} />}
     </main>
   );
 }

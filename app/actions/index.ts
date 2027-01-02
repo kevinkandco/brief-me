@@ -772,7 +772,8 @@ export async function chooseWork(formData: FormData) {
     }
     const r = await undoDone(source, id, title).catch(() => false);
     await workingUndo(id ? `task:${id}` : null, title);
-    if (r) await fireNow().catch(() => false);
+    // Only a task in another tool needs the check-in to put it back there.
+    if (r && (await (await import("@/lib/taskdone")).pendingWrites().catch(() => [])).length) await fireNow().catch(() => false);
   } else if (op === "none") await setWorking({ title: "", none: true });
   else {
     const title = String(formData.get("title") ?? "").trim().slice(0, 200);

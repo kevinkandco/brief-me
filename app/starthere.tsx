@@ -8,6 +8,7 @@ import { markFresh } from "./blockmenu";
 import { Icon } from "./icons";
 import { GoalMark } from "./goaltag";
 import { PopMenu } from "./popmenu";
+import { DayMenu, isTaskKey, openTask } from "./tasks";
 import { TaskHandoff, TaskResultPanel, type HandKind } from "./taskhand";
 import { IDEAS_COOKIE, at, len, slotStarts, span, todayAt, type Slot } from "@/lib/ideatime";
 import type { StartPoint } from "@/lib/starthere";
@@ -74,6 +75,8 @@ function StartRow({ p, times, later, others, was, onSwap }: {
   const [choice, setChoice] = useState<Choice | null>(null);
   const [result, setResult] = useState(false);
   const [hand, setHand] = useState<HandKind | null>(null);
+  const [day, setDay] = useState(false);
+  const act = useRef<HTMLDivElement>(null);
   const [pending, go] = useTransition();
   const [err, setErr] = useState<string | null>(null);
   const pick = () => void startMarkAction({ key: p.key, title: p.title, kind: p.kind, choice: "picked" }).catch(() => null);
@@ -114,6 +117,8 @@ function StartRow({ p, times, later, others, was, onSwap }: {
     if (a.type === "focus") return focusForm(a.label, a.minutes ? <input type="hidden" name="minutes" value={a.minutes} /> : <input type="hidden" name="until_iso" value={a.untilIso} />);
     if (a.type === "block") return <button type="button" className="sh-go" disabled={pending} onClick={() => block(Date.parse(a.start), Date.parse(a.end))}>{pending ? "Blocking…" : a.label}</button>;
     if (a.type === "result") return <button type="button" className="sh-go" onClick={() => { pick(); setResult(true); }}>{a.label}</button>;
+    // A task opens here, in its panel, not in the tool it came from.
+    if (p.task && isTaskKey(p.task.key)) return <button type="button" className="sh-go" onClick={() => { pick(); openTask(p.task!.key, p.title); }}>{a.label}</button>;
     return /^https?:/.test(a.href)
       ? <a className="sh-go" href={a.href} target="_blank" rel="noreferrer" onClick={pick}>{a.label} ↗</a>
       : <Link className="sh-go" href={a.href} scroll={false} onClick={pick}>{a.label}</Link>;
@@ -122,19 +127,20 @@ function StartRow({ p, times, later, others, was, onSwap }: {
   return (
     <div className={`sh-r k-${p.kind}`}>
       <div className="sh-body">
-        <span className="sh-t"><span className="sh-tt" title={p.title}>{p.title}</span>{p.more ? <span className="sh-more">+{p.more} more</span> : null}</span>
+        <span className="sh-t">{p.task && isTaskKey(p.task.key) ? <button type="button" className="sh-tt sh-open" title={p.title} onClick={() => openTask(p.task!.key, p.title)}>{p.title}</button> : <span className="sh-tt" title={p.title}>{p.title}</span>}{p.more ? <span className="sh-more">+{p.more} more</span> : null}</span>
         <span className={`sh-d${p.goal ? " g" : ""}`} title={p.why}>{p.goal ? <>{p.minutes ? <span>{len(p.minutes)}</span> : null}<GoalMark {...p.goal} /></> : <>{p.minutes ? `${len(p.minutes)} · ` : ""}<span className="sh-w">{p.why}</span></>}</span>
         {err ? <span className="sh-err" role="alert">{err}</span> : null}
       </div>
-      <div className="sh-act">
+      <div className="sh-act" ref={act}>
         <div className={`sh-split${open ? " on" : ""}`}>
           {main()}
           <button type="button" className="sh-v" aria-label={`Change or skip: ${p.title}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}><Icon name="chev" size={13} /></button>
         </div>
         {open ? (
           <AdjustMenu p={p} times={times} later={later} others={others} was={was} choice={choice} onChoice={setChoice}
-            onSwap={(to) => { setOpen(false); onSwap(to); }} onHand={(k) => { setOpen(false); setHand(k); }} onClose={() => setOpen(false)} />
+            onSwap={(to) => { setOpen(false); onSwap(to); }} onHand={(k) => { setOpen(false); setHand(k); }} onDay={() => { setOpen(false); setDay(true); }} onClose={() => setOpen(false)} />
         ) : null}
+        {day && p.task ? <DayMenu k={p.task.key} anchor={act} onClose={() => setDay(false)} /> : null}
       </div>
       {result && a.type === "result" ? <TaskResultPanel loopId={a.loopId} task={{ title: p.title, source: null, url: null }} onClose={() => setResult(false)} /> : null}
       {hand && p.task ? <TaskHandoff task={p.task} kind={hand} context="From the ideas on home" onClose={() => setHand(null)} /> : null}
@@ -145,9 +151,9 @@ function StartRow({ p, times, later, others, was, onSwap }: {
 const LENGTHS = [15, 30, 45, 60];
 
 /** ▾ beside a button: when, how long, swap, hand off, skip. Picking a time changes the button; nothing starts until you press it. */
-function AdjustMenu({ p, times, later, others, was, choice, onChoice, onSwap, onHand, onClose }: {
+function AdjustMenu({ p, times, later, others, was, choice, onChoice, onSwap, onHand, onDay, onClose }: {
   p: StartPoint; times: Times; later: Later; others: StartPoint[]; was: StartPoint | null; choice: Choice | null;
-  onChoice: (c: Choice | null) => void; onSwap: (to: string | null) => void; onHand: (k: HandKind) => void; onClose: () => void;
+  onChoice: (c: Choice | null) => void; onSwap: (to: string | null) => void; onHand: (k: HandKind) => void; onDay: () => void; onClose: () => void;
 }) {
   const router = useRouter();
   const box = useRef<HTMLDivElement>(null);
@@ -225,6 +231,7 @@ function AdjustMenu({ p, times, later, others, was, choice, onChoice, onSwap, on
               </div>
             ) : null}
             {canTime ? <hr /> : null}
+            {p.task && isTaskKey(p.task.key) ? <button type="button" role="menuitem" onClick={onDay}>Another day<small>›</small></button> : null}
             {canSwap ? <button type="button" role="menuitem" onClick={() => setView("swap")}>Swap for something else<small>›</small></button> : null}
             {p.task ? (
               <>

@@ -50,12 +50,12 @@ export async function loopForTask(ref: TaskRef): Promise<{ ok: true; loopId: str
     ...(t?.linked ?? []).map((l) => `Linked ${l.kind}: ${l.title ?? ""} ${l.url ?? ""}`.trim()),
   ].filter(Boolean).join("\n") || null;
   // A task you typed in Focus lives only in Brief Me: nothing gets attached back to a task tool for it.
-  const typed = !!ref.key?.startsWith("own:");
+  const typed = !!ref.key?.startsWith("own:") || (!!hit && source === await (await import("./tasks")).homeSource());
   const task = { source, id: t?.id ?? id, title, url, minutes: t?.minutes_planned ?? ref.minutes ?? null, project: t?.project ?? null, ...(typed ? { typed: true } : {}) };
   const db = sql();
   const [row] = await db<{ id: string }[]>`
     insert into loops (user_id, dedupe_key, kind, title, why, summary, source, source_url, urgency, status, snooze_until, context)
-    values (${USER_ID}, ${taskKeyOf({ id: task.id, title, source })}, 'you_owe', ${title}, ${typed ? "A task you typed in Focus" : `A task in ${cap(source)}`}, ${notes}, ${source}, ${url},
+    values (${USER_ID}, ${taskKeyOf({ id: task.id, title, source })}, 'you_owe', ${title}, ${ref.key?.startsWith("own:") ? "A task you typed in Focus" : typed ? "A task on your list" : `A task in ${cap(source)}`}, ${notes}, ${source}, ${url},
             'later', 'snoozed', now() + interval '30 days', ${db.json({ task, from_task: true })})
     on conflict (user_id, dedupe_key) do update set title = excluded.title, summary = coalesce(excluded.summary, loops.summary),
       source_url = coalesce(excluded.source_url, loops.source_url), context = coalesce(loops.context, '{}'::jsonb) || excluded.context,

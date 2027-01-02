@@ -346,14 +346,16 @@ export async function savePlan(source: string, day: string, plan: Plan) {
   await sql()`insert into plan_snapshots (user_id, source, day, plan) values (${USER_ID}, ${source}, ${day}, ${sql().json(plan as never)})`;
 }
 
-/** Latest snapshot per task tool for today (Pacific). */
+/** Today's tasks (Pacific): the latest snapshot per task tool, with the ones Brief Me keeps itself. */
 export async function todaysPlans(): Promise<{ source: string; plan: Plan; created_at: Date }[]> {
   // Keep tasks you checked off in Focus done, even when a newer snapshot was read before the write landed.
   await (await import("./taskdone")).heal().catch(() => null);
-  return quiet(sql()<{ source: string; plan: Plan; created_at: Date }[]>`
+  const plans = await quiet(sql()<{ source: string; plan: Plan; created_at: Date }[]>`
     select distinct on (source) source, plan, created_at from plan_snapshots
     where user_id = ${USER_ID} and day = (now() at time zone 'America/Los_Angeles')::date
     order by source, created_at desc`, []);
+  // Plus the tasks Brief Me keeps itself, in place of the tool's copy of them (lib/tasks.ts).
+  return (await import("./tasks")).mergeToday(plans).catch(() => plans);
 }
 
 /** The timebox Kevin is in right now, from his task tool's plan. During one, the interrupt bar is higher. */

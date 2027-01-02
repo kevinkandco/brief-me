@@ -51,6 +51,7 @@ export const SHORTCUTS: Short[] = [
   { group: "Move around", label: "Brief", k: ["B"] },
   { group: "Move around", label: "Needs you (in Focus or Away: note something)", k: ["N"] },
   { group: "Move around", label: "Waiting on", k: ["⇧", "W"] },
+  { group: "Move around", label: "Goals", k: ["O"] },
   { group: "Move around", label: "Calendar", k: ["J"] },
   { group: "Move around", label: "Reading", k: ["⇧", "R"] },
   { group: "Move around", label: "In a newsletter: done, next one / keep for later", k: ["E", "L"] },
@@ -65,6 +66,7 @@ export const SHORTCUTS: Short[] = [
   { group: "On an item", label: "Open it", k: ["↵"] },
   { group: "On an item", label: "Close", k: ["Esc"] },
   { group: "On an item", label: "Done", k: ["D"] },
+  { group: "On an item", label: "On a task in a list: pick a day", k: ["D"] },
   { group: "On an item", label: "Reply or edit the draft", k: ["R"] },
   { group: "On an item", label: "Send", k: ["⌘", "↵"] },
   { group: "On an item", label: "Later", k: ["L"] },
@@ -225,6 +227,11 @@ export function Keys() {
         return;
       }
       if (lower === "l" && document.querySelector(".lpk")) return; // Focus: L opens the task list
+      // On a task row, D picks a day (Jan 1 2027). Ticking the circle, or D in the panel, checks it off.
+      if (lower === "d" && !document.body.classList.contains("has-ipanel") && selId) {
+        const day = document.querySelector<HTMLElement>(`[data-kr="${CSS.escape(selId)}"] [data-k="day"]`);
+        if (day) { e.preventDefault(); day.click(); return; }
+      }
       if (ITEM[lower]) { if (itemKey(ITEM[lower])) e.preventDefault(); }
     };
     window.addEventListener("mousemove", onMove, { passive: true });

@@ -37,6 +37,13 @@ async function tasksFor(from: string, to: string, today: string): Promise<(ymd: 
   for (const t of mine) if (t.day && t.day !== today) by.set(t.day, [...(by.get(t.day) ?? []), { id: t.id, title: t.title, minutes: t.minutes, done: t.status === "done" }]);
   const seen = new Set<string>();
   by.set(today, plans.flatMap((p) => (p.plan.tasks ?? []).map((x) => ({ id: x.id ?? x.title, title: x.title, minutes: x.minutes_planned ?? null, done: !!x.done }))).filter((x) => !seen.has(x.id) && !!seen.add(x.id)));
+  return tagged(by);
+}
+/** Each one with the picture of the goal it moves. */
+async function tagged(by: Map<string, BoardTask[]>): Promise<(ymd: string) => BoardTask[]> {
+  const all = [...by.values()].flat();
+  const tags = await (await import("@/lib/goalweek")).tagsFor(all.map((t) => ({ key: `task:${t.id}`, title: t.title }))).catch(() => []);
+  all.forEach((t, i) => { t.goal = tags[i] ?? null; });
   return (ymd) => by.get(ymd) ?? [];
 }
 const load = (l: BoardTask[]) => l.filter((t) => !t.done).reduce((s, t) => s + (t.minutes ?? DEFAULT_MIN), 0);
@@ -119,6 +126,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       themesLib.themeIdea(wk.monday, themes).catch(() => null),
     ]);
     const [of, none] = await Promise.all([tasksFor(wk.monday, sunday, todayYmd), noDay(null, 200).catch(() => [])]);
+    const loose = await tagged(new Map([["", none.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes, done: false }))]]));
     const days: BoardDay[] = wk.days.map((d) => {
       const tasks = of(d.ymd);
       const meets = d.meetings.map((m) => { const mprep = prepAt(mp, m.start, m.title); return { at: m.start, key: `m-${m.start}-${m.title}`, time: time(m.start).replace(/ (AM|PM)$/, ""), title: m.title, href: evHref(m), past: m.past, free: !!m.free, block: false, prep: !m.past && !!mprep && !mprep.nothing_new }; });
@@ -146,7 +154,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           </div>
           {controls}
         </header>
-        <WeekBoard days={days} noDay={none.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes, done: false }))} goals={gtags.map(({ id, name, tone }) => ({ id, name, tone }))} />
+        <WeekBoard days={days} noDay={loose("")} goals={gtags.map(({ id, name, tone, icon }) => ({ id, name, tone, icon }))} />
         {suggest ? <ThemeSuggest idea={suggest} /> : null}
         <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
         <Suspense fallback={null}><EventFromQuery events={wk.days.flatMap((d) => d.meetings.map(toPanel))} preps={mp} /></Suspense>
@@ -234,7 +242,7 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       </nav>
       {groups.map(([label, rows]) => rows.length ? <section key={label} className="lg"><div className="lg-h"><span>{label}</span></div><ul className="lg-list">{rows.map(row)}</ul></section> : null)}
       {day.connected && !day.rows.length ? <p className="lp-empty">Nothing on your calendar {day.isToday ? "today" : "this day"}.</p> : null}
-      {mine.length ? <DayTasks key={sel} tasks={[...mine].sort((a, b) => Number(a.done) - Number(b.done))} label="Tasks" total={load(mine)} /> : null}
+      {mine.length ? <DayTasks key={sel} tasks={[...mine].sort((a, b) => Number(a.done) - Number(b.done))} label="Tasks" total={load(mine)} goals={(await (await import("@/lib/goalweek")).goalTags().catch(() => [])).map(({ id, name, tone, icon }) => ({ id, name, tone, icon }))} /> : null}
       {day.tomorrowLine ? <p className="lp-tom">{day.tomorrowLine}</p> : null}
       <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
       <Suspense fallback={null}><BlockFromQuery blocks={panelBlocks(day.rows, t.away?.live ? t.away.session.mode : null)} shared={blockShared} /></Suspense>

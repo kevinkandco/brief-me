@@ -12,6 +12,10 @@ import { ItemPanel } from "./itempanel";
 import { runUndo, setUndo } from "./keys";
 import { PopMenu } from "./popmenu";
 import { HandOffMenu } from "./taskhand";
+import { matchedTo, movedBy } from "./actions/goals";
+import { GoalIcon, GoalRing } from "./goaltag";
+import { useTie } from "./goalpick";
+import type { GoalTagT, Ring } from "@/lib/goalline";
 import { dayInLine, dayLabel, len, nextMonday, parseRepeat, shortDate, todayYmd } from "@/lib/tasktext";
 
 /**
@@ -25,16 +29,19 @@ const hm = (ms: number) => new Date(ms).toLocaleTimeString("en-US", { hour: "num
 
 export const isTaskKey = (k: string | null | undefined): k is string => !!k?.startsWith("task:");
 /** Open a task in the right panel, from anywhere. */
-export function openTask(key: string, title?: string) { window.dispatchEvent(new CustomEvent("bm-task", { detail: { key, title: title ?? "" } })); }
+export function openTask(key: string, title?: string, row?: "goal") { window.dispatchEvent(new CustomEvent("bm-task", { detail: { key, title: title ?? "", row } })); }
 
-export type Said = { line: string; title?: string; batch?: string | null; undo?: () => Promise<unknown> | void; slot?: Moved["slot"]; task?: { key: string; title: string; minutes: number } };
+export type Said = { line: string; title?: string; batch?: string | null; undo?: () => Promise<unknown> | void; slot?: Moved["slot"]; task?: { key: string; title: string; minutes: number };
+  /** A task just added: say which goal it went with, once that's worked out. */ match?: string;
+  /** What checking it off moved. */ moved?: { name: string; icon: string; ring: Ring; line: string } };
 /** The line after a change: what happened, a block to hold when there's a gap for it, and Undo. */
 export function sayTask(s: Said) { window.dispatchEvent(new CustomEvent("bm-task-said", { detail: s })); }
 const sayMoved = (m: Moved | null) => { if (m) sayTask({ line: m.line, title: m.title, batch: m.batch, slot: m.slot, task: { key: m.key, title: m.title, minutes: m.minutes } }); };
 
 /** One of these in the layout: the open task, and the line after a move. */
 export function TaskHost() {
-  const [open, setOpen] = useState<{ key: string; title: string } | null>(null);
+  const [open, setOpen] = useState<{ key: string; title: string; row?: "goal" } | null>(null);
+  const [tie, setTie] = useState<{ n: number; key: string; title: string; tag: GoalTagT | null } | null>(null);
   const [said, setSaid] = useState<(Said & { n: number }) | null>(null);
   const [hover, setHover] = useState(false);
   const [busy, start] = useTransition();
@@ -43,8 +50,12 @@ export function TaskHost() {
   const n = useRef(0);
 
   useEffect(() => {
-    const on = (e: Event) => setOpen((e as CustomEvent<{ key: string; title: string }>).detail);
-    const say = (e: Event) => { setErr(null); setSaid({ ...(e as CustomEvent<Said>).detail, n: ++n.current }); };
+    const on = (e: Event) => setOpen((e as CustomEvent<{ key: string; title: string; row?: "goal" }>).detail);
+    const say = (e: Event) => {
+      const s = (e as CustomEvent<Said>).detail, me = ++n.current;
+      setErr(null); setTie(null); setSaid({ ...s, n: me });
+      if (s.match) void matchedTo(s.match).then((r) => { if (r && n.current === me) setTie({ n: me, key: s.match!, title: s.title ?? "", tag: r.tag }); }).catch(() => null);
+    };
     window.addEventListener("bm-task", on);
     window.addEventListener("bm-task-said", say);
     return () => { window.removeEventListener("bm-task", on); window.removeEventListener("bm-task-said", say); };
@@ -72,22 +83,36 @@ export function TaskHost() {
 
   return (
     <>
-      {open ? <TaskPanel key={open.key} k={open.key} title={open.title} onClose={() => setOpen(null)} /> : null}
-      {said ? (
+      {open ? <TaskPanel key={`${open.key}${open.row ?? ""}`} k={open.key} title={open.title} first={open.row} onClose={() => setOpen(null)} /> : null}
+      {said?.moved && !err ? (
+        <div className="toast tk-moved" role="status" key={said.n} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+          <FillRing icon={said.moved.icon} ring={said.moved.ring} />
+          <span><b>{said.moved.line}</b><small>{said.moved.name}</small></span>
+          <button type="button" disabled={busy} onClick={runUndo}>Undo</button>
+        </div>
+      ) : said ? (
         <div className="toast tk-toast" role="status" key={said.n} onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
           <span>{err ?? `${said.line}.`}</span>
           {said.slot && said.task && !err ? <button type="button" disabled={busy} onClick={() => hold(said)}>{busy ? "Blocking…" : `Block ${hm(said.slot.start)}–${hm(said.slot.end)}`}</button> : null}
           {said.batch || said.undo ? <button type="button" disabled={busy} onClick={runUndo}>Undo</button> : null}
+          {tie?.n === said.n && !err ? <span className="tk-tie">{tie.tag ? <><GoalIcon icon={tie.tag.icon} size={13} />{tie.tag.guess ? `Maybe ${tie.tag.name}` : tie.tag.name}</> : "Not for a goal"}<button type="button" onClick={() => openTask(tie.key, tie.title, "goal")}>Change</button></span> : null}
         </div>
       ) : null}
     </>
   );
 }
 
+/** The ring as it was, then with the part this filled. */
+function FillRing({ icon, ring }: { icon: string; ring: Ring }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setOn(true), 120); return () => window.clearTimeout(t); }, []);
+  return <GoalRing icon={icon} ring={on ? ring : { ...ring, d: Math.max(0, ring.d - 1) }} size={56} width={3.5} pic={22} />;
+}
+
 // ---- The Day menu --------------------------------------------------------------------------------------------
 
 /** Where a menu opened from a button goes: under it, or above when there's no room, always on screen. */
-function useSpot(anchor: RefObject<HTMLElement | null>, w = 280, h = 360) {
+export function useSpot(anchor: RefObject<HTMLElement | null>, w = 280, h = 360) {
   const [at, setAt] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
   useLayoutEffect(() => {
     const r = anchor.current?.getBoundingClientRect();
@@ -183,7 +208,8 @@ export function useDone(k: string, title: string, was = false) {
       const r = await doneTask(k, title).catch(() => null);
       if (!r) { setDone(false); sayTask({ line: "Couldn't check it off. Try again" }); return; }
       const src = r.source;
-      sayTask({ line: "Done", undo: async () => { await reopen(k, title, src); } });
+      const undo = async () => { await reopen(k, title, src); };
+      sayTask({ line: "Done", undo, moved: (await movedBy(k).catch(() => null)) ?? undefined });
     } else await reopen(k, title, null).catch(() => null);
     window.dispatchEvent(new Event("bm-task-changed"));
     router.refresh();
@@ -199,13 +225,14 @@ export function DoneCircle({ k, title, done: was }: { k: string; title: string; 
 
 const REPEATS = ["every day", "every weekday", "every week", "every 2 weeks", "every month"];
 
-function TaskPanel({ k, title, onClose }: { k: string; title: string; onClose: () => void }) {
+function TaskPanel({ k, title, first, onClose }: { k: string; title: string; /** The row to have open. */ first?: "goal"; onClose: () => void }) {
   const router = useRouter();
   const [d, setD] = useState<TaskDetail | null>(null);
   const [gone, setGone] = useState(false);
   const [busy, start] = useTransition();
   const [making, setMaking] = useState(false);
-  const [row, setRow] = useState<"notes" | "repeats" | "goal" | "time" | null>(null);
+  const [row, setRow] = useState<"notes" | "repeats" | "goal" | "time" | null>(first ?? null);
+  const { busy: tying, tie } = useTie(k);
   const [step, setStep] = useState("");
   const [after, setAfter] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -346,10 +373,11 @@ function TaskPanel({ k, title, onClose }: { k: string; title: string; onClose: (
         <Words value={REPEATS.includes(t.repeats ?? "") ? "" : t.repeats ?? ""} placeholder="Or say it: every Tuesday and Thursday" ok={(v) => !v || !!parseRepeat(v)} onSave={(v) => edit({ repeats: v || null })} />
         <p className="tk-quiet">{d.repeatsNext ? `Next one: ${dayLabel(d.repeatsNext)}. ` : ""}Only one copy is ever open. Miss one and the next takes its place.</p>
       </Row>
-      <Row label="Goal" value={t.goal ?? "None"} open={row === "goal"} onToggle={() => setRow(row === "goal" ? null : "goal")}>
-        <div className="tk-chips">
-          <button type="button" className={t.goal ? "" : "pri"} disabled={busy} onClick={() => edit({ goal: null })}>None</button>
-          {[...new Set([...(t.goal ? [t.goal] : []), ...d.goals])].map((g) => <button key={g} type="button" className={t.goal === g ? "pri" : ""} disabled={busy} onClick={() => edit({ goal: g })}>{g}</button>)}
+      <Row label="Goal" value={d.tag ? (d.tag.guess ? `My guess: ${d.tag.name}` : d.tag.name) : "None"} icon={d.tag ? d.tag.icon : null} open={row === "goal"} onToggle={() => setRow(row === "goal" ? null : "goal")}>
+        {d.tag?.guess ? <p className="tk-quiet">I wasn&apos;t sure, so it doesn&apos;t count yet. Pick one and I&apos;ll remember.</p> : null}
+        <div className="tk-chips tk-goals">
+          {d.goals.map((g) => { const on = d.tag?.id === g.id; return <button key={g.id} type="button" aria-pressed={on && !d.tag?.guess} className={on ? (d.tag?.guess ? "guess" : "pri") : ""} disabled={busy || tying} onClick={() => tie(g.id)}><GoalIcon icon={g.icon} size={14} />{g.name}</button>; })}
+          <button type="button" aria-pressed={!d.tag} className={d.tag ? "" : "pri"} disabled={busy || tying} onClick={() => tie(null)}>Not for a goal</button>
         </div>
         {d.areas.length ? (
           <label className="tk-area">Area<select value={t.area ?? ""} disabled={busy} onChange={(e) => edit({ area: e.target.value || null })}><option value="">None</option>{[...new Set([...(t.area ? [t.area] : []), ...d.areas])].map((a) => <option key={a}>{a}</option>)}</select></label>
@@ -360,10 +388,10 @@ function TaskPanel({ k, title, onClose }: { k: string; title: string; onClose: (
   );
 }
 
-function Row({ label, value, open, onToggle, children }: { label: string; value: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+function Row({ label, value, icon, open, onToggle, children }: { icon?: string | null; label: string; value: string; open: boolean; onToggle: () => void; children: ReactNode }) {
   return (
     <section className={`tk-row${open ? " on" : ""}`}>
-      <button type="button" aria-expanded={open} onClick={onToggle}><span>{label}</span><small>{value}</small><Icon name="chev" size={13} /></button>
+      <button type="button" aria-expanded={open} onClick={onToggle}><span>{label}</span><small>{icon ? <GoalIcon icon={icon} size={14} /> : null}{value}</small><Icon name="chev" size={13} /></button>
       {open ? <div className="tk-row-b">{children}</div> : null}
     </section>
   );

@@ -10,6 +10,7 @@ import { TRIAGE_UI, triageWidgetHtml } from "./triage-widget";
 import { knowledgeText, listKnowledge, suggest, suggestFromSignals, type Suggestion } from "./knowledge";
 import { saveFocus } from "./focus";
 import { CALLS, capture, currentTimebox, dispatchRecord, recordShadowRun, runningDispatches, savePlan, scorecard, todaysPlans } from "./firewall";
+import * as gm from "./goalmatch";
 
 const json = (data: unknown) => ({
   content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }],
@@ -858,6 +859,7 @@ export function registerTools(server: McpServer) {
       const took = i.rows?.length ? await tl.takeRows(i.rows) : null;
       if (i.read_to) await tl.pulledTo(i.read_to);
       if (added.length || changed) tl.pushSoon();
+      if (added.length) gm.matchSoon();
       return json({ ok: true, added, changed, written: i.written?.length ?? 0, took, found: i.find ? await tk.searchTasks(i.find, 20) : undefined });
     }
   );

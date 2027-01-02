@@ -5,14 +5,16 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { moveTask } from "./actions/tasks";
 import { DayButton, DoneCircle, openTask, sayTask } from "./tasks";
+import { GoalPick } from "./goalpick";
 import { ThemeChip } from "./themechip";
+import type { GoalTagT } from "@/lib/goalline";
 import { len } from "@/lib/tasktext";
 
 /**
  * Calendar › Week (mock E): a column a day with its meetings, its tasks and how much of the open time they take.
  * Drag a task to another day, or press D on it. On a phone the days stack.
  */
-export type BoardTask = { id: string; title: string; minutes: number | null; done: boolean };
+export type BoardTask = { id: string; title: string; minutes: number | null; done: boolean; /** The goal it moves, or my guess. */ goal?: GoalTagT | null };
 export type BoardDay = {
   ymd: string; wd: string; date: string; href: string; today: boolean; past: boolean;
   open: number; planned: number;
@@ -25,7 +27,7 @@ export type BoardDay = {
 const WD: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
 /** A packed day shows this many until you ask for the rest. */
 const COL = 8;
-export function WeekBoard({ days, noDay, goals = [] }: { days: BoardDay[]; noDay: BoardTask[]; goals?: { id: string; name: string; tone: string }[] }) {
+export function WeekBoard({ days, noDay, goals = [] }: { days: BoardDay[]; noDay: BoardTask[]; goals?: GoalTagT[] }) {
   const router = useRouter();
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [drag, setDrag] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export function WeekBoard({ days, noDay, goals = [] }: { days: BoardDay[]; noDay
       <DoneCircle k={`task:${t.id}`} title={t.title} done={t.done} />
       <button type="button" className="wb-tt" data-k="open" title={t.title} onClick={() => openTask(`task:${t.id}`, t.title)}>{t.title}</button>
       {t.minutes ? <small>{len(t.minutes)}</small> : null}
+      {goals.length && (t.goal || !t.done) ? <GoalPick k={`task:${t.id}`} title={t.title} tag={t.goal ?? null} goals={goals} className={t.goal ? "" : "un"} /> : null}
       {!t.done ? <DayButton k={`task:${t.id}`} /> : null}
     </li>
   );
@@ -104,7 +107,7 @@ export function WeekBoard({ days, noDay, goals = [] }: { days: BoardDay[]; noDay
 }
 
 /** The day's tasks on Calendar › Day (mock G), under its meetings. */
-export function DayTasks({ tasks, label, total }: { tasks: BoardTask[]; label: string; total: number }) {
+export function DayTasks({ tasks, label, total, goals = [] }: { goals?: GoalTagT[]; tasks: BoardTask[]; label: string; total: number }) {
   const [all, setAll] = useState(false);
   const shown = all ? tasks : tasks.slice(0, 8);
   return (
@@ -117,6 +120,7 @@ export function DayTasks({ tasks, label, total }: { tasks: BoardTask[]; label: s
             <button type="button" className="dt-t" data-k="open" onClick={() => openTask(`task:${t.id}`, t.title)}>{t.title}</button>
             {!t.done ? <DayButton k={`task:${t.id}`} /> : null}
             <small>{t.minutes ? len(t.minutes) : ""}</small>
+            {goals.length ? <GoalPick k={`task:${t.id}`} title={t.title} tag={t.goal ?? null} goals={goals} className={t.goal ? "" : "un"} /> : null}
           </li>
         ))}
       </ul>

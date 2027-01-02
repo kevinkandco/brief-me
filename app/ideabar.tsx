@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { ideaGoals, keepIdeaAction, setIdeaStateAction } from "./actions/goals";
-import { GoalSquare } from "./goaltag";
+import { GoalPic } from "./goaltag";
 import { Icon } from "./icons";
 import { PopMenu } from "./popmenu";
 import { IDEA_RE, ideaBack, isIdea } from "@/lib/goalline";
 import "./ideabar.css";
 
-type G = { id: string; name: string; tone: string };
+type G = { id: string; name: string; tone: string; icon?: string };
 export const IDEA_HINT = "No date and no task.";
 
 /** What the ask box shows once you start with "Idea:": which goal it goes with (a guess you can change) and Keep it. */
@@ -40,10 +40,10 @@ export function useIdea(text: string) {
       {goals.length ? <>
         <span className="ib-l">Goes with</span>
         <span className="ib-w">
-          <button type="button" className="ib-g" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{goal ? <GoalSquare tone={goal.tone} /> : null}<span>{goal?.name ?? "No goal yet"}</span><Icon name="chev" size={12} /></button>
+          <button type="button" className="ib-g" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>{goal ? <GoalPic icon={goal.icon} tone={goal.tone} /> : null}<span>{goal?.name ?? "No goal yet"}</span><Icon name="chev" size={12} /></button>
           {open ? (
             <PopMenu className="ib-menu" label="Goes with" onClose={() => setOpen(false)}>
-              {goals.map((g) => <button type="button" key={g.id} role="menuitemradio" aria-checked={g.id === id} onClick={() => choose(g.id)}><GoalSquare tone={g.tone} /><span>{g.name}</span></button>)}
+              {goals.map((g) => <button type="button" key={g.id} role="menuitemradio" aria-checked={g.id === id} onClick={() => choose(g.id)}><GoalPic icon={g.icon} tone={g.tone} /><span>{g.name}</span></button>)}
               <button type="button" role="menuitemradio" aria-checked={!goal} onClick={() => choose(null)}><span>No goal yet</span></button>
             </PopMenu>
           ) : null}

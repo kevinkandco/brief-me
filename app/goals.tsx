@@ -1,6 +1,6 @@
 import "./goals.css";
 import Link from "next/link";
-import { GoalSquare } from "./goaltag";
+import { GoalPic } from "./goaltag";
 import { activeGoals, listGoals, type Goal } from "@/lib/goals";
 
 /** The square for a goal tag on brief rows (app/rows.tsx). */
@@ -14,7 +14,7 @@ export async function GoalsSection() {
   return (
     <div className="rgroup gl-sec">
       <div className="rgroup-h"><span className="eyebrow">What I&apos;m working toward</span><span className="n">{live.length}</span></div>
-      {live.map((g) => <p key={g.id} className="gl-line"><GoalSquare tone={tagOf(g).tone} /><Link href={`/goals?open=${g.id}`}>{g.name}</Link></p>)}
+      {live.map((g) => <p key={g.id} className="gl-line"><GoalPic icon={tagOf(g).icon} tone={tagOf(g).tone} /><Link href={`/goals?open=${g.id}`}>{g.name}</Link></p>)}
       <p className="sg-help">{live.length ? "I use these to decide what comes first. " : "No goals yet. "}<Link href="/goals">{live.length ? "Change them in Goals" : "Add one in Goals"} ›</Link></p>
     </div>
   );

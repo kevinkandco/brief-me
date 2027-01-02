@@ -1,11 +1,49 @@
-.gq{display:inline-block;flex:none;width:8px;height:8px;border-radius:2px;background:#9AA0A4}
-html[data-theme=dark] .gq,.guard .gq{background:#6B7072}
-.gq.moving,html[data-theme=dark] .gq.moving,.guard .gq.moving{background:#3FA89A}
-.gq.quiet,html[data-theme=dark] .gq.quiet,.guard .gq.quiet{background:#F87415}
-.gq.now,.guard .gq.now{background:#7FD6AD}
+.gi{flex:none;display:block}
+.gpic{display:inline-grid;place-items:center;flex:none;color:var(--mute);font-style:normal}
+.gpic.moving,.gpic.even{color:var(--green)}
+.gpic.quiet{color:var(--hi)}
+.gpic.guess{padding:3px;margin:-4px;border:1px dashed currentColor;border-radius:6px}
+.gq-tag .gpic.guess{margin:-3px 0}
+.guard .gpic{color:rgba(255,255,255,.72)}
+.guard .gpic.now,.gpic.now{color:#7FD6AD}
 .gq-tag{display:inline-flex;align-items:center;gap:7px;min-width:0;font-size:13px;line-height:18px;color:var(--mute)}
 .gq-tag>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media (prefers-color-scheme:dark){html:not([data-theme=light]) .gq:not(.moving,.quiet,.now){background:#6B7072}}
 
-.h2-goal{flex:0 1 auto;max-width:38%;font-size:12.5px;color:var(--faint)}
-@media (max-width:640px){.h2-goal{max-width:16px}.h2-goal>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+.h2-goal{flex:0 1 auto;max-width:38%;font-size:12.5px;color:var(--mute)}
+@media (max-width:640px){.h2-goal{max-width:20px}.h2-goal>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}}
+
+/* The ring */
+.gr{position:relative;display:inline-grid;place-items:center;flex:none;color:var(--ink);--trk:rgba(0,0,0,.1)}
+html[data-theme=dark] .gr{--trk:rgba(255,255,255,.11)}
+.gr>svg:first-child{position:absolute;inset:0;fill:none;stroke:var(--trk);stroke-linecap:round}
+.gr .on{stroke:var(--green)}
+.gr .none{stroke:transparent}
+.gr:not(.still) path,.gr:not(.still) circle{transition:stroke .5s var(--ease-out,ease),stroke-dasharray .5s var(--ease-out,ease)}
+.gr.quiet{color:var(--hi)}
+
+/* The picture on a task: tap it to say which goal it moves */
+.gk{all:unset;box-sizing:border-box;position:relative;flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:8px;cursor:pointer;color:var(--faint)}
+.gk::after{content:"";position:absolute;inset:-6px -4px}
+.gk:hover,.gk[aria-expanded=true]{background:var(--mint2)}
+html[data-theme=dark] .gk:hover,html[data-theme=dark] .gk[aria-expanded=true]{background:rgba(255,255,255,.07)}
+.gk:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+.gk.on{color:var(--green)}
+.gk.quiet{color:var(--hi)}
+.gk.guess{border:1px dashed var(--green)}
+.gk[disabled]{opacity:.5}
+.gk-menu{width:270px;max-height:min(420px,calc(100dvh - 32px));overflow:auto}
+.gk-menu button{justify-content:flex-start;gap:11px}
+.gk-menu button>span:not(.sr){flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gk-menu button .gi{color:var(--green)}
+.gk-menu button.none .gi{color:var(--mute)}
+.gk-menu button[aria-checked=true]{font-weight:600;color:var(--ink)}
+.gk-menu button>i{font-style:normal;color:var(--green)}
+.gk-menu small{margin-left:auto}
+.gk-split{display:inline-flex;flex:none;border:1px solid var(--line2);border-radius:7px}
+.gk-split button{all:unset;box-sizing:border-box;position:relative;cursor:pointer;height:26px;display:grid;place-items:center;font-size:12.5px;line-height:16px;font-weight:500}
+.gk-split button:first-child{padding:0 10px;color:var(--green);border-radius:6px 0 0 6px}
+.gk-split button:last-child{width:26px;color:var(--mute);border-left:1px solid var(--line2);border-radius:0 6px 6px 0}
+.gk-split button:hover,.gk-split button[aria-expanded=true]{background:var(--mint2)}
+.gk-split button::after{content:"";position:absolute;inset:-9px 0}
+.gk-split button:focus-visible{outline:2px solid var(--green);outline-offset:1px}
+@media (hover:none){.gk-split button{height:32px;font-size:13.5px}.gk-split button:first-child{padding:0 14px}.gk-split button:last-child{width:34px}}

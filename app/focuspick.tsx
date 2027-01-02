@@ -296,7 +296,7 @@ export function SmallThing({ things, evening, checked = null }: { things: PickT[
             <input type="hidden" name="op" value="done" /><input type="hidden" name="key" value={t.key} /><input type="hidden" name="title" value={t.title} />
             <DoneCircle title={t.title} />
           </form>
-          <span className="st-title">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}{t.goal ? <GoalMark name={t.goal.name} className="st-goal" /> : null}</span>
+          <span className="st-title">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}{t.goal ? <GoalMark name={t.goal.name} icon={t.goal.icon} guess={t.goal.guess} className="st-goal" /> : null}</span>
           <button type="button" className="st-x" aria-label={evening ? `Not tonight: ${t.title}` : `Not now: ${t.title}`} title={evening ? "Not tonight" : "Not now"} onClick={() => setSkipped((s) => [...s, t.key])}>
             <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden><path d="M1.5 1.5l9 9M10.5 1.5l-9 9" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></svg>
           </button>

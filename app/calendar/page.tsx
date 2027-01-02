@@ -14,6 +14,7 @@ import { EventFromQuery, type PanelEvent } from "../eventpanel";
 import { evKey } from "@/lib/evkey";
 import { BlockFromQuery, type BlockShared } from "../blockpanel";
 import { panelBlocks } from "@/lib/blockpanel";
+import { ThemeSuggest } from "../themechip";
 import type { ListTask } from "../blockmenu";
 import { Ask } from "../ask";
 import { DayTasks, WeekBoard, type BoardDay, type BoardTask } from "../weekboard";
@@ -108,6 +109,15 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
   if (week && wk) {
     const sunday = wk.days[6].ymd;
     const title = `${dateLabel(wk.monday, { month: "short", day: "numeric" })} – ${dateLabel(sunday, wk.monday.slice(5, 7) === sunday.slice(5, 7) ? { day: "numeric" } : { month: "short", day: "numeric" })}`;
+    // Theme days (goals design, screen 11): an all-day "Theme: …" on your own calendar says what a day is for.
+    const themesLib = await import("@/lib/themes");
+    const goals = await (await import("@/lib/goals")).listGoals().catch(() => []);
+    const { goalTags } = await import("@/lib/goalweek");
+    const themes = await themesLib.themesBetween(wk.monday, sunday).catch(() => new Map());
+    const [gtags, writers, suggest] = await Promise.all([
+      goals.length ? goalTags().catch(() => []) : [], import("@/lib/blocks").then((m) => m.calendarWriters()).catch(() => []),
+      themesLib.themeIdea(wk.monday, themes).catch(() => null),
+    ]);
     const [of, none] = await Promise.all([tasksFor(wk.monday, sunday, todayYmd), noDay(null, 200).catch(() => [])]);
     const days: BoardDay[] = wk.days.map((d) => {
       const tasks = of(d.ymd);
@@ -118,9 +128,10 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
       return {
         ymd: d.ymd, wd: dateLabel(d.ymd, { weekday: "short" }), date: String(Number(d.ymd.slice(8))), href: q(d.ymd, false), today: d.ymd === todayYmd, past: d.ymd < todayYmd,
         open: d.openMin, planned: load(tasks.filter((x) => !inBlock.has(`task:${x.id}`))),
+        theme: (() => { const th = themes.get(d.ymd) ?? null; return th ? { name: th.name, recurring: th.recurring, tone: gtags.find((g) => g.id === themesLib.goalOfTheme(th, goals)?.id)?.tone ?? null } : null; })(), canTheme: writers.length > 0 && d.ymd >= todayYmd,
         events: [...meets, ...held].sort((x, y) => x.at - y.at).map(({ at: _at, ...e }) => e), tasks,
       };
-    }).filter((d) => !isWeekend(d.ymd) || d.today || d.events.length || d.tasks.length);
+    }).filter((d) => !isWeekend(d.ymd) || d.today || d.theme || d.events.length || d.tasks.length);
     const room = days.filter((d) => !d.past && !isWeekend(d.ymd)).map((d) => ({ d, left: d.open - d.planned })).sort((x, y) => y.left - x.left);
     const roomiest = room[0] && room[0].left >= 30 ? room[0].d : null;
     const line = !wk.connected ? "Connect Google Calendar in Settings to see your week here."
@@ -135,7 +146,8 @@ export default async function CalendarPage({ searchParams }: { searchParams: Pro
           </div>
           {controls}
         </header>
-        <WeekBoard days={days} noDay={none.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes, done: false }))} />
+        <WeekBoard days={days} noDay={none.map((x) => ({ id: x.id, title: x.title, minutes: x.minutes, done: false }))} goals={gtags.map(({ id, name, tone }) => ({ id, name, tone }))} />
+        {suggest ? <ThemeSuggest idea={suggest} /> : null}
         <Suspense fallback={null}><PrepFromQuery preps={mp} /></Suspense>
         <Suspense fallback={null}><EventFromQuery events={wk.days.flatMap((d) => d.meetings.map(toPanel))} preps={mp} /></Suspense>
       </main>

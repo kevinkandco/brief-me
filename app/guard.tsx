@@ -7,7 +7,7 @@ import { awayFoot, awayLine } from "@/lib/catchup";
 import { autoRefresh, extendMode, keepFocus, setMode } from "./actions";
 import { HoldButton, PeekView, useHoldToPeek, type PeekData } from "./peek";
 import { useNow } from "./live";
-import { FocusTask, SmallThing, type CheckedT, type PickT, type RestT, type WorkingT } from "./focuspick";
+import { FocusTask, SmallThing, type CheckedT, type FocusGoals, type PickT, type RestT, type WorkingT } from "./focuspick";
 import { Scene } from "./scene";
 import { MusicLine } from "./music";
 import type { Now } from "@/lib/spotify";
@@ -34,7 +34,7 @@ const span = (ms: number) => {
 };
 
 /** Focus, away, offline and vacation, Lovable-style: a calm full-screen guard with a live timer and one way out. */
-export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek, picks = [], working = null, small = [], quick = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null, reading = null, worth = false }: { /** Something came in that a catch-up would tell you. */ worth?: boolean; reading?: ModeReading | null; mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; /** Away's Tasks sheet: short ones, even when suggestions on the screen are off. */ quick?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
+export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek, picks = [], working = null, small = [], quick = [], evening = false, claudeOn = 0, claudeDone = 0, claudeStuck = 0, prep = null, music = null, rest = { rest: [], more: 0, source: null }, owns = [], checked = null, meetings = [], prepNext = null, hands = {}, cnow = null, block = null, keep = null, place = null, reading = null, worth = false, goals = null, evenings = null }: { goals?: FocusGoals | null; /** "Four evenings free this week.", when free evenings are a goal. */ evenings?: string | null; /** Something came in that a catch-up would tell you. */ worth?: boolean; reading?: ModeReading | null; mode: string; startedAt: string; until: string | null; untilLabel: string | null; watched: number; interrupts: number; held: number; peek: PeekData; picks?: PickT[]; working?: WorkingT; small?: PickT[]; /** Away's Tasks sheet: short ones, even when suggestions on the screen are off. */ quick?: PickT[]; evening?: boolean; claudeOn?: number; claudeDone?: number; claudeStuck?: number; prep?: number | null; music?: Now | null; rest?: RestT; hands?: Record<string, import("@/lib/taskhand").TaskHand>; owns?: string[]; checked?: CheckedT | null; meetings?: PeekMeeting[]; prepNext?: { prep: Prep; lead: number } | null; cnow?: ClaudeNow | null; block?: import("./focusblock").BlockT | null; keep?: KeepOffer; place?: string | null }) {
   const now = useNow();
   const { stage, start, stop } = useHoldToPeek();
   const [ext, setExt] = useState(false);
@@ -103,9 +103,9 @@ export function Guard({ mode, startedAt, until, untilLabel, watched, held, peek,
         {asking
           ? <div className={`g-timer g-tf t-${mode} tu-over`}><span>Focus · block ended {new Date(askedAt!).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "America/Los_Angeles" })}</span><b>0:00</b></div>
           : <div className={`g-timer g-tf t-${mode}`}><span>{timerLabel}</span><b>{timer}</b></div>}
-        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} until={until} reading={reading} readAsk={readAsk} />
+        {focus ? <FocusTask picks={picks} rest={rest} working={working} owns={owns} checked={checked} hands={hands} block={block} cnow={cnow} until={until} reading={reading} readAsk={readAsk} goals={goals} />
           : <h1 className="g-ttl">{(mode === "away" || mode === "offline") && evening ? "No work tonight." : TITLE[mode] ?? "You're away"}</h1>}
-        {focus ? null : <p className="g-sub">{night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
+        {focus ? null : <p className="g-sub">{night && evenings ? evenings : night ? `Work waits for your ${untilLabel ? `${untilLabel} ` : "next "}brief.${peek.needs.length ? "" : " Nobody is waiting on you."}` : waitFor === "you're back" ? "Only what can't wait reaches you." : `Only what can't wait until ${waitFor} reaches you.`}</p>}
         {(mode === "away" || mode === "offline") && (small.length || checked) ? <SmallThing things={small} evening={evening} checked={checked} /> : null}
         {!focus && !calm && toRead ? <ReadLine item={toRead} onMore={() => setReadOpen(true)} /> : null}
         {calm || (focus && block) ? null /* the block lists Claude's part itself, plus one line for the rest */

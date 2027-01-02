@@ -25,7 +25,8 @@ import { QuietTasks } from "../sched";
 import { quietTasks } from "@/lib/sched";
 import { quietLine } from "@/lib/schedtask";
 import { BehindTheScenes, type Wrapped } from "./fyi";
-import { GoalsProposal, goalTone } from "../goals";
+import { goalTone } from "../goals";
+import { GoalNews } from "./goalnews";
 import { activeGoals, goalMatcher, listGoals } from "@/lib/goals";
 import { loadFyi, type Fyi } from "@/lib/fyi";
 import { inboxState, KIND_LABEL, UNDO_DAYS, type Cleanup } from "@/lib/cleanup";
@@ -250,6 +251,9 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
   const cuSince = catching ? sinceWords(away.session.started_at) : "";
   const doneLine = catching ? claudeLine || (t.agentDone.length ? `${t.agentDone.length === 1 ? "An agent finished" : `Agents finished ${t.agentDone.length} things`}: ${t.agentDone.slice(0, 2).map((x) => x.replace(/\.$/, "")).join("; ")}.` : "") : "";
 
+  // Your goals: only what changed since the last brief (goals design, screen 4).
+  const goalRows = await import("@/lib/goalweek").then((m) => m.goalNews()).catch(() => []);
+
   // Triage from the dock: just the ones that can't wait, or everything.
   const triageOffer = items.length ? { total: items.length } : null;
 
@@ -285,6 +289,10 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
     const bits = [kept ? `kept ${plural(kept, "email")} out of your brief` : "", fyiData.archived ? `moved ${fyiData.archived} out of your inbox` : ""].filter(Boolean);
     return bits.length ? `I ${bits.join(" and ")} ${from}.` : wrapped.length ? `${plural(wrapped.length, "thing")} wrapped up without you ${from}.` : "";
   })();
+
+  const showFyi = !!(fyiData && (fyiData.kept || fyiData.archived || fyiData.legacy.length || wrapped.length)) || quiet.length > 0;
+  const keptN = (fyiData?.kept ?? 0) || keptEmails;
+  const fyiLabel = keptN ? `${plural(keptN, "email")} kept out` : fyiData?.archived ? `${plural(fyiData.archived, "email")} moved out of your inbox` : wrapped.length ? `${plural(wrapped.length, "thing")} wrapped up without you` : "Handled quietly";
 
   const taskNewsNow = await import("@/lib/tasks").then((m) => m.taskNews()).catch(() => ({ moved: null, stuck: null, spread: null }));
   return (
@@ -343,9 +351,6 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         </div>
       ) : null}
 
-      {/* Paper Pa16 A: Brief Me proposes goals from your tools; one tap each. Gone once answered. */}
-      <GoalsProposal />
-
       {checks !== undefined && t.blind ? <QuickChecks first={t.blind} max={checks === "more" ? 10 : 3} /> : null}
 
       {dayList ? <DayList day={dayList} /> : null}
@@ -380,6 +385,8 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         ) : null}
       </section>}
 
+      <GoalNews items={goalRows} />
+
       {week ? (
         <section className="lb" id="ch-week">
           <div className="b-label">Your week</div>
@@ -405,47 +412,37 @@ export default async function BriefPage({ searchParams }: { searchParams: Promis
         </details>
       ) : null}
 
-      {waitRows.length ? (
-        <details className="lb grp fold mob-only" open>
-          <summary><span>Waiting on others · {waitRows.length}{nextBackWords ? `, ${nextBackWords}` : ""}</span><span className="m">Show ›</span></summary>
-          <WaitingList rows={waitRows} show={waitRows.length} items={t.waitingItems} rowsProps={rowsProps} />
-        </details>
-      ) : null}
-      {slipRows.length ? (
-        <details className="lb grp fold mob-only" open>
-          <summary><span>From your list · {slipRows.length} {slipRows.length === 1 ? "keeps" : "keep"} rolling over</span><span className="m">Show ›</span></summary>
-          <SlipList rows={slipRows} items={slipItems} rowsProps={rowsProps} />
-        </details>
-      ) : null}
-
-      {waitRows.length ? (
-        <section className="lb dsk-only" id="ch-waiting">
-          <div className="b-label">Waiting on others <span className="n">{waitRows.length}</span><span className="hint-r">{nextBackWords || "I\u2019ll tell you when they reply"}</span></div>
-          <WaitingList rows={waitRows} items={t.waitingItems} rowsProps={rowsProps} />
-        </section>
-      ) : null}
-
-      {slipRows.length ? (
-        <section className="lb dsk-only" id="ch-slipping">
-          <div className="b-label">Slipping <span className="n">{slipRows.length}</span><span className="hint-r">rolling over with no time spent</span></div>
-          <SlipList rows={slipRows} items={slipItems} rowsProps={rowsProps} />
+      {/* One line each, closed: what you're waiting on, what keeps rolling over, and (below) what was kept out. */}
+      {waitRows.length || slipRows.length || showFyi ? (
+        <section className="lb cw" id="ch-waiting">
+          <div className="b-label">Can wait</div>
+          {waitRows.length ? (
+            <details className="grp fold">
+              <summary><span>{waitRows.length} you&apos;re waiting on</span><span className="m">{nextBackWords ? <i>{nextBackWords}</i> : null} ›</span></summary>
+              <WaitingList rows={waitRows} show={waitRows.length} items={t.waitingItems} rowsProps={rowsProps} />
+            </details>
+          ) : null}
+          {slipRows.length ? (
+            <details className="grp fold" id="ch-slipping">
+              <summary><span>{slipRows.length} {slipRows.length === 1 ? "task keeps" : "tasks keep"} rolling over</span><span className="m">›</span></summary>
+              <SlipList rows={slipRows} items={slipItems} rowsProps={rowsProps} />
+            </details>
+          ) : null}
+          {showFyi ? (
+          <BehindTheScenes label={fyiLabel} data={fyiData ?? NO_FYI} wrapped={wrapped} sentence={fyiSentence}
+            tasks={quietSays ? <QuietTasks head={quietSays.head} names={quietSays.names} rows={quiet.map((q) => ({ key: q.key, name: q.name, at: q.at, note: `${q.n === 1 ? "Ran once" : `Ran ${q.n} times`}, ${q.changed ? "kept out of your brief" : "nothing changed"}` }))} /> : null}
+            rules={inbox && inbox.mode !== "off" ? (
+              <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
+                reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />
+            ) : undefined} />
+          ) : null}
         </section>
       ) : null}
 
       {missive && missive.open ? (
         <section className="lb mv-sec"><AssignedLine open={missive.open} /></section>
       ) : null}
-
-      {(fyiData && (fyiData.kept || fyiData.archived || fyiData.legacy.length || wrapped.length)) || quiet.length ? (
-        <footer className="b-end quietfoot">
-          <BehindTheScenes data={fyiData ?? NO_FYI} wrapped={wrapped} sentence={fyiSentence}
-            tasks={quietSays ? <QuietTasks head={quietSays.head} names={quietSays.names} rows={quiet.map((q) => ({ key: q.key, name: q.name, at: q.at, note: `${q.n === 1 ? "Ran once" : `Ran ${q.n} times`}, ${q.changed ? "kept out of your brief" : "nothing changed"}` }))} /> : null}
-            rules={inbox && inbox.mode !== "off" ? (
-              <Inbox mode={inbox.mode} rules={inbox.rules} keep={inbox.keep} suggested={inbox.suggested.map(ibRow)} archived={inbox.archived.map(ibRow)} canArchive={inbox.canArchive}
-                reconnect={inbox.needsReconnect} findUrls={inbox.findUrls} undoDays={UNDO_DAYS} />
-            ) : undefined} />
-        </footer>
-      ) : null}
+      <div className="quietfoot" />
 
       <ModeDock briefId={brief?.id} triage={triageOffer} suggestions={moment.key === "friday_wrap" ? ["What can wait till Monday?", "What did I get done this week?", "Anything I need to handle this weekend?"]
           : moment.key === "monday_morning" ? ["What happened over the weekend?", "What should I focus on this week?", "Which meetings need prep?"]

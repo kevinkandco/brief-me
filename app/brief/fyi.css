@@ -52,3 +52,27 @@
 .fyi-wait{color:#6B6B6B}
 .fyi-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:70;padding:10px 16px;border-radius:999px;background:var(--ink);color:var(--bg2);font-size:13px;box-shadow:0 8px 24px -12px rgba(0,0,0,.4)}
 .ip-body>.ip-mail,.ip-body>.ip-sec,.ip-body>.wc,.ip-body>.call-line{flex-shrink:0}
+
+/* Your goals, and Can wait (goals design, screen 4). */
+.gn ul{list-style:none;margin:0;padding:0}
+.gn li{display:flex;align-items:flex-start;gap:14px;padding:13px 0;border-bottom:1px solid var(--line)}
+.gn li:last-child{border-bottom:0}
+.gn li>.gq{margin-top:7px}
+.gn .t{flex:1;min-width:0;font-size:15px;line-height:22px;font-weight:550;color:var(--ink)}
+.gn .t a{color:inherit;text-decoration:none}
+.gn .t a:hover{text-decoration:underline;text-underline-offset:3px}
+.gn small{display:block;margin-top:1px;font-size:13.5px;line-height:20px;font-weight:400;color:var(--mute)}
+.gn .gn-b{all:unset;box-sizing:border-box;flex:none;padding:5px 11px;border:1px solid var(--line2);border-radius:8px;font-size:13px;line-height:18px;font-weight:500;color:var(--green);cursor:pointer}
+.gn .gn-b:hover{border-color:var(--green)}
+.gn .gn-b:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.gn-ok{flex:none;padding:6px 0;font-size:13px;line-height:18px;color:var(--green)}
+.cw .grp.fold{margin:0;border-top:1px solid var(--line)}
+.cw .b-label+.grp.fold{border-top:0}
+.cw .grp.fold>summary{font-size:14px;color:var(--sub)}
+.cw .grp.fold>summary i{font-style:normal;font-size:13px;margin-right:8px}
+@media (max-width:640px){.gn .gn-b{padding:9px 13px}}
+.cw .fyi{margin:0;padding:0;border:0;border-top:1px solid var(--line)}
+.cw .fyi.open{padding-bottom:14px}
+.cw .fyi .fyi-row1{all:unset;box-sizing:border-box;display:flex;justify-content:space-between;width:100%;padding:12px 0;font-size:14px;line-height:20px;color:var(--sub);cursor:pointer}
+.cw .fyi .fyi-row1 span:last-child{color:var(--faint)}
+.cw .fyi .fyi-row1:focus-visible{outline:2px solid var(--green);outline-offset:2px;border-radius:4px}

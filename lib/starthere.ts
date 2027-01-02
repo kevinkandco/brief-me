@@ -3,6 +3,7 @@ import type { Prep } from "./prep";
 import type { ClaudeNow } from "./claudeline";
 import type { Pick } from "./modes";
 import { span } from "./ideatime";
+import { isEvenings, type GoalTone } from "./goalline";
 
 /**
  * Start here (Paper "Start here (Dec 14)", Pa1I). Our take on Sunsama's suggested starting points, without the
@@ -21,7 +22,7 @@ import { span } from "./ideatime";
 
 export type StartKind = "prep" | "claude" | "resume" | "goal" | "focus" | "task" | "brief" | "week" | "noted" | "marked";
 export type StartAction =
-  | { type: "focus"; label: string; untilIso: string; title: string; key: string; source: string | null; url: string | null }
+  | { type: "focus"; label: string; untilIso: string; /** A set length from when you tap, in place of untilIso. */ minutes?: number; title: string; key: string; source: string | null; url: string | null }
   | { type: "link"; label: string; href: string }
   | { type: "result"; label: string; loopId: string }
   /** Hold a focus block for what you marked in triage (Paper Pb1U, E). */
@@ -33,6 +34,8 @@ export type StartPoint = {
   minutes: number | null;
   /** One line, a few words: why this one. */
   why: string;
+  /** The goal it moves, shown after the minutes in place of why. */
+  goal?: { name: string; tone: GoalTone } | null;
   action: StartAction;
   /** What a focus on it would work on, when you can choose the time. Null for things you only open. */
   focus: { title: string; key: string; source: string | null; url: string | null } | null;
@@ -86,13 +89,14 @@ async function lastFocus(): Promise<{ title: string; key: string | null; source:
   return { title: w.title, key: w.key ?? null, source: w.source ?? null, url: w.url ?? null, ended: new Date(r.ended_at) };
 }
 
-type GoalOf = (p: Pick) => { name: string; behind: boolean; line: string | null } | null;
+type GoalOf = (p: Pick) => { id: string; name: string; behind: boolean; tone: GoalTone } | null;
 
 /** Goal lookup for picks: loop picks by their own goal tag, task picks by channel/objective. */
 async function goalLookup(picks: Pick[]): Promise<GoalOf> {
   const { listGoals, goalMatcher, activeGoals } = await import("./goals");
   const goals = await listGoals().catch(() => []);
   if (!activeGoals(goals).length) return () => null;
+  const { toneOf } = await import("./goalweek");
   const match = goalMatcher(goals);
   const loopIds = picks.map((p) => p.loop_id).filter((x): x is string => !!x);
   const ctx = loopIds.length ? await sql()<{ id: string; counterparty: string | null; title: string; source: string | null; context: Record<string, unknown> | null }[]>`
@@ -100,10 +104,11 @@ async function goalLookup(picks: Pick[]): Promise<GoalOf> {
   const byId = new Map(ctx.map((c) => [c.id, c]));
   return (p) => {
     const l = p.loop_id ? byId.get(p.loop_id) : null;
-    const g = l ? match(l as never) : match({ title: p.title, context: { task: { title: p.title, project: p.project ?? undefined } } });
-    if (!g) return null;
-    const full = goals.find((x) => x.id === g.id);
-    return { name: g.name, behind: full?.state === "behind" || full?.state === "quiet", line: full?.stateLine ?? null };
+    const told = goals.find((x) => x.tasks.includes(p.key));
+    const g = told ?? (l ? match(l as never) : match({ title: p.title, context: { task: { title: p.title, project: p.project ?? undefined } } }));
+    const full = g ? activeGoals(goals).find((x) => x.id === g.id) : null;
+    if (!full || full.not.includes(p.key)) return null;
+    return { id: full.id, name: full.name, behind: full.state === "behind" || full.state === "quiet", tone: toneOf(full) };
   };
 }
 
@@ -127,6 +132,8 @@ export type StartInput = {
   more?: Pick[];
   /** Tasks already in a block today: no need to suggest them again. */
   held?: string[];
+  /** The goal today's theme is about: its work gets first pick of open time. */
+  themeGoal?: string | null;
   marked?: { n: number; minutes: number; first: { id: string; title: string; source: string | null; url: string | null }; titles: string[]; slot: { start: number; end: number } | null } | null;
 };
 
@@ -197,8 +204,33 @@ export async function startPoints(inp: StartInput): Promise<{ points: StartPoint
     }
   }
 
+  // The next step on a goal, when its minutes fit before your next call. One at a time, and never one that's already blocked today.
+  const held = new Set(inp.held ?? []);
+  const steps = (await import("./goalweek").then((m) => m.nextSteps()).catch(() => []))
+    .filter((s) => !held.has(s.key) && !hidden.has(s.key) && (free === null ? canFocus : s.minutes <= free))
+    .filter((s) => !isEvenings(s.goal.name))
+    .sort((a, b) => Number(b.goal.id === inp.themeGoal) - Number(a.goal.id === inp.themeGoal) || Number(b.quiet) - Number(a.quiet));
+  const stuck = steps.find((s) => s.step.moves >= 3 && !s.step.asked);
+  const next = stuck ?? steps[0];
+  if (next) {
+    const { toneOf } = await import("./goalweek");
+    const t = { title: next.step.title, key: next.key, source: null, url: null };
+    out.push({
+      key: next.key, kind: "goal", title: next.step.title, minutes: next.minutes, why: next.goal.name, goal: { name: next.goal.name, tone: toneOf(next.goal) },
+      focus: t, task: null, score: next.goal.id === inp.themeGoal ? 1.2 : 1.7,
+      // Put off three times: ask once what's in the way, in place of offering it again.
+      action: stuck ? { type: "link", label: "What's in the way?", href: `/goals?stuck=${next.goal.id}` } : { type: "focus", label: "Focus", untilIso: inp.focusUntil.toISOString(), minutes: next.minutes, ...t },
+    });
+  }
+
   // Where you left off.
-  const last = await lastFocus();
+  let last = await lastFocus();
+  // A goal step you finished is done, not something to pick up.
+  const lk = (await import("./goalline")).fromStepKey(last?.key);
+  if (lk) {
+    const g = (await (await import("./goals")).listGoals().catch(() => [])).find((x) => x.id === lk.goalId);
+    if (!g?.week?.steps.some((x) => x.id === lk.stepId && !x.done_at)) last = null;
+  }
   const seenTitles = new Set<string>();
   if (last) {
     const key = last.key ?? `own:${last.title}`;
@@ -213,7 +245,6 @@ export async function startPoints(inp: StartInput): Promise<{ points: StartPoint
   }
 
   // The check-in's Where to focus, then today's plan. A behind goal moves a pick up.
-  const held = new Set(inp.held ?? []);
   const known = new Set(inp.picks.map((p) => p.key));
   const all = [...inp.picks, ...(inp.more ?? []).filter((p) => !known.has(p.key))].filter((p) => !held.has(p.key));
   const goalOf = await goalLookup(all);
@@ -223,7 +254,8 @@ export async function startPoints(inp: StartInput): Promise<{ points: StartPoint
     const g = goalOf(p);
     const isLoop = !!p.loop_id;
     const fitsNow = !p.minutes || free === null || p.minutes <= free;
-    const why = g?.behind ? `Your goal · ${clip(g.name, 40)}`
+    const themed = !!g && g.id === inp.themeGoal;
+    const why = g && !isLoop ? g.name
       : isLoop ? first(p.why) ?? "Where to focus"
       : [p.rolled && p.rolled >= 3 ? `Put off ${p.rolled} days` : "From your plan", p.project].filter(Boolean).join(" · ");
     const reply = isLoop && /^(gmail|slack)$/i.test(p.source ?? "");
@@ -231,10 +263,10 @@ export async function startPoints(inp: StartInput): Promise<{ points: StartPoint
       ? (isLoop ? { type: "link", label: "Open it", href: `/triage?item=${p.loop_id}` } : p.url ? { type: "link", label: "Open it", href: p.url } : focusAct(p))
       : focusAct(p);
     (known.has(p.key) ? out : pool).push({
-      key: p.key, kind: g?.behind ? "goal" : isLoop ? "focus" : "task", title: p.title, minutes: p.minutes ?? null, why,
+      key: p.key, kind: g?.behind ? "goal" : isLoop ? "focus" : "task", title: p.title, minutes: p.minutes ?? null, why, goal: g && (!isLoop || g.behind) ? { name: g.name, tone: g.tone } : null,
       focus: { title: p.title, key: p.key, source: p.source, url: p.url },
       action, task: { key: p.key, title: p.title, source: p.source, url: p.url, minutes: p.minutes ?? null },
-      score: (g?.behind ? 2.2 : isLoop ? 2.5 + (p.rank ?? i) * 0.3 : 5 + i * 0.2) + (fitsNow ? 0 : 1.5),
+      score: (themed ? 2.1 : g?.behind ? 2.2 : isLoop ? 2.5 + (p.rank ?? i) * 0.3 : 5 + i * 0.2) + (fitsNow ? 0 : 1.5),
     });
   });
 
@@ -280,10 +312,16 @@ export async function markStart(p: { key: string; title: string; kind: string; c
   // Already did it: check it off where it lives (task tool via the check-in, or close the item).
   if (p.choice === "done") {
     const raw = p.key.startsWith("resume:") ? p.key.slice(7) : p.key;
-    if (raw.startsWith("task:") || raw.startsWith("loop:")) {
+    if (/^(task|loop|goal):/.test(raw)) {
       const { markDone } = await import("./taskdone");
       await markDone(raw, p.title).catch(() => null);
     }
+  }
+  // A goal step put off counts as moved; after three, Brief Me asks once what's in the way.
+  if (p.choice === "later" || p.choice === "week") {
+    const { fromStepKey } = await import("./goalline");
+    const s = fromStepKey(p.key.replace(/^resume:/, ""));
+    if (s) await (await import("./goalweek")).stepMoved(s.goalId, s.stepId).catch(() => null);
   }
   // A wrong pick with words becomes a lesson every judge reads, so the check-in stops suggesting things like it.
   if (p.choice === "wrong" && p.note?.trim()) {

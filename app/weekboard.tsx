@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { moveTask } from "./actions/tasks";
 import { DayButton, DoneCircle, openTask, sayTask } from "./tasks";
+import { ThemeChip } from "./themechip";
 import { len } from "@/lib/tasktext";
 
 /**
@@ -15,13 +16,16 @@ export type BoardTask = { id: string; title: string; minutes: number | null; don
 export type BoardDay = {
   ymd: string; wd: string; date: string; href: string; today: boolean; past: boolean;
   open: number; planned: number;
+  /** What the day is for (an all-day "Theme: …" on the calendar), and whether one can be set. */
+  theme: { name: string; recurring: boolean; tone: string | null } | null; canTheme: boolean;
   events: { key: string; time: string; title: string; href: string; past: boolean; free: boolean; block: boolean; prep: boolean }[];
   tasks: BoardTask[];
 };
 
+const WD: Record<string, string> = { Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday" };
 /** A packed day shows this many until you ask for the rest. */
 const COL = 8;
-export function WeekBoard({ days, noDay }: { days: BoardDay[]; noDay: BoardTask[] }) {
+export function WeekBoard({ days, noDay, goals = [] }: { days: BoardDay[]; noDay: BoardTask[]; goals?: { id: string; name: string; tone: string }[] }) {
   const router = useRouter();
   const [moved, setMoved] = useState<Record<string, string>>({});
   const [drag, setDrag] = useState<string | null>(null);
@@ -72,6 +76,7 @@ export function WeekBoard({ days, noDay }: { days: BoardDay[]; noDay: BoardTask[
           return (
             <section key={d.ymd} className={`wb-d${d.today ? " today" : ""}${d.past ? " past" : ""}${over === d.ymd ? " over" : ""}`} aria-label={`${d.wd} ${d.date}`} {...zone(d.ymd, !d.past)}>
               <Link href={d.href} className="wb-h"><b>{d.wd}</b> {d.date}</Link>
+              <ThemeChip day={d.ymd} label={WD[d.wd] ?? d.wd} theme={d.theme} tone={d.theme?.tone ?? null} goals={goals} canWrite={d.canTheme} />
               {d.past ? null : (
                 <>
                   <i className={`wb-bar${full > 1 ? " full" : ""}`} aria-hidden><u style={{ width: `${Math.min(100, Math.round(full * 100))}%` }} /></i>

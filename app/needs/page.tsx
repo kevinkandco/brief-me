@@ -14,6 +14,7 @@ import { schedTag } from "@/lib/schedtask";
 import { firstName, shortAgo, SOURCE_NAME, tomorrowNine } from "@/lib/listfmt";
 import type { RowItem } from "../rows";
 import { assignedSummary } from "@/lib/missive";
+import { NeedsTabs } from "../goals/tabs";
 import { AssignedLine } from "../missivepanel";
 
 export const dynamic = "force-dynamic";
@@ -90,7 +91,7 @@ export default async function NeedsPage({ searchParams }: { searchParams: Promis
           <h1>What needs your attention</h1>
           <p className="sub">{items.length ? `${plural(items.length, "thing")}${urgent ? ` · ${urgent} before ${nextCall ? `your ${hmFull(nextCall.start)} call` : "anything else"}` : ""}. Everything else is handled.` : "Nothing needs you. I'll hold anything that can wait."}</p>
         </div>
-        {items.length ? <Link className="btn primary" href="/triage?one">Triage {items.length}</Link> : null}
+        <div className="lp-side"><NeedsTabs on="needs" waiting={waitingRows.length} />{items.length ? <Link className="btn primary" href="/triage?one">Triage {items.length}</Link> : null}</div>
       </header>
       <NeedsList items={panelItems} initial={opened?.id ?? null} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} groups={[
         { label: nextCall ? `Before your ${hmFull(nextCall.start)} call` : "First", rows: first.map((i) => row(i, later)) },

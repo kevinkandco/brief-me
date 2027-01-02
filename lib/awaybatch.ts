@@ -12,7 +12,7 @@ import type { Plan } from "./handoff";
  * stuck on something only you can answer before you're back, and the results land in the brief's Needs you.
  */
 
-export type AwayPick = { key: string; title: string; source: string | null; url: string | null; minutes: number | null; does: string; back: string; on: boolean; ask: { q: string; options: string[] } | null };
+export type AwayPick = { key: string; title: string; source: string | null; url: string | null; minutes: number | null; does: string; back: string; on: boolean; ask: { q: string; options: string[] } | null; goal?: import("./goalline").GoalTagT | null };
 export type BatchPick = { key: string; title: string; source: string | null; url: string | null; minutes: number | null; answer?: string | null; note?: string | null };
 export type AwaySuggest = { picks: AwayPick[]; left: { title: string; why: string } | null; needYou: number };
 

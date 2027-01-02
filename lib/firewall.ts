@@ -384,6 +384,9 @@ export const CAPTURE_RE = /^\s*(remind me|remember( to| that)?|don'?t let me for
 export async function capture(text: string, via: string, when?: string | null) {
   const said = text.trim().slice(0, 1000);
   if (!said) return { ok: false as const, error: "Say something to remember" };
+  // "Idea: …" is kept with its goal: no date, no task, no alert (lib/ideas.ts).
+  const { isIdea, keepIdea } = await import("./ideas");
+  if (isIdea(said)) { const r = await keepIdea(said, via).catch((e) => { console.error("idea", e); return null; }); if (r) return r; }
   const db = sql();
   const title = said.replace(CAPTURE_RE, "").replace(/^[\s,:-]+/, "").replace(/^\w/, (c) => c.toUpperCase()).slice(0, 140) || said.slice(0, 140);
   const key = `capture:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

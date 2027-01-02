@@ -5,12 +5,14 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { awayAnswerAction, awayGiveAction, awayResumeAction, awayStopAction, awaySuggestAction, awayWhenAction, chooseWork, noteAction, noteUndoAction, noteWhenAction } from "./actions";
 import { CheckedLine, DoneCircle, isRecent, type CheckedT, type PickT } from "./focuspick";
+import { GoalMark } from "./goaltag";
 import { TaskResultPanel } from "./taskhand";
 import type { ClaudeItem, ClaudeNow } from "@/lib/claudeline";
 import type { AwayPick, AwaySuggest } from "@/lib/awaybatch";
 import { backSentence, type Back, type BackPick } from "@/lib/backto";
 import { plusDays, ymd } from "@/lib/comesback";
 import { noteWhens, type NoteMeeting, type NoteWhen } from "@/lib/notewhen";
+import { ideaUndo } from "./ideabar";
 import "./noteline.css";
 import "./awaybar.css";
 
@@ -23,7 +25,7 @@ type Sheet = "tasks" | "claude";
 type Ask = { q: string; options: string[] };
 type Toast =
   | { k: "claude"; n: number; id: string | null; back: Back | null; ask: Ask | null; late?: boolean }
-  | { k: "task"; n: number; id: string; whens: NoteWhen[]; pick: NoteWhen }
+  | { k: "task"; n: number; id: string; whens: NoteWhen[]; pick: NoteWhen; idea?: { goal: string | null } | null }
   | { k: "stopped"; n: number; id: string; title: string }
   | { k: "err"; n: number; msg: string };
 
@@ -99,7 +101,7 @@ export function AwayBar({ mode, until, evening, meetings, quick, rest, cnow, che
     setSaving(false);
     if (!r?.ok) { setToast({ k: "err", n: ++seq.current, msg: "Couldn't save it. Try again." }); return; }
     setText(""); setTyping(null);
-    setToast({ k: "task", n: ++seq.current, id: r.id, whens, pick: whens[0] });
+    setToast({ k: "task", n: ++seq.current, id: r.id, whens, pick: whens[0], idea: r.idea });
   };
   const give = async (g: { text: string } | { pick: AwayPick | PickT }) => {
     const n = ++seq.current;
@@ -132,7 +134,7 @@ export function AwayBar({ mode, until, evening, meetings, quick, rest, cnow, che
     const t = toast;
     if (!t) return;
     setToast(null); setMenu(false);
-    if (t.k === "task") await noteUndoAction(t.id).catch(() => null);
+    if (t.k === "task") await (t.idea ? ideaUndo(t.id) : noteUndoAction(t.id)).catch(() => null);
     else if (t.k === "stopped") { await awayResumeAction(t.id).catch(() => null); router.refresh(); }
     else if (t.k === "claude") {
       if (!t.id) { if (early.current[t.n]) early.current[t.n].undo = true; }
@@ -183,10 +185,10 @@ export function AwayBar({ mode, until, evening, meetings, quick, rest, cnow, che
         </div>
       ) : null}
       <div className="ab-line">
-        <span>{toast.k === "err" ? toast.msg : toast.k === "stopped" ? `Stopped: ${toast.title}` : toast.k === "task" ? `Added. ${toast.pick.line}` : !toast.id ? "Giving it to Claude…" : `Started. ${startedWhen(toast.back)}`}</span>
+        <span>{toast.k === "err" ? toast.msg : toast.k === "stopped" ? `Stopped: ${toast.title}` : toast.k === "task" && toast.idea ? (toast.idea.goal ? `Kept with ${toast.idea.goal}.` : "Kept. It waits on Goals.") : toast.k === "task" ? `Added. ${toast.pick.line}` : !toast.id ? "Giving it to Claude…" : `Started. ${startedWhen(toast.back)}`}</span>
         {toast.k === "err" ? null : (
           <span className="ab-acts">
-            {toast.k === "task" || (toast.k === "claude" && toast.id) ? <button type="button" aria-expanded={menu} onClick={() => setMenu(!menu)}>Change when</button> : null}
+            {(toast.k === "task" && !toast.idea) || (toast.k === "claude" && toast.id) ? <button type="button" aria-expanded={menu} onClick={() => setMenu(!menu)}>Change when</button> : null}
             <button type="button" className="dim" onClick={() => void undo()}>Undo</button>
           </span>
         )}
@@ -306,14 +308,14 @@ function TaskSheet({ all, setAll, quick, rest, checked, suggest, field, onGive }
     </>
   );
 }
-function TaskRow({ t, sub, children }: { t: { key: string; title: string; url?: string | null }; sub?: string; children?: ReactNode }) {
+function TaskRow({ t, sub, children }: { t: { key: string; title: string; url?: string | null; goal?: { name: string } | null }; sub?: string; children?: ReactNode }) {
   return (
     <li className="as-r">
       <form action={chooseWork}>
         <input type="hidden" name="op" value="done" /><input type="hidden" name="key" value={t.key} /><input type="hidden" name="title" value={t.title} />
         <DoneCircle title={t.title} />
       </form>
-      <span className="as-t">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}{sub ? <small>{sub}</small> : null}</span>
+      <span className="as-t">{t.url ? <a href={t.url} target="_blank" rel="noreferrer">{t.title}</a> : t.title}{t.goal ? <GoalMark name={t.goal.name} className="as-goal" /> : sub ? <small>{sub}</small> : null}</span>
       {children}
     </li>
   );

@@ -396,6 +396,8 @@ export async function setMode(formData: FormData) {
     await slackGoQuiet(mode, until).catch(() => null);
   } else {
     const db = sql();
+    const [live] = await db<{ mode: string }[]>`select mode from away_sessions where user_id = ${USER_ID} and ended_at is null order by started_at desc limit 1`.catch(() => []);
+    const wasFocus = live?.mode === "focus";
     // "I'm back" (nothing worth catching up on) goes home. Checked again here, in case something just landed.
     const { awayState, catchUpWorth } = await import("@/lib/away");
     const was = formData.get("then") === "brief" ? null : await awayState();
@@ -420,7 +422,9 @@ export async function setMode(formData: FormData) {
       const { cookies } = await import("next/headers");
       (await cookies()).set("bm_seen_at", String(Date.now() + 5000), { path: "/", maxAge: 60 * 60 * 24 * 7, sameSite: "lax" });
     }
-    redirect(resume || home ? "/" : "/brief?back");
+    // The Focus went to a goal: say so once, with what's next, before the brief.
+    const done = resume || home || !wasFocus ? null : await (await import("@/lib/goalweek")).justFocused().catch(() => null);
+    redirect(resume || home ? "/" : done ? `/done?s=${done}` : "/brief?back");
   }
   revalidatePath("/away");
   revalidatePath("/");
@@ -483,6 +487,12 @@ export async function subscribePush(sub: { endpoint: string; keys?: Record<strin
 export async function ask(question: string) {
   // "Remind me…", "I need to…": that's something to remember, not a question.
   const { CAPTURE_RE, capture } = await import("@/lib/firewall");
+  const { isIdea, keepIdea } = await import("@/lib/ideas");
+  if (isIdea(question)) {
+    const r = await keepIdea(question, "app");
+    revalidatePath("/goals");
+    return r.ok ? { ok: true, answer: r.goal ? `Kept with ${r.goal.name}. No date and no task.` : "Kept. It waits on Goals until it has one." } : { ok: false, error: r.error };
+  }
   if (CAPTURE_RE.test(question)) {
     const r = await capture(question, "app");
     revalidatePath("/");
@@ -752,6 +762,14 @@ export async function chooseWork(formData: FormData) {
     const source = String(formData.get("source") ?? "");
     const id = String(formData.get("id") ?? "") || null;
     const title = String(formData.get("title") ?? "") || null;
+    const { fromStepKey } = await import("@/lib/goalline");
+    const step = fromStepKey(id);
+    if (step) {
+      await (await import("@/lib/goalweek")).stepDone(step.goalId, step.stepId, false).catch(() => null);
+      await workingUndo(id, title);
+      revalidatePath("/");
+      return;
+    }
     const r = await undoDone(source, id, title).catch(() => false);
     await workingUndo(id ? `task:${id}` : null, title);
     // Only a task in another tool needs the check-in to put it back there.
@@ -1103,34 +1121,6 @@ export async function undoReply(loopId: string) {
 }
 
 // ---- Goals (Paper Pa16) ------------------------------------------------------------------------
-const asPush = (v: FormDataEntryValue | null) => (v === "push" || v === "guard" || v === "light" ? v : undefined);
-
-/** Yes / ✕ on a goal Brief Me proposed, with an optional edit of its name and by-when. */
-export async function decideGoalAction(formData: FormData) {
-  const { decideGoal } = await import("@/lib/goals");
-  const id = String(formData.get("id") ?? "");
-  const name = formData.get("name"), by = formData.get("by");
-  if (id) await decideGoal(id, formData.get("d") === "dismiss" ? "dismiss" : "confirm", { name: name === null ? undefined : String(name), by: by === null ? undefined : String(by) });
-  revalidatePath("/brief"); revalidatePath("/settings");
-}
-
-export async function saveGoalAction(formData: FormData) {
-  const { editGoal } = await import("@/lib/goals");
-  const id = String(formData.get("id") ?? "");
-  const get = (k: string) => { const v = formData.get(k); return v === null ? undefined : String(v); };
-  if (id) await editGoal(id, { name: get("name"), by: get("by"), moving: get("moving"), push: asPush(formData.get("push")) });
-  revalidatePath("/settings"); revalidatePath("/brief");
-}
-
-/** "Missing one? Say it how you'd say it to a friend." Saved as the user's own goal. */
-export async function addGoalAction(formData: FormData) {
-  const { suggestGoals } = await import("@/lib/goals");
-  const raw = String(formData.get("text") ?? "").trim();
-  if (raw.length < 3) return;
-  const m = raw.match(/^(.*?)\s+(?:by|before|in)\s+((?:end of |the end of )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4]|spring|summer|fall|autumn|winter|next year|this year|\d{4})[a-z]*\.?(?:\s+\d{1,2})?(?:,?\s+\d{4})?)\s*$/i);
-  await suggestGoals([{ name: (m ? m[1] : raw).replace(/^(my goal is( to)?|i want to)\s+/i, "").replace(/^./, (c) => c.toUpperCase()), by: m ? m[2] : null, push: "push", evidence: "You told me" }], "user", true);
-  revalidatePath("/brief"); revalidatePath("/settings");
-}
 
 export async function letGoGoalAction(formData: FormData) {
   const { letGo, keepGoal } = await import("@/lib/goals");
@@ -1257,7 +1247,11 @@ export async function answerLessonAction(dispatchId: string, right: boolean, wor
 /** Step away sheet: the few tasks Claude could move while you're out (lib/awaybatch.ts). */
 export async function awaySuggestAction() {
   const { awaySuggest } = await import("@/lib/awaybatch");
-  try { return await awaySuggest(); } catch { return { picks: [], left: null, needYou: 0 }; }
+  try {
+    const s = await awaySuggest();
+    const tags = await (await import("@/lib/goalweek")).tagsFor(s.picks.map(({ key, title }) => ({ key, title }))).catch(() => []);
+    return { ...s, picks: s.picks.map((p, i) => ({ ...p, goal: tags[i] ?? null })) };
+  } catch { return { picks: [], left: null, needYou: 0 }; }
 }
 
 /** Settings › Claude and the hand-off panel's "Works in ▾" (lib/places.ts). */
@@ -1322,7 +1316,7 @@ export async function startMarkAction(p: { key: string; title: string; kind: str
 export async function noteAction(p: { text: string; via: string; at: string | null; line: string | null }) {
   const { saveNote } = await import("@/lib/notes");
   const r = await saveNote(String(p.text ?? ""), String(p.via ?? "focus"), p.at ?? null, p.line ?? null);
-  return r.ok ? { ok: true as const, id: r.id, title: r.title } : { ok: false as const, error: r.error };
+  return r.ok ? { ok: true as const, id: r.id, title: r.title, idea: "idea" in r ? { goal: (r as unknown as { goal: { name: string } | null }).goal?.name ?? null } : null } : { ok: false as const, error: r.error };
 }
 export async function noteWhenAction(id: string, at: string | null, line: string) {
   const { setNoteWhen } = await import("@/lib/notes");

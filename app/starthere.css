@@ -60,3 +60,7 @@ html[data-theme=dark] .sh-time{color-scheme:dark}
   .sh-time{height:34px;font-size:16px}
   .sh-why input{font-size:16px}
 }
+
+/* A goal's step: how long, then the goal it moves. */
+.sh-d.g{display:flex;align-items:center;gap:10px}
+.sh-d.g .gq-tag{font-size:12px;line-height:16px;gap:6px}

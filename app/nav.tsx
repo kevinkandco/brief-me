@@ -38,8 +38,8 @@ import { Rail, type RailCounts, type RailTab } from "./rail";
 import { Logo } from "./icons";
 
 const LABEL: Record<string, string> = { focus: "Focus", away: "Away", offline: "Offline", vacation: "Vacation" };
-type Tab = "today" | "away" | "settings" | "needs" | "waiting" | "calendar" | "reading" | "brief";
-const RAIL: Record<Tab, RailTab> = { today: "home", away: null, settings: "settings", needs: "needs", waiting: "waiting", calendar: "calendar", reading: "reading", brief: null };
+type Tab = "today" | "away" | "settings" | "needs" | "waiting" | "goals" | "calendar" | "reading" | "brief";
+const RAIL: Record<Tab, RailTab> = { today: "home", away: null, settings: "settings", needs: "needs", waiting: "needs", goals: "goals", calendar: "calendar", reading: "reading", brief: null };
 
 export { Logo };
 
@@ -53,7 +53,8 @@ const Sliders = () => (
 export type Crumb = { label: string; href?: string };
 const CRUMB: Partial<Record<Tab, Crumb[]>> = {
   needs: [{ label: "Needs you" }],
-  waiting: [{ label: "Waiting on others" }],
+  waiting: [{ label: "Needs you", href: "/needs" }, { label: "Waiting on" }],
+  goals: [{ label: "Goals" }],
   calendar: [{ label: "Calendar" }],
   reading: [{ label: "Reading" }],
   settings: [{ label: "Settings" }],

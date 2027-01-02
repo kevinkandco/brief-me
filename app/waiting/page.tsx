@@ -12,6 +12,7 @@ import { AGENT_LABEL, runningDispatches } from "@/lib/firewall";
 import { readableTitle } from "@/lib/readable";
 import { aboutWhat, dayLabel, quietWords, stuckLine } from "@/lib/comesback";
 import { loadRow, loadToday, toRow } from "@/lib/today";
+import { NeedsTabs } from "../goals/tabs";
 import { dayWord, firstName, shortAgo, SOURCE_NAME } from "@/lib/listfmt";
 
 export const dynamic = "force-dynamic";
@@ -130,6 +131,7 @@ export default async function WaitingPage({ searchParams }: { searchParams: Prom
           <h1>Waiting on others</h1>
           <p className="sub">{[lead, rest].filter(Boolean).join(" ") || (agents.length ? "Nobody owes you anything. Your agents are still working." : "Nobody owes you anything right now.")}</p>
         </div>
+        <NeedsTabs on="waiting" />
       </header>
       <NeedsList items={panelItems} initial={open && (known.has(open) || extra) ? open : null} canWrite={canWriteNow()} canSend={canSend} later={profile.later_defaults} delegates={delegates}
         groups={[{ label: "Back today", now: true, rows: [], waits: wl(back) }, { label: "Coming back", rows: [], waits: wl(coming), held: t.held.map((h) => ({ dispatchId: h.id, loopId: h.loop_id, title: h.title, line: h.line })) }, { label: "Agents working for you", rows: agents }].filter((g) => g.rows.length || g.waits?.length || g.held?.length)} />

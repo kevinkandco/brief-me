@@ -10,6 +10,9 @@ import { DayButton, DoneCircle, openTask, sayTask } from "./tasks";
 import { dayLabel, len, parseTask, plusDays, todayYmd, type Parsed } from "@/lib/tasktext";
 import type { Found } from "@/lib/tasks";
 import "./person.css";
+import { ideaUndo, useIdea } from "./ideabar";
+import { Icon } from "./icons";
+import { isIdea } from "@/lib/goalline";
 
 const Bubble = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
@@ -38,14 +41,14 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
   const [known, setKnown] = useState<string[] | null>(null);
   const [fix, setFix] = useState<Partial<Parsed>>({});
   const [found, setFound] = useState<Found[]>([]);
-  const read = parseTask(q, known ?? []);
+  const read = isIdea(q) ? null : parseTask(q, known ?? []);
   const task: Parsed | null = read ? { ...read, day: read.day ?? (read.sure && !read.repeats ? day ?? todayYmd() : day ?? null), ...fix } : null;
   const sure = !!read && (read.sure || !!day);
   useEffect(() => { if (focused && known === null) { setKnown([]); taskAreas().then(setKnown).catch(() => null); } }, [focused, known]);
   useEffect(() => { if (!q.trim()) setFix({}); }, [q]);
   useEffect(() => {
     const t = q.trim();
-    if (t.length < 3 || /\?$/.test(t)) { setFound([]); return; }
+    if (t.length < 3 || /\?$/.test(t) || isIdea(t)) { setFound([]); return; }
     let on = true;
     const id = window.setTimeout(() => findTasks(t).then((r) => on && setFound(r)).catch(() => null), 220);
     return () => { on = false; window.clearTimeout(id); };
@@ -75,8 +78,22 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
 
   useEffect(() => { if (autoFocus) input.current?.focus(); }, [autoFocus]);
 
+  // "Idea: …" is kept with a goal, with no date and no task (lib/ideas.ts).
+  const idea = useIdea(q);
+  const [kept, setKept] = useState<string | null>(null);
+
   const go = (text: string) => {
     if (!text.trim()) return;
+    setKept(null);
+    if (idea.on && text === q) {
+      start(async () => {
+        const r = await idea.keep();
+        if (!r?.ok) { setAnswer(r && "error" in r ? r.error : "Couldn't keep it. Try again."); return; }
+        setQ(""); setPerson(null); setKept(r.id);
+        setAnswer(r.goal ? `Kept with ${r.goal.name}.` : "Kept. It waits on Goals until it has one.");
+      });
+      return;
+    }
     setQ(""); setAnswer(null); setPerson(null); setCopied(false);
     start(async () => {
       const r = await ask(text);
@@ -87,12 +104,13 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
   };
 
   const box = (
-    <form className="ask-box" onClick={() => input.current?.focus()} onSubmit={(e) => { e.preventDefault(); if (sure && task) add(task); else go(q); }}>
-      <span className="ic"><Bubble /></span>
+    <form className={`ask-box${idea.on ? " idea" : ""}`} onClick={() => input.current?.focus()} onSubmit={(e) => { e.preventDefault(); if (sure && task) add(task); else go(q); }}>
+      <span className="ic">{idea.on ? <Icon name="bulb" size={15} /> : <Bubble />}</span>
       <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} onFocus={() => setFocused(true)}
         onKeyDown={(e) => { if (e.key === "Escape") { setFocused(false); input.current?.blur(); onClose?.(); } }}
         placeholder={placeholder} aria-label="Ask Brief Me" />
-      {q.trim() ? <button type="submit" className="send" aria-label={sure ? "Add it" : "Ask"}><SendIcon /></button>
+      {idea.foot}
+      {idea.on ? null : q.trim() ? <button type="submit" className="send" aria-label={sure ? "Add it" : "Ask"}><SendIcon /></button>
         : onClose ? <button type="button" className="close" aria-label="Back to modes" onClick={(e) => { e.stopPropagation(); onClose(); }}><CloseIcon /></button>
         : focused && chip ? <span className="chip">{chip}</span> : null}
     </form>
@@ -149,16 +167,18 @@ export function Ask({ suggestions, placeholder = "Ask what's next…", chip, flo
       ) : answer || pending ? (
         <div className="ask-a">
           <span className="spark" aria-hidden>✦</span>
-          <p>{pending ? "Thinking…" : answer}</p>
-          {!pending ? <button type="button" className="x" aria-label="Dismiss" onClick={() => setAnswer(null)}>×</button> : null}
+          <p>{pending ? (idea.on ? "Keeping it…" : "Thinking…") : answer}</p>
+          {!pending && kept ? <button type="button" className="ib-undo" onClick={() => { const id = kept; setKept(null); setAnswer(null); void ideaUndo(id); }}>Undo</button> : null}
+          {!pending ? <button type="button" className="x" aria-label="Dismiss" onClick={() => { setAnswer(null); setKept(null); }}>×</button> : null}
         </div>
       ) : null}
       {tasks}
-      {floating && focused && !q.trim() && !answer && !person && !pending ? (
+      {floating && focused && !q.trim() && !answer && !person && !pending && !idea.on ? (
         <div className="ask-sugg">{suggestions.map((s) => <button key={s} type="button" onClick={() => go(s)}>{s}</button>)}</div>
       ) : null}
       {above ? <div className="ask-join">{above}{box}</div> : box}
-      {!floating && focused && !q.trim() && !answer && !person && !pending ? (
+      {idea.hint ? <p className="ib-hint">{idea.hint}</p> : null}
+      {!floating && focused && !q.trim() && !answer && !person && !pending && !idea.on ? (
         <div className="ask-sugg">{suggestions.map((s) => <button key={s} type="button" onClick={() => go(s)}>{s}</button>)}</div>
       ) : null}
     </div>

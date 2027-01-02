@@ -8,6 +8,8 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import { markEvent, startNow, unblock } from "./actions/blocks";
 import { BlockMenu, FRESH_KEY, type ListFrom, type ListTask } from "./blockmenu";
 import { Icon } from "./icons";
+import { GoalMark } from "./goaltag";
+import type { GoalTagT } from "@/lib/goalline";
 import { allReading } from "@/lib/readkey";
 
 export type HeldT = { id: string; mode: "focus" | "away"; start: number; end: number; tasks: { key: string; title: string; minutes: number | null }[]; title: string | null };
@@ -32,7 +34,7 @@ function useMenu() {
  * opens the block in the right panel (Pa18 E–G). Undo for 10 seconds after you made it, and Edit ▾ as a
  * shortcut to change tasks, start now or remove it.
  */
-export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false, marked, picks = "first" }: { on?: boolean; h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number;
+export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false, marked, picks = "first", goal = null }: { goal?: GoalTagT | null; on?: boolean; h: HeldT; time: string; canWrite: boolean; tasks: ListTask[]; from: ListFrom | null; roomEnd: number;
   /** Marked in triage for this focus (Paper Pb1U, E): named on the row and listed under it. */
   marked?: { id: string; title: string; minutes: number }[]; picks?: "first" | "after" }) {
   const router = useRouter();
@@ -77,6 +79,7 @@ export function HeldRow({ h, time, canWrite, tasks, from, roomEnd, on = false, m
         <span className="n"> · {h.mode === "away" ? (future ? "only what can't wait reaches you" : when) : one || many || marked?.length ? when : "I'll hold what can wait"}</span>
         {marked?.length ? <span className="nf-under">{marked.map((x) => <span key={x.id}><i className="nf-mark" />{x.title}<small> · {x.minutes} min</small></span>)}</span> : null}
       </Link>
+      {goal ? <GoalMark {...goal} className="h2-goal" /> : null}
       {undo ? <button type="button" className="h2-undo" disabled={pending} onClick={remove}>Undo</button> : null}
       {err ? <span className="bm-err">{err}</span> : null}
       <span className="dur">{len(Math.round((h.end - h.start) / 60_000))}</span>
